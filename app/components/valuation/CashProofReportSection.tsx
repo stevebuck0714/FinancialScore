@@ -163,6 +163,7 @@ export default function CashProofReportSection({
   const reconRows = recon ? reconciliationRows(reconColumns) : [];
   const usedCategories = REVENUE_ADJUSTMENT_CATEGORY_ORDER.filter((c) => reconColumns.some((p) => (p.byCategory[c] || 0) !== 0));
   const reportMonths = [...(data?.months || [])].reverse();
+  const reportMonthGroups = Array.from({ length: Math.ceil(reportMonths.length / 12) }, (_, index) => reportMonths.slice(index * 12, index * 12 + 12));
   const statementScanRows = data?.statementScan?.results || [];
   const transactionAccounts = (transactionMatch?.accounts || []).filter((account) =>
     includedAccounts.some((included) => included.id === account.bankAccountId),
@@ -195,8 +196,25 @@ export default function CashProofReportSection({
       <style>{`
         @media print {
           @page { size: letter landscape; margin: 0.4in; }
-          .cash-proof-report { border: none !important; border-radius: 0 !important; }
+          .cash-proof-report { border: none !important; border-radius: 0 !important; overflow: visible !important; }
           .cash-proof-report * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          .cash-proof-report-content { display: block !important; }
+          .cash-proof-report-section { margin-bottom: 20px; break-inside: auto; page-break-inside: auto; }
+          .cash-proof-section-title { break-after: avoid; page-break-after: avoid; }
+          .cash-proof-report p { orphans: 3; widows: 3; }
+          .cash-proof-report table { max-width: 100% !important; }
+          .cash-proof-report table thead { display: table-header-group; }
+          .cash-proof-report table tr { break-inside: avoid; page-break-inside: avoid; }
+          .cash-proof-report table th,
+          .cash-proof-report table td { overflow-wrap: anywhere; vertical-align: top; }
+          .cash-proof-report table th { white-space: normal !important; }
+          .cash-proof-report [style*="overflow"] { overflow: visible !important; }
+          .cash-proof-transaction-exceptions-table { width: 100% !important; table-layout: fixed; }
+          .cash-proof-tie-out-table { table-layout: fixed; }
+          .cash-proof-monthly-cash-table { table-layout: fixed; }
+          .cash-proof-monthly-cash-table th,
+          .cash-proof-monthly-cash-table td { padding: 4px 3px !important; font-size: 9px !important; }
+          .cash-proof-monthly-cash-table td:not(:first-child) { white-space: nowrap; }
         }
       `}</style>
       <div style={{ padding: '18px 20px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc' }}>
@@ -206,7 +224,7 @@ export default function CashProofReportSection({
           Prepared for: <strong>{companyName}</strong> | Generated: {new Date().toLocaleDateString('en-US', { timeZone: APP_TIME_ZONE })}
         </div>
       </div>
-      <div style={{ padding: '16px 18px', display: 'grid', gap: '20px' }}>
+      <div className="cash-proof-report-content" style={{ padding: '16px 18px', display: 'grid', gap: '20px' }}>
         {error && <div style={{ color: '#b91c1c', fontSize: '13px' }}>{error}</div>}
         {isLoading ? (
           <div data-report-loading="true" style={{ fontSize: '13px', color: '#64748b' }}>Loading cash proof…</div>
@@ -217,8 +235,8 @@ export default function CashProofReportSection({
         ) : (
           <>
             {selections.summary && (
-              <div>
-                <div style={sectionTitle}>Summary</div>
+              <div className="cash-proof-report-section">
+                <div className="cash-proof-section-title" style={sectionTitle}>Summary</div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: '8px', marginBottom: '10px' }}>
                   {[
                     ['Review Period', `${formatMonthLabel(engagement.periodStartMonth)} – ${formatMonthLabel(engagement.periodEndMonth)}`],
@@ -261,42 +279,51 @@ export default function CashProofReportSection({
             )}
 
             {selections.tieOutDetail && (
-              <div>
-                <div style={sectionTitle}>Tie-Out Detail</div>
+              <div className="cash-proof-report-section">
+                <div className="cash-proof-section-title" style={sectionTitle}>Tie-Out Detail</div>
                 {reportedSamples.length === 0 ? (
                   <div style={{ fontSize: '12px', color: '#64748b' }}>No months sampled yet.</div>
                 ) : (
-                  <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                  <table className="cash-proof-tie-out-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+                    <colgroup>
+                      <col style={{ width: '16%' }} />
+                      <col style={{ width: '11%' }} />
+                      <col style={{ width: '15%' }} />
+                      <col style={{ width: '11%' }} />
+                      <col style={{ width: '14%' }} />
+                      <col style={{ width: '10%' }} />
+                      <col style={{ width: '23%' }} />
+                    </colgroup>
                     <thead>
                       <tr>
                         <th style={{ ...th, textAlign: 'left' }}>Account</th>
-                        <th style={{ ...th, textAlign: 'left' }}>Month</th>
-                        <th style={{ ...th, textAlign: 'left' }}>Selection</th>
-                        <th style={th}>Statement Beginning</th>
-                        <th style={th}>Statement Deposits</th>
-                        <th style={th}>Statement Withdrawals</th>
-                        <th style={th}>Statement Ending</th>
+                        <th style={{ ...th, textAlign: 'left' }}>Month / Selection</th>
+                        <th style={{ ...th, textAlign: 'right' }}>Bank Statement</th>
                         <th style={th}>Reconciling Items</th>
-                        <th style={th}>Book Balance</th>
-                        <th style={th}>Difference</th>
+                        <th style={{ ...th, textAlign: 'right' }}>Book Balance / Difference</th>
                         <th style={{ ...th, textAlign: 'center' }}>Status</th>
-                        <th style={{ ...th, textAlign: 'left' }}>Supporting Statement</th>
-                        <th style={{ ...th, textAlign: 'left' }}>Exception / Resolution</th>
+                        <th style={{ ...th, textAlign: 'left' }}>Support / Exception / Resolution</th>
                       </tr>
                     </thead>
                     <tbody>
                       {reportedSamples.map((s) => (
                         <tr key={s.id}>
                           <td style={{ ...td, textAlign: 'left' }}>{accountName(s.bankAccountId)}</td>
-                          <td style={{ ...td, textAlign: 'left' }}>{formatMonthLabel(s.month)}</td>
-                          <td style={{ ...td, textAlign: 'left' }}>{SAMPLE_SELECTION_LABELS[s.selectionReason]}</td>
-                          <td style={td}>{money(s.statementBeginning)}</td>
-                          <td style={td}>{money(s.statementDeposits)}</td>
-                          <td style={td}>{money(s.statementWithdrawals)}</td>
-                          <td style={td}>{money(s.statementEnding)}</td>
+                          <td style={{ ...td, textAlign: 'left' }}>
+                            <strong>{formatMonthLabel(s.month)}</strong>
+                            <div style={{ color: '#64748b', marginTop: '2px' }}>{SAMPLE_SELECTION_LABELS[s.selectionReason]}</div>
+                          </td>
+                          <td style={{ ...td, textAlign: 'right', whiteSpace: 'nowrap', lineHeight: 1.45 }}>
+                            <div>Beg. {money(s.statementBeginning)}</div>
+                            <div>Dep. {money(s.statementDeposits)}</div>
+                            <div>W/d. {money(s.statementWithdrawals)}</div>
+                            <div>End. {money(s.statementEnding)}</div>
+                          </td>
                           <td style={td}>{money(s.reconcilingItems)}</td>
-                          <td style={td}>{money(s.tieOut.bookBalance)}</td>
-                          <td style={{ ...td, fontWeight: 700 }}>{money(s.tieOut.difference)}</td>
+                          <td style={{ ...td, textAlign: 'right', whiteSpace: 'nowrap', lineHeight: 1.45 }}>
+                            <div>{money(s.tieOut.bookBalance)}</div>
+                            <div style={{ fontWeight: 700 }}>Diff. {money(s.tieOut.difference)}</div>
+                          </td>
                           <td style={{ ...td, textAlign: 'center' }}>
                             <span
                               style={{
@@ -313,10 +340,13 @@ export default function CashProofReportSection({
                             </span>
                           </td>
                           <td style={{ ...td, textAlign: 'left' }}>
-                            {data!.bankStatementDocuments.find((document) => document.id === s.dataRoomDocumentId)?.originalFileName || '—'}
-                          </td>
-                          <td style={{ ...td, textAlign: 'left' }}>
-                            {s.status === 'CLEARED' ? s.resolutionNote || 'Cleared' : s.exceptionNote || '—'}
+                            <div>{data!.bankStatementDocuments.find((document) => document.id === s.dataRoomDocumentId)?.originalFileName || 'No statement linked'}</div>
+                            {(s.status === 'CLEARED' ? s.resolutionNote : s.exceptionNote) && (
+                              <div style={{ marginTop: '3px' }}>
+                                <strong>{s.status === 'CLEARED' ? 'Resolution:' : 'Exception:'}</strong>{' '}
+                                {s.status === 'CLEARED' ? s.resolutionNote : s.exceptionNote}
+                              </div>
+                            )}
                           </td>
                         </tr>
                       ))}
@@ -325,38 +355,49 @@ export default function CashProofReportSection({
                 )}
 
                 <div style={{ fontSize: '12px', fontWeight: 700, color: '#1e293b', margin: '16px 0 6px' }}>Month-End Book Cash by Account</div>
-                <div style={{ overflowX: 'auto' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                    <thead>
-                      <tr>
-                        <th style={{ ...th, textAlign: 'left' }}>Account</th>
-                        {reportMonths.map((month) => <th key={month} style={th}>{formatMonthLabel(month)}</th>)}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {includedAccounts.map((account) => (
-                        <tr key={account.id}>
-                          <td style={{ ...td, textAlign: 'left', fontWeight: 600 }}>{accountName(account.id)}</td>
-                          {reportMonths.map((month) => <td key={month} style={td}>{money(account.balances[month]?.value)}</td>)}
+                {reportMonthGroups.map((months) => (
+                  <div key={months[0]} style={{ marginBottom: '14px' }}>
+                    {reportMonthGroups.length > 1 && (
+                      <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 700, margin: '0 0 5px' }}>
+                        {formatMonthLabel(months[0])} – {formatMonthLabel(months[months.length - 1])}
+                      </div>
+                    )}
+                    <table className="cash-proof-monthly-cash-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+                      <colgroup>
+                        <col style={{ width: '20%' }} />
+                        {months.map((month) => <col key={month} style={{ width: `${80 / months.length}%` }} />)}
+                      </colgroup>
+                      <thead>
+                        <tr>
+                          <th style={{ ...th, textAlign: 'left' }}>Account</th>
+                          {months.map((month) => <th key={month} style={th}>{formatMonthLabel(month)}</th>)}
                         </tr>
-                      ))}
-                      {([
-                        ['Total Book Cash', 'bookTotal'],
-                        ['Balance Sheet Cash', 'balanceSheetCash'],
-                        ['Difference', 'difference'],
-                      ] as const).map(([label, key]) => (
-                        <tr key={key}>
-                          <td style={{ ...td, textAlign: 'left', fontWeight: 700, borderTop: key === 'bookTotal' ? '2px solid #e2e8f0' : undefined }}>{label}</td>
-                          {reportMonths.map((month) => (
-                            <td key={month} style={{ ...td, fontWeight: 700, borderTop: key === 'bookTotal' ? '2px solid #e2e8f0' : undefined }}>
-                              {money(data!.completeness[month]?.[key])}
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody>
+                        {includedAccounts.map((account) => (
+                          <tr key={account.id}>
+                            <td style={{ ...td, textAlign: 'left', fontWeight: 600 }}>{accountName(account.id)}</td>
+                            {months.map((month) => <td key={month} style={td}>{money(account.balances[month]?.value)}</td>)}
+                          </tr>
+                        ))}
+                        {([
+                          ['Total Book Cash', 'bookTotal'],
+                          ['Balance Sheet Cash', 'balanceSheetCash'],
+                          ['Difference', 'difference'],
+                        ] as const).map(([label, key]) => (
+                          <tr key={key}>
+                            <td style={{ ...td, textAlign: 'left', fontWeight: 700, borderTop: key === 'bookTotal' ? '2px solid #e2e8f0' : undefined }}>{label}</td>
+                            {months.map((month) => (
+                              <td key={month} style={{ ...td, fontWeight: 700, borderTop: key === 'bookTotal' ? '2px solid #e2e8f0' : undefined }}>
+                                {money(data!.completeness[month]?.[key])}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ))}
 
                 {statementScanRows.length > 0 && (
                   <>
@@ -397,8 +438,8 @@ export default function CashProofReportSection({
             )}
 
             {selections.exceptions && (
-              <div>
-                <div style={sectionTitle}>Exceptions</div>
+              <div className="cash-proof-report-section">
+                <div className="cash-proof-section-title" style={sectionTitle}>Exceptions</div>
                 {exceptions.length === 0 ? (
                   <div style={{ fontSize: '12px', color: '#64748b' }}>No exceptions were identified in the sampled months.</div>
                 ) : (
@@ -484,7 +525,16 @@ export default function CashProofReportSection({
                     {transactionExceptions.length === 0 ? (
                       <div style={{ fontSize: '12px', color: '#64748b' }}>No differences were found between the books and the bank transactions.</div>
                     ) : (
-                      <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                      <table className="cash-proof-transaction-exceptions-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+                        <colgroup>
+                          <col style={{ width: '9%' }} />
+                          <col style={{ width: '16%' }} />
+                          <col style={{ width: '9%' }} />
+                          <col style={{ width: '9%' }} />
+                          <col style={{ width: '34%' }} />
+                          <col style={{ width: '9%' }} />
+                          <col style={{ width: '14%' }} />
+                        </colgroup>
                         <thead>
                           <tr>
                             <th style={{ ...th, textAlign: 'center' }}>Severity</th>
@@ -523,8 +573,8 @@ export default function CashProofReportSection({
             )}
 
             {selections.depositsToRevenue && recon && (
-              <div>
-                <div style={sectionTitle}>Deposits to Revenue</div>
+              <div className="cash-proof-report-section">
+                <div className="cash-proof-section-title" style={sectionTitle}>Deposits to Revenue</div>
                 <div style={{ fontSize: '12px', fontWeight: 700, color: '#1e293b', margin: '0 0 6px' }}>Statement Deposits by Account</div>
                 <div style={{ overflowX: 'auto', marginBottom: '14px' }}>
                   <table style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -666,8 +716,8 @@ export default function CashProofReportSection({
             )}
 
             {selections.taxReturns && taxYears.length > 0 && (
-              <div>
-                <div style={sectionTitle}>Tax Return Revenue</div>
+              <div className="cash-proof-report-section">
+                <div className="cash-proof-section-title" style={sectionTitle}>Tax Return Revenue</div>
                 <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                   <thead>
                     <tr>
@@ -781,8 +831,8 @@ export default function CashProofReportSection({
             )}
 
             {selections.methodology && (
-              <div>
-                <div style={sectionTitle}>Methodology</div>
+              <div className="cash-proof-report-section">
+                <div className="cash-proof-section-title" style={sectionTitle}>Methodology</div>
                 <p style={{ fontSize: '12px', color: '#334155', lineHeight: 1.6, margin: 0 }}>
                   Month-end cash balances for every bank account were taken from the company&apos;s accounting system for{' '}
                   {formatMonthLabel(engagement.periodStartMonth)} through {formatMonthLabel(engagement.periodEndMonth)} and
