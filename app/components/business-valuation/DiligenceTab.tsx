@@ -22,7 +22,7 @@ type Props = {
   documents: Array<{ id: string; originalFileName: string; category: string | null }>;
   locked: boolean;
   saving: string | null;
-  run: (label: string, body: Record<string, unknown>) => Promise<boolean>;
+  run: (label: string, body: Record<string, unknown>) => Promise<any>;
 };
 
 const textarea = { ...input, height: 'auto', resize: 'vertical' as const, fontFamily: 'inherit' };
@@ -31,6 +31,7 @@ export default function DiligenceTab({ engagement, snapshot, companyName, docume
   const saved: Diligence = engagement.diligence;
   const [pending, setPending] = useState<Record<string, unknown>>({});
   const [justSaved, setJustSaved] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [documentFilter, setDocumentFilter] = useState('');
   const [showLetter, setShowLetter] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -48,10 +49,15 @@ export default function DiligenceTab({ engagement, snapshot, companyName, docume
   const editResponse = (key: string, text: string) => edit('responses', { ...((pending.responses as Record<string, string>) || {}), [key]: text });
   const reliedOn = new Set((value('reliedOnDocumentIds') as string[]) || []);
   const toggleRelied = (id: string, checked: boolean) => {
-    const next = new Set(reliedOn);
-    if (checked) next.add(id);
-    else next.delete(id);
-    edit('reliedOnDocumentIds', Array.from(next));
+    setJustSaved(false);
+    setSaveError(null);
+    setPending((current) => {
+      const currentIds = Array.isArray(current.reliedOnDocumentIds) ? current.reliedOnDocumentIds.map(String) : saved.reliedOnDocumentIds;
+      const next = new Set(currentIds);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return { ...current, reliedOnDocumentIds: Array.from(next) };
+    });
   };
 
   const preview = useMemo(() => normalizeDiligence({ ...saved, ...pending, responses }), [saved, pending, responses]);
@@ -79,10 +85,21 @@ export default function DiligenceTab({ engagement, snapshot, companyName, docume
   });
 
   const save = async () => {
-    if (await run('diligence', { action: 'update-diligence', diligence: pending })) {
-      setPending({});
-      setJustSaved(true);
+    setSaveError(null);
+    const response = await run('diligence', { action: 'update-diligence', diligence: pending });
+    if (!response) return;
+    if ('reliedOnDocumentIds' in pending) {
+      const requested = Array.isArray(pending.reliedOnDocumentIds) ? pending.reliedOnDocumentIds.map(String).sort() : [];
+      const persisted = Array.isArray(response.engagement?.diligence?.reliedOnDocumentIds)
+        ? response.engagement.diligence.reliedOnDocumentIds.map(String).sort()
+        : [];
+      if (requested.length !== persisted.length || requested.some((id, index) => id !== persisted[index])) {
+        setSaveError('The document selection was not confirmed after saving. Your checked files are still retained here; please try Save again.');
+        return;
+      }
     }
+    setPending({});
+    setJustSaved(true);
   };
   const copyLetter = async () => {
     try {
@@ -126,6 +143,7 @@ export default function DiligenceTab({ engagement, snapshot, companyName, docume
           </div>
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '10px' }}>
             {hasPending && <span style={pendingNote}>Unsaved changes</span>}
+            {saveError && <span style={{ ...pendingNote, color: '#b91c1c' }}>{saveError}</span>}
             <button
               type="button"
               disabled={!hasPending || Boolean(saving) || locked}

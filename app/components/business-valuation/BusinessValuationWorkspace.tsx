@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { formatEstDateLabel, formatEstDateTime } from '@/lib/time/eastern';
 import { formatMonthKey } from '@/lib/business-valuation/fiscal-years';
 import {
@@ -203,8 +203,23 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<Record<string, unknown>>({});
   const [saved, setSaved] = useState(false);
+  const requestVersion = useRef(0);
+  const activeEngagementKey = `business-valuation:active-engagement:${companyId}`;
+
+  const rememberActiveEngagement = useCallback(
+    (engagementId: string | null | undefined) => {
+      try {
+        if (engagementId) window.sessionStorage.setItem(activeEngagementKey, engagementId);
+        else window.sessionStorage.removeItem(activeEngagementKey);
+      } catch {
+        // Session storage can be unavailable in restricted browser contexts.
+      }
+    },
+    [activeEngagementKey],
+  );
 
   const load = useCallback(async (engagementId?: string | null) => {
+    const version = ++requestVersion.current;
     setLoading(true);
     try {
       const query = new URLSearchParams({ companyId });
@@ -212,22 +227,32 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
       const response = await fetch(`/api/business-valuation?${query}`, { cache: 'no-store' });
       const json = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(json.error || 'Failed to load Business Valuation');
+      if (version !== requestVersion.current) return;
       setData(json);
+      rememberActiveEngagement(json.engagement?.id);
       setPending({});
       setError(null);
     } catch (cause) {
+      if (version !== requestVersion.current) return;
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
-      setLoading(false);
+      if (version === requestVersion.current) setLoading(false);
     }
-  }, [companyId]);
+  }, [companyId, rememberActiveEngagement]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => void load(), 0);
+    let rememberedEngagementId: string | null = null;
+    try {
+      rememberedEngagementId = window.sessionStorage.getItem(activeEngagementKey);
+    } catch {
+      // Session storage can be unavailable in restricted browser contexts.
+    }
+    const timer = window.setTimeout(() => void load(rememberedEngagementId), 0);
     return () => window.clearTimeout(timer);
-  }, [load]);
+  }, [activeEngagementKey, load]);
 
-  const run = async (label: string, body: Record<string, unknown>): Promise<boolean> => {
+  const run = async (label: string, body: Record<string, unknown>): Promise<any> => {
+    const version = ++requestVersion.current;
     setSaving(label);
     try {
       const response = await fetch('/api/business-valuation', {
@@ -237,14 +262,17 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
       });
       const json = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(json.error || 'Failed to save Business Valuation');
+      if (version !== requestVersion.current) return json;
       setData(json);
+      rememberActiveEngagement(json.engagement?.id);
       setError(null);
-      return true;
+      return json;
     } catch (cause) {
+      if (version !== requestVersion.current) return false;
       setError(cause instanceof Error ? cause.message : String(cause));
       return false;
     } finally {
-      setSaving(null);
+      if (version === requestVersion.current) setSaving(null);
     }
   };
 
