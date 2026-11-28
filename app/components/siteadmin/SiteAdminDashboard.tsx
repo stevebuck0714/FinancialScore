@@ -72,6 +72,15 @@ const AFFILIATE_ADD_ON_OPTIONS = [
   { key: 'customReports', label: 'Custom Reports' },
 ];
 
+const CONSULTANT_CATEGORY_OPTIONS = [
+  'Accounting Firm',
+  'Business Broker',
+  'Business Consultant',
+  'Fractional CFO',
+  'Lead Generator',
+  'Reseller',
+];
+
 const EMPTY_AFFILIATE_CODE_FORM = {
   code: '',
   description: '',
@@ -459,10 +468,10 @@ const HUB_TAB_SOURCE_LABEL: Record<HubTabSource, string> = {
   company: 'This company',
 };
 
-/** Company / Sector # / Sector Name columns shared by the Businesses header and rows. */
+/** Company / Sector # / Sector Name / Modules columns shared by the Businesses header and rows. */
 const BUSINESS_TABLE_COLUMNS_STYLE: React.CSSProperties = {
   display: 'grid',
-  gridTemplateColumns: 'minmax(160px, 280px) 70px minmax(160px, 340px)',
+  gridTemplateColumns: 'minmax(160px, 280px) 70px minmax(160px, 340px) 120px',
   alignItems: 'center',
   columnGap: '12px',
   whiteSpace: 'nowrap',
@@ -472,6 +481,28 @@ function getBusinessSectorInfo(company: any): { code: string; name: string } {
   const code = String(company?.industrySectorCategory || '').trim();
   const label = APP_INDUSTRY_SECTORS.find((sector) => sector.value === code)?.label || '';
   return { code, name: code ? label.replace(/^\d+\s*-\s*/, '') : '' };
+}
+
+function getBusinessModulesLabel(company: any): string {
+  const allocations =
+    company?.userDefinedAllocations &&
+    typeof company.userDefinedAllocations === 'object' &&
+    !Array.isArray(company.userDefinedAllocations)
+      ? company.userDefinedAllocations
+      : {};
+  const isEnabled = (key: 'qualityOfEarnings' | 'businessValuation') => {
+    const module = allocations?.[key];
+    if (module && typeof module === 'object' && typeof module.enabledByAdmin === 'boolean') {
+      return module.enabledByAdmin;
+    }
+    return key !== 'businessValuation';
+  };
+  const qualityOfEarnings = isEnabled('qualityOfEarnings');
+  const businessValuation = isEnabled('businessValuation');
+  if (qualityOfEarnings && businessValuation) return 'QoE/BV';
+  if (qualityOfEarnings) return 'QoE';
+  if (businessValuation) return 'BV';
+  return '—';
 }
 
 export default function SiteAdminDashboard(props: any) {
@@ -541,8 +572,12 @@ export default function SiteAdminDashboard(props: any) {
     props.onRetryLoad?.();
     setStandaloneReloadKey((key) => key + 1);
   };
-  const [businessSort, setBusinessSort] = React.useState<{ key: 'name' | 'sectorCode' | 'sectorName'; dir: 'asc' | 'desc' }>({
+  const [businessSort, setBusinessSort] = React.useState<{ key: 'name' | 'sectorCode' | 'sectorName' | 'modules'; dir: 'asc' | 'desc' }>({
     key: 'name',
+    dir: 'asc',
+  });
+  const [consultantSort, setConsultantSort] = React.useState<{ key: 'companyName' | 'consultantCategory' | 'companyCount' | 'companyState' | 'fullName'; dir: 'asc' | 'desc' }>({
+    key: 'companyName',
     dir: 'asc',
   });
   const [siteAdminCreateBusy, setSiteAdminCreateBusy] = React.useState(false);
@@ -1210,8 +1245,16 @@ export default function SiteAdminDashboard(props: any) {
     return [...listedStandaloneBusinesses].sort((a: any, b: any) => {
       const sectorA = getBusinessSectorInfo(a);
       const sectorB = getBusinessSectorInfo(b);
-      const valueA = businessSort.key === 'name' ? String(a?.name || '') : sectorA[businessSort.key === 'sectorCode' ? 'code' : 'name'];
-      const valueB = businessSort.key === 'name' ? String(b?.name || '') : sectorB[businessSort.key === 'sectorCode' ? 'code' : 'name'];
+      const valueA = businessSort.key === 'name'
+        ? String(a?.name || '')
+        : businessSort.key === 'modules'
+          ? getBusinessModulesLabel(a)
+          : sectorA[businessSort.key === 'sectorCode' ? 'code' : 'name'];
+      const valueB = businessSort.key === 'name'
+        ? String(b?.name || '')
+        : businessSort.key === 'modules'
+          ? getBusinessModulesLabel(b)
+          : sectorB[businessSort.key === 'sectorCode' ? 'code' : 'name'];
       if (!valueA !== !valueB) return valueA ? -1 : 1;
       return compareText(valueA, valueB) * direction || compareText(String(a?.name || ''), String(b?.name || ''));
     });
@@ -7505,15 +7548,42 @@ export default function SiteAdminDashboard(props: any) {
                     </div>
                   ) : (
                     <div style={{ display: 'grid', gap: '8px' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(180px, 1.4fr) minmax(130px, 1fr) 110px 80px minmax(150px, 1fr) 154px', gap: '12px', alignItems: 'center', padding: '0 12px', color: '#475569', fontSize: '12px', fontWeight: '600' }}>
+                        {[
+                          { key: 'companyName', label: 'Consultant Name' },
+                          { key: 'consultantCategory', label: 'Type' },
+                          { key: 'companyCount', label: '# of Companies' },
+                          { key: 'companyState', label: 'State' },
+                          { key: 'fullName', label: 'Contact' },
+                        ].map((column) => {
+                          const active = consultantSort.key === column.key;
+                          return (
+                            <button
+                              key={column.key}
+                              type="button"
+                              onClick={() => setConsultantSort((previous) => ({
+                                key: column.key as typeof consultantSort.key,
+                                dir: previous.key === column.key && previous.dir === 'asc' ? 'desc' : 'asc',
+                              }))}
+                              style={{ padding: 0, background: 'transparent', border: 'none', color: 'inherit', fontSize: 'inherit', fontWeight: 'inherit', textAlign: 'left', cursor: 'pointer' }}
+                            >
+                              {column.label}{active ? (consultantSort.dir === 'asc' ? ' ▲' : ' ▼') : ''}
+                            </button>
+                          );
+                        })}
+                        <span aria-hidden="true" />
+                      </div>
                       {consultants
                         .filter(c => c.type !== 'business')
-                        .sort((a: any, b: any) =>
-                          (a.companyName || a.fullName || '').localeCompare(
-                            b.companyName || b.fullName || '',
-                            undefined,
-                            { numeric: true, sensitivity: 'base' }
-                          )
-                        )
+                        .sort((a: any, b: any) => {
+                          const value = (consultant: any) => {
+                            if (consultantSort.key === 'companyName') return consultant.companyName || consultant.fullName || '';
+                            if (consultantSort.key === 'companyCount') return consultant._count?.companies ?? consultant.companies?.length ?? 0;
+                            return consultant[consultantSort.key] || '';
+                          };
+                          return String(value(a)).localeCompare(String(value(b)), undefined, { numeric: true, sensitivity: 'base' }) *
+                            (consultantSort.dir === 'asc' ? 1 : -1);
+                        })
                         .map((consultant) => {
                     const consultantCompanies = getConsultantCompanies(consultant.id);
                     const expanded = selectedConsultantId === consultant.id;
@@ -7521,9 +7591,8 @@ export default function SiteAdminDashboard(props: any) {
                     return (
                       <div key={consultant.id} style={{ background: 'white', borderRadius: '8px', padding: '10px 12px', boxShadow: '0 1px 3px rgba(0,0,0,0.08)', border: '1px solid #e2e8f0' }}>
                         {/* Consultant Header */}
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <div style={{ flex: 1 }}>
-                            <div>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(180px, 1.4fr) minmax(130px, 1fr) 110px 80px minmax(150px, 1fr) 154px', gap: '12px', alignItems: 'center' }}>
+                          <div>
                               <h3 
                                 onClick={async () => {
                                   // Save original site-admin identity once per preview session.
@@ -7575,13 +7644,11 @@ export default function SiteAdminDashboard(props: any) {
                               >
                                 {consultant.companyName || consultant.fullName}
                               </h3>
-                              {consultant.companyName && (
-                                <p style={{ fontSize: '12px', color: '#64748b', margin: 0 }}>
-                                  Contact: {consultant.fullName}
-                                </p>
-                              )}
-                            </div>
                           </div>
+                          <div style={{ fontSize: '13px', color: '#1e293b' }}>{consultant.consultantCategory || '—'}</div>
+                          <div style={{ fontSize: '13px', color: '#1e293b' }}>{consultant._count?.companies ?? consultant.companies?.length ?? 0}</div>
+                          <div style={{ fontSize: '13px', color: '#1e293b' }}>{consultant.companyState || '—'}</div>
+                          <div style={{ fontSize: '13px', color: '#1e293b' }}>{consultant.fullName || '—'}</div>
                           <div style={{ display: 'flex', gap: '8px' }}>
                             <button
                               onClick={() => setSelectedConsultantId(expanded ? '' : consultant.id)}
@@ -7610,7 +7677,7 @@ export default function SiteAdminDashboard(props: any) {
                             <div style={{ marginBottom: '10px', padding: '8px', background: '#f8fafc', borderRadius: '6px' }}>
                               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
                                 <h4 style={{ fontSize: '12px', fontWeight: '600', color: '#475569', margin: 0 }}>Consultant Information</h4>
-                                {!editingConsultantInfo[consultant.id] && (
+                                {!editingConsultantInfo[consultant.id] ? (
                                   <button
                                     onClick={() => {
                                       setEditingConsultantInfo({
@@ -7621,6 +7688,7 @@ export default function SiteAdminDashboard(props: any) {
                                           address: consultant.address || '',
                                           phone: consultant.phone || '',
                                           type: consultant.type || '',
+                                          consultantCategory: consultant.consultantCategory || '',
                                           companyName: consultant.companyName || '',
                                           companyAddress1: consultant.companyAddress1 || '',
                                           companyAddress2: consultant.companyAddress2 || '',
@@ -7639,6 +7707,27 @@ export default function SiteAdminDashboard(props: any) {
                                   >
                                     Edit
                                   </button>
+                                ) : (
+                                  <div style={{ display: 'flex', gap: '6px' }}>
+                                    <button
+                                      onClick={() => updateConsultantInfo(consultant.id, editingConsultantInfo[consultant.id])}
+                                      style={{ padding: '3px 8px', background: '#10b981', color: 'white', border: 'none', borderRadius: '4px', fontSize: '10px', fontWeight: '600', cursor: 'pointer' }}
+                                    >
+                                      Save
+                                    </button>
+                                    <button
+                                      onClick={() => {
+                                        setEditingConsultantInfo((prev) => {
+                                          const next = { ...prev };
+                                          delete next[consultant.id];
+                                          return next;
+                                        });
+                                      }}
+                                      style={{ padding: '3px 8px', background: '#64748b', color: 'white', border: 'none', borderRadius: '4px', fontSize: '10px', fontWeight: '600', cursor: 'pointer' }}
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
                                 )}
                               </div>
                               
@@ -7669,6 +7758,22 @@ export default function SiteAdminDashboard(props: any) {
                                         style={{ width: '100%', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '11px' }}
                                       />
                                     </div>
+                                  </div>
+                                  <div>
+                                    <label style={{ fontSize: '10px', fontWeight: '600', color: '#475569', display: 'block', marginBottom: '2px' }}>Type</label>
+                                    <select
+                                      value={editingConsultantInfo[consultant.id].consultantCategory || ''}
+                                      onChange={(e) => setEditingConsultantInfo({
+                                        ...editingConsultantInfo,
+                                        [consultant.id]: { ...editingConsultantInfo[consultant.id], consultantCategory: e.target.value }
+                                      })}
+                                      style={{ width: '100%', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '11px', backgroundColor: 'white' }}
+                                    >
+                                      <option value="">Select type</option>
+                                      {CONSULTANT_CATEGORY_OPTIONS.map((category) => (
+                                        <option key={category} value={category}>{category}</option>
+                                      ))}
+                                    </select>
                                   </div>
                                   <div>
                                     <label style={{ fontSize: '10px', fontWeight: '600', color: '#475569', display: 'block', marginBottom: '2px' }}>Email</label>
@@ -7843,28 +7948,6 @@ export default function SiteAdminDashboard(props: any) {
                                       Applies to this consultant's managed company revenue when the company does not have a direct referral partner override.
                                     </div>
                                   </div>
-                                  <div style={{ display: 'flex', gap: '6px', marginTop: '8px' }}>
-                                    <button
-                                      onClick={() => {
-                                        updateConsultantInfo(consultant.id, editingConsultantInfo[consultant.id]);
-                                      }}
-                                      style={{ padding: '4px 12px', background: '#10b981', color: 'white', border: 'none', borderRadius: '4px', fontSize: '10px', fontWeight: '600', cursor: 'pointer' }}
-                                    >
-                                      Save
-                                    </button>
-                                    <button
-                                      onClick={() => {
-                                        setEditingConsultantInfo((prev) => {
-                                          const newState = { ...prev };
-                                          delete newState[consultant.id];
-                                          return newState;
-                                        });
-                                      }}
-                                      style={{ padding: '4px 12px', background: '#64748b', color: 'white', border: 'none', borderRadius: '4px', fontSize: '10px', fontWeight: '600', cursor: 'pointer' }}
-                                    >
-                                      Cancel
-                                    </button>
-                                  </div>
                                 </div>
                               ) : (
                                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '4px', fontSize: '11px', color: '#64748b' }}>
@@ -7874,6 +7957,7 @@ export default function SiteAdminDashboard(props: any) {
                                   </div>
                                   <div><span style={{ fontWeight: '600' }}>Email:</span> {consultant.email}</div>
                                   <div><span style={{ fontWeight: '600' }}>Phone:</span> {consultant.phone || 'N/A'}</div>
+                                  <div><span style={{ fontWeight: '600' }}>Type:</span> {consultant.consultantCategory || 'N/A'}</div>
                                   <div style={{ gridColumn: '1 / -1' }}><span style={{ fontWeight: '600' }}>Company Name:</span> {consultant.companyName || 'N/A'}</div>
                                   <div style={{ gridColumn: '1 / -1' }}>
                                     <span style={{ fontWeight: '600' }}>Company Address:</span> {
@@ -10027,7 +10111,7 @@ export default function SiteAdminDashboard(props: any) {
                                               />
                                             </div>
                                             {/* Subscription Pricing */}
-                                            <div style={{ gridRow: 'span 12', padding: '4px 10px 10px 10px', background: 'white', borderRadius: '6px', border: '1px solid #cbd5e1' }}>
+                                            <div style={{ gridRow: 'span 20', padding: '4px 10px 10px 10px', background: 'white', borderRadius: '6px', border: '1px solid #cbd5e1' }}>
                                               <h6 style={{ fontSize: '14px', fontWeight: '700', color: '#475569', marginBottom: '8px' }}>Subscription Pricing</h6>
                                               {editing ? (
                                                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px' }}>
@@ -11143,6 +11227,7 @@ export default function SiteAdminDashboard(props: any) {
                           { key: 'name', label: 'Company' },
                           { key: 'sectorCode', label: 'Sector #' },
                           { key: 'sectorName', label: 'Sector Name' },
+                          { key: 'modules', label: 'Modules' },
                         ] as const).map((column) => {
                           const active = businessSort.key === column.key;
                           return (
@@ -11269,6 +11354,9 @@ export default function SiteAdminDashboard(props: any) {
                                         style={{ fontSize: '12px', fontWeight: 600, color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis' }}
                                       >
                                         {sector.name || 'Not set'}
+                                      </span>
+                                      <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>
+                                        {getBusinessModulesLabel(businessCompany)}
                                       </span>
                                     </>
                                   );
@@ -13838,7 +13926,7 @@ export default function SiteAdminDashboard(props: any) {
                                     />
                                   </div>
                                   {/* Subscription Pricing */}
-                                  <div style={{ gridRow: 'span 12', padding: '4px 12px 12px 12px', background: '#fef3c7', borderRadius: '6px' }}>
+                                  <div style={{ gridRow: 'span 20', padding: '4px 12px 12px 12px', background: '#fef3c7', borderRadius: '6px' }}>
                                     <h4 style={{ fontSize: '14px', fontWeight: '600', color: '#475569', marginBottom: '8px' }}>Subscription Pricing</h4>
                                     {editing ? (
                                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px' }}>

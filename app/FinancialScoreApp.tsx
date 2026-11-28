@@ -10682,6 +10682,7 @@ function FinancialScorePage() {
     address: string; 
     phone: string; 
     type: string;
+    consultantCategory?: string | null;
     companyName?: string;
     companyAddress1?: string;
     companyAddress2?: string;
@@ -10707,6 +10708,7 @@ function FinancialScorePage() {
               address: info.address,
               phone: info.phone,
               type: info.type,
+              consultantCategory: info.consultantCategory ?? null,
               companyName: info.companyName,
               companyAddress1: info.companyAddress1,
               companyAddress2: info.companyAddress2,

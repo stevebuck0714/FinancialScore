@@ -300,6 +300,7 @@ export interface Consultant {
   [key: string]: any;
   id: string;
   type: string;
+  consultantCategory?: string | null;
   fullName: string;
   address: string;
   email: string;

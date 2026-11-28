@@ -11,6 +11,7 @@ model Consultant {
   id                             String              @id @default(cuid())
   userId                         String              @unique
   type                           String?
+  consultantCategory             String?
   fullName                       String
   address                        String?
   phone                          String?

@@ -219,6 +219,7 @@ export const consultantsApi = {
     address?: string;
     phone?: string;
     type?: string;
+    consultantCategory?: string | null;
     companyName?: string;
     companyAddress1?: string;
     companyAddress2?: string;
@@ -239,6 +240,7 @@ export const consultantsApi = {
     address?: string;
     phone?: string;
     type?: string;
+    consultantCategory?: string | null;
     companyName?: string;
     companyAddress1?: string;
     companyAddress2?: string;

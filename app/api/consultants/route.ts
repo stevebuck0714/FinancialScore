@@ -145,12 +145,21 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const consultantId = searchParams.get('id');
+    const includeConsultantCategory = await hasConsultantColumn('consultantCategory');
 
     // If ID is provided, fetch single consultant
     if (consultantId) {
       const consultant = await prisma.consultant.findUnique({
         where: { id: consultantId },
-        include: {
+        select: {
+          id: true,
+          userId: true,
+          fullName: true,
+          companyName: true,
+          phone: true,
+          address: true,
+          type: true,
+          ...(includeConsultantCategory ? { consultantCategory: true } : {}),
           user: {
             select: {
               id: true,
@@ -177,6 +186,7 @@ export async function GET(request: NextRequest) {
         phone: consultant.phone,
         address: consultant.address,
         type: consultant.type,
+        consultantCategory: includeConsultantCategory ? (consultant as any).consultantCategory : null,
         userId: consultant.userId
       });
     }
@@ -193,6 +203,7 @@ export async function GET(request: NextRequest) {
         id: true,
         userId: true,
         type: true,
+        ...(includeConsultantCategory ? { consultantCategory: true } : {}),
         fullName: true,
         address: true,
         phone: true,
@@ -296,7 +307,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const { 
-      fullName, email, password, address, phone, type,
+      fullName, email, password, address, phone, type, consultantCategory,
       companyName, companyAddress1, companyAddress2, companyCity, companyState, companyZip, companyWebsite
     } = await request.json();
 
@@ -354,6 +365,7 @@ export async function POST(request: NextRequest) {
           address: address || '',
           phone: phone || '',
           type: type || 'consultant',
+          ...(consultantCategory ? { consultantCategory } : {}),
           companyName: companyName || '',
           companyAddress1: companyAddress1 || '',
           companyAddress2: companyAddress2 || '',
@@ -381,6 +393,7 @@ export async function POST(request: NextRequest) {
         phone: result.consultant.phone,
         address: result.consultant.address,
         type: result.consultant.type,
+        consultantCategory: result.consultant.consultantCategory,
         companyName: result.consultant.companyName,
         companyAddress1: result.consultant.companyAddress1,
         companyAddress2: result.consultant.companyAddress2,
@@ -403,7 +416,7 @@ export async function POST(request: NextRequest) {
 export async function PUT(request: NextRequest) {
   try {
     const { 
-      id, fullName, email, address, phone, type,
+      id, fullName, email, address, phone, type, consultantCategory,
       companyName, companyAddress1, companyAddress2, companyCity, companyState, companyZip, companyWebsite,
       revenueSharePercentage,
       referralPartnerId,
@@ -447,6 +460,12 @@ export async function PUT(request: NextRequest) {
         );
       }
     }
+    if (consultantCategory && !(await hasConsultantColumn('consultantCategory'))) {
+      return NextResponse.json(
+        { error: 'Consultant Type is unavailable until the database migration is deployed' },
+        { status: 409 },
+      );
+    }
 
     // Update consultant and user in a transaction
     const result = await prisma.$transaction(async (tx) => {
@@ -469,6 +488,7 @@ export async function PUT(request: NextRequest) {
       if (address !== undefined) consultantUpdateData.address = address;
       if (phone !== undefined) consultantUpdateData.phone = phone;
       if (type !== undefined) consultantUpdateData.type = type;
+      if (consultantCategory) consultantUpdateData.consultantCategory = consultantCategory;
       if (companyName !== undefined) consultantUpdateData.companyName = companyName;
       if (companyAddress1 !== undefined) consultantUpdateData.companyAddress1 = companyAddress1;
       if (companyAddress2 !== undefined) consultantUpdateData.companyAddress2 = companyAddress2;
