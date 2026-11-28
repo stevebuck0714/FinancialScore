@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import prisma from '@/lib/prisma';
 import { requireAuth } from '@/lib/tenant-security';
 import { validatePassword } from '@/lib/password-validator';
+import { auditUserOperation } from '@/lib/audit-logger';
 
 async function requireSiteAdmin() {
   const context = await requireAuth();
@@ -129,7 +130,80 @@ export async function POST(request: Request) {
   }
 }
 
-// DELETE - Delete a site administrator
+// PATCH - Safely convert a site administrator to a Corelytics Account Manager.
+export async function PATCH(request: Request) {
+  try {
+    const context = await requireAuth();
+    if (context.role !== 'SITEADMIN') {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+
+    const body = await request.json().catch(() => ({}));
+    const id = String(body?.id || '').trim();
+    if (!id) {
+      return NextResponse.json({ error: 'Site administrator ID is required' }, { status: 400 });
+    }
+    if (id === context.userId) {
+      return NextResponse.json({ error: 'You cannot convert your own Site Administrator account' }, { status: 400 });
+    }
+
+    const [target, siteAdminCount] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id },
+        select: { id: true, name: true, email: true, role: true },
+      }),
+      prisma.user.count({ where: { role: 'SITEADMIN' } }),
+    ]);
+    if (!target || target.role !== 'SITEADMIN') {
+      return NextResponse.json({ error: 'Site administrator not found' }, { status: 404 });
+    }
+    if (siteAdminCount <= 1) {
+      return NextResponse.json({ error: 'At least one Site Administrator must remain' }, { status: 400 });
+    }
+
+    const user = await prisma.user.update({
+      where: { id },
+      data: {
+        role: 'USER',
+        userType: 'COMPANY',
+        companyId: null,
+        consultantId: null,
+        companyRole: null,
+        isPrimaryContact: false,
+        isAccountManager: true,
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        title: true,
+        phone: true,
+        role: true,
+        userType: true,
+        companyId: true,
+        consultantId: true,
+        companyRole: true,
+        isAccountManager: true,
+        createdAt: true,
+      },
+    });
+    await auditUserOperation('USER_ROLE_CHANGED', user.id, {
+      from: 'SITEADMIN',
+      to: 'USER',
+      isAccountManager: true,
+    });
+
+    return NextResponse.json({ user });
+  } catch (error: any) {
+    console.error('Error converting site administrator:', error);
+    if (String(error?.message || '').includes('Unauthorized')) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    return NextResponse.json({ error: 'Failed to convert site administrator' }, { status: 500 });
+  }
+}
+
+// DELETE - Permanently delete a site administrator.
 export async function DELETE(request: Request) {
   try {
     const forbidden = await requireSiteAdmin();

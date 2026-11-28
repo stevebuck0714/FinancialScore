@@ -15990,6 +15990,48 @@ export default function SiteAdminDashboard(props: any) {
                         <div style={{ display: 'flex', gap: '8px' }}>
                           <button
                             onClick={async () => {
+                              if (!confirm(`Convert "${admin.name}" to an Account Manager? Their login will be preserved, but they will lose Site Administrator access.`)) {
+                                return;
+                              }
+
+                              try {
+                                const response = await fetch('/api/siteadmins', {
+                                  method: 'PATCH',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({ id: admin.id }),
+                                });
+                                const data = await response.json();
+                                if (!response.ok) {
+                                  alert(data?.error || 'Failed to convert site administrator');
+                                  return;
+                                }
+                                setSiteAdmins(siteAdmins.filter((siteAdmin: any) => siteAdmin.id !== admin.id));
+                                setUsers((previous: any[]) => {
+                                  const usersWithoutConvertedAdmin = (Array.isArray(previous) ? previous : [])
+                                    .filter((user: any) => user.id !== data.user.id);
+                                  return [...usersWithoutConvertedAdmin, data.user];
+                                });
+                                alert(`${admin.name} is now an Account Manager. Assign their client companies in the Account Managers tab.`);
+                              } catch (error) {
+                                console.error('Error converting site administrator:', error);
+                                alert('Failed to convert site administrator');
+                              }
+                            }}
+                            style={{
+                              padding: '6px 12px',
+                              background: '#2563eb',
+                              color: 'white',
+                              border: 'none',
+                              borderRadius: '6px',
+                              fontSize: '12px',
+                              fontWeight: '600',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            Make Account Manager
+                          </button>
+                          <button
+                            onClick={async () => {
                               if (!confirm(`Are you sure you want to delete site administrator "${admin.name}"?`)) {
                                 return;
                               }
