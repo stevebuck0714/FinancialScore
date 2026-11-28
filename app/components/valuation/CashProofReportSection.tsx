@@ -209,8 +209,8 @@ export default function CashProofReportSection({
           .cash-proof-report table td { overflow-wrap: anywhere; vertical-align: top; }
           .cash-proof-report table th { white-space: normal !important; }
           .cash-proof-report [style*="overflow"] { overflow: visible !important; }
-          .cash-proof-tie-out-card { break-inside: avoid; page-break-inside: avoid; }
           .cash-proof-transaction-exception-card { break-inside: avoid; page-break-inside: avoid; }
+          .cash-proof-tie-out-sample { break-inside: avoid; page-break-inside: avoid; }
         }
       `}</style>
       <div style={{ padding: '18px 20px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc' }}>
@@ -280,60 +280,57 @@ export default function CashProofReportSection({
                 {reportedSamples.length === 0 ? (
                   <div style={{ fontSize: '12px', color: '#64748b' }}>No months sampled yet.</div>
                 ) : (
-                  <div style={{ display: 'grid', gap: '8px' }}>
+                  <table className="cash-proof-tie-out-table" style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
+                    <thead>
+                      <tr>
+                        {[
+                          'Statement Beginning',
+                          'Statement Deposits',
+                          'Statement Withdrawals',
+                          'Statement Ending',
+                          'Reconciling Items',
+                          'Book Balance',
+                          'Difference',
+                        ].map((label) => (
+                          <th key={label} style={{ ...th, whiteSpace: 'normal' }}>{label}</th>
+                        ))}
+                      </tr>
+                    </thead>
                     {reportedSamples.map((s) => {
-                      const support = data!.bankStatementDocuments.find((document) => document.id === s.dataRoomDocumentId)?.originalFileName;
                       const note = s.status === 'CLEARED' ? s.resolutionNote : s.exceptionNote;
-                      const values = [
-                        ['Statement beginning', money(s.statementBeginning)],
-                        ['Statement deposits', money(s.statementDeposits)],
-                        ['Statement withdrawals', money(s.statementWithdrawals)],
-                        ['Statement ending', money(s.statementEnding)],
-                        ['Reconciling items', money(s.reconcilingItems)],
-                        ['Book balance', money(s.tieOut.bookBalance)],
-                        ['Difference', money(s.tieOut.difference)],
-                      ];
                       return (
-                        <div key={s.id} className="cash-proof-tie-out-card" style={{ border: '1px solid #e2e8f0', borderRadius: '6px', padding: '9px 10px' }}>
-                          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap', marginBottom: '8px' }}>
-                            <div style={{ flex: '1 1 260px', minWidth: 0 }}>
-                              <div style={{ fontSize: '12px', fontWeight: 700, color: '#1e293b' }}>{accountName(s.bankAccountId)}</div>
-                              <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
-                                {formatMonthLabel(s.month)} · {SAMPLE_SELECTION_LABELS[s.selectionReason]}
+                        <tbody key={s.id} className="cash-proof-tie-out-sample">
+                          <tr>
+                            <td colSpan={7} style={{ ...td, textAlign: 'left', background: '#f8fafc', borderTop: '1px solid #e2e8f0', borderBottom: 'none', paddingTop: '7px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                <strong style={{ color: '#1e293b' }}>{accountName(s.bankAccountId)}</strong>
+                                <span style={{ color: '#475569' }}>
+                                  {formatMonthLabel(s.month)} · {SAMPLE_SELECTION_LABELS[s.selectionReason]}
+                                </span>
+                                <span style={{ ...badge(STATUS_COLORS[s.status]), marginLeft: 'auto' }}>{SAMPLE_STATUS_LABELS[s.status]}</span>
                               </div>
-                            </div>
-                            <span
-                              style={{
-                                padding: '1px 6px',
-                                borderRadius: '999px',
-                                fontSize: '10px',
-                                fontWeight: 700,
-                                background: STATUS_COLORS[s.status].bg,
-                                color: STATUS_COLORS[s.status].fg,
-                                border: `1px solid ${STATUS_COLORS[s.status].border}`,
-                              }}
-                            >
-                              {SAMPLE_STATUS_LABELS[s.status]}
-                            </span>
-                          </div>
-                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '5px 10px' }}>
-                            {values.map(([label, amount]) => (
-                              <div key={label}>
-                                <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 600 }}>{label}</div>
-                                <div style={{ fontSize: '11px', color: '#1e293b', fontWeight: label === 'Difference' ? 700 : 400, marginTop: '1px' }}>{amount}</div>
-                              </div>
-                            ))}
-                          </div>
-                          {(support || note) && (
-                            <div style={{ borderTop: '1px solid #f1f5f9', fontSize: '11px', color: '#475569', lineHeight: 1.45, marginTop: '8px', paddingTop: '7px' }}>
-                              {support && <div><strong>Supporting statement:</strong> {support}</div>}
-                              {note && <div style={{ marginTop: support ? '3px' : 0 }}><strong>{s.status === 'CLEARED' ? 'Resolution:' : 'Exception:'}</strong> {note}</div>}
-                            </div>
+                            </td>
+                          </tr>
+                          <tr>
+                            <td style={td}>{money(s.statementBeginning)}</td>
+                            <td style={td}>{money(s.statementDeposits)}</td>
+                            <td style={td}>{money(s.statementWithdrawals)}</td>
+                            <td style={td}>{money(s.statementEnding)}</td>
+                            <td style={td}>{money(s.reconcilingItems)}</td>
+                            <td style={td}>{money(s.tieOut.bookBalance)}</td>
+                            <td style={{ ...td, fontWeight: 700 }}>{money(s.tieOut.difference)}</td>
+                          </tr>
+                          {note && (
+                            <tr>
+                              <td colSpan={7} style={{ ...td, textAlign: 'left', color: '#475569' }}>
+                                <strong>{s.status === 'CLEARED' ? 'Resolution:' : 'Exception:'}</strong> {note}
+                              </td>
+                            </tr>
                           )}
-                        </div>
+                        </tbody>
                       );
                     })}
-                  </div>
+                  </table>
                 )}
 
                 <div style={{ fontSize: '12px', fontWeight: 700, color: '#1e293b', margin: '16px 0 6px' }}>Month-End Book Cash by Account</div>
