@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { APP_TIME_ZONE, formatEstDateTime } from '@/lib/time/eastern';
-import { SAMPLE_SELECTION_LABELS } from '@/lib/cash-proof/sampling';
 import { SAMPLE_STATUS_LABELS } from '@/lib/cash-proof/tie-out';
 import {
   REVENUE_ADJUSTMENT_CATEGORIES,
@@ -281,8 +280,16 @@ export default function CashProofReportSection({
                   <div style={{ fontSize: '12px', color: '#64748b' }}>No months sampled yet.</div>
                 ) : (
                   <table className="cash-proof-tie-out-table" style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
+                    <colgroup>
+                      <col style={{ width: '22%' }} />
+                      <col style={{ width: '8%' }} />
+                      {Array.from({ length: 7 }, (_, index) => <col key={index} style={{ width: '8.5%' }} />)}
+                      <col style={{ width: '10.5%' }} />
+                    </colgroup>
                     <thead>
                       <tr>
+                        <th style={{ ...th, textAlign: 'left' }}>Account</th>
+                        <th style={{ ...th, textAlign: 'left' }}>Month</th>
                         {[
                           'Statement Beginning',
                           'Statement Deposits',
@@ -292,8 +299,9 @@ export default function CashProofReportSection({
                           'Book Balance',
                           'Difference',
                         ].map((label) => (
-                          <th key={label} style={{ ...th, whiteSpace: 'normal' }}>{label}</th>
+                          <th key={label} style={{ ...th, whiteSpace: 'normal', lineHeight: 1.2 }}>{label}</th>
                         ))}
+                        <th style={{ ...th, textAlign: 'center' }}>Status</th>
                       </tr>
                     </thead>
                     {reportedSamples.map((s) => {
@@ -301,17 +309,8 @@ export default function CashProofReportSection({
                       return (
                         <tbody key={s.id} className="cash-proof-tie-out-sample">
                           <tr>
-                            <td colSpan={7} style={{ ...td, textAlign: 'left', background: '#f8fafc', borderTop: '1px solid #e2e8f0', borderBottom: 'none', paddingTop: '7px' }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                                <strong style={{ color: '#1e293b' }}>{accountName(s.bankAccountId)}</strong>
-                                <span style={{ color: '#475569' }}>
-                                  {formatMonthLabel(s.month)} · {SAMPLE_SELECTION_LABELS[s.selectionReason]}
-                                </span>
-                                <span style={{ ...badge(STATUS_COLORS[s.status]), marginLeft: 'auto' }}>{SAMPLE_STATUS_LABELS[s.status]}</span>
-                              </div>
-                            </td>
-                          </tr>
-                          <tr>
+                            <td style={{ ...td, textAlign: 'left' }}>{accountName(s.bankAccountId)}</td>
+                            <td style={{ ...td, textAlign: 'left', whiteSpace: 'nowrap' }}>{formatMonthLabel(s.month)}</td>
                             <td style={td}>{money(s.statementBeginning)}</td>
                             <td style={td}>{money(s.statementDeposits)}</td>
                             <td style={td}>{money(s.statementWithdrawals)}</td>
@@ -319,10 +318,13 @@ export default function CashProofReportSection({
                             <td style={td}>{money(s.reconcilingItems)}</td>
                             <td style={td}>{money(s.tieOut.bookBalance)}</td>
                             <td style={{ ...td, fontWeight: 700 }}>{money(s.tieOut.difference)}</td>
+                            <td style={{ ...td, textAlign: 'center' }}>
+                              <span style={badge(STATUS_COLORS[s.status])}>{SAMPLE_STATUS_LABELS[s.status]}</span>
+                            </td>
                           </tr>
                           {note && (
                             <tr>
-                              <td colSpan={7} style={{ ...td, textAlign: 'left', color: '#475569' }}>
+                              <td colSpan={10} style={{ ...td, textAlign: 'left', color: '#475569' }}>
                                 <strong>{s.status === 'CLEARED' ? 'Resolution:' : 'Exception:'}</strong> {note}
                               </td>
                             </tr>
