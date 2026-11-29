@@ -3,10 +3,9 @@ import prisma from '@/lib/prisma';
 import { requireAuth, validateCompanyAccess } from '@/lib/tenant-security';
 import { auditForbiddenAccess } from '@/lib/audit-logger';
 import { withPrismaReconnectRetry } from '@/lib/prisma-retry';
+import { canUseQoeTab } from '@/lib/qoe/server-access';
 
 export const dynamic = 'force-dynamic';
-
-const WRITE_ROLES = new Set(['SITEADMIN', 'CONSULTANT']);
 
 const DOCUMENT_REQUIREMENTS = [
   ['Financial records', 'Accounting-system connection or trial balance', 'Accounting / Financials'],
@@ -60,17 +59,17 @@ function text(value: unknown) {
   return result || null;
 }
 
-async function assertStaffAccess(companyId: string, action: 'READ' | 'UPDATE') {
+async function assertQoeAccess(companyId: string, action: 'READ' | 'UPDATE') {
   const context = await requireAuth();
   if (!(await validateCompanyAccess(companyId))) {
     await auditForbiddenAccess('QoE Engagement Tracker', companyId, action);
     return { context, response: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) };
   }
-  if (!WRITE_ROLES.has(context.role)) {
+  if (!(await canUseQoeTab(companyId, 'engagement-tracker'))) {
     await auditForbiddenAccess('QoE Engagement Tracker', companyId, action);
     return {
       context,
-      response: NextResponse.json({ error: 'Only consultants and site admins can access the QoE Engagement Tracker' }, { status: 403 }),
+      response: NextResponse.json({ error: 'Forbidden: Engagement Tracker access required' }, { status: 403 }),
     };
   }
   return { context, response: null };
@@ -152,7 +151,7 @@ export async function GET(request: NextRequest) {
   try {
     const companyId = String(request.nextUrl.searchParams.get('companyId') || '').trim();
     if (!companyId) return NextResponse.json({ error: 'companyId is required' }, { status: 400 });
-    const access = await assertStaffAccess(companyId, 'READ');
+    const access = await assertQoeAccess(companyId, 'READ');
     if (access.response) return access.response;
     return NextResponse.json(await withPrismaReconnectRetry(() => trackerResponse(companyId), 'qoe-engagement-tracker.GET'));
   } catch (error) {
@@ -166,7 +165,7 @@ export async function POST(request: NextRequest) {
     const companyId = String(body?.companyId || '').trim();
     const action = String(body?.action || '').trim();
     if (!companyId || !action) return NextResponse.json({ error: 'companyId and action are required' }, { status: 400 });
-    const access = await assertStaffAccess(companyId, 'UPDATE');
+    const access = await assertQoeAccess(companyId, 'UPDATE');
     if (access.response) return access.response;
     const tracker = await getOrCreateTracker(companyId);
 

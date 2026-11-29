@@ -23334,7 +23334,12 @@ function FinancialScorePage() {
                 }}
                 disabled={valuationSaveStatus === 'saving'}
                 style={{
-                  display: valuationMethodTab === 'sde' && sdeModuleTab === 'ebitda-adjustments' ? 'none' : undefined,
+                  display:
+                    valuationMethodTab === 'sde' &&
+                    (sdeModuleTab === 'ebitda-adjustments' ||
+                      (currentView === 'quality-of-earnings' && sdeModuleTab === 'engagement-tracker'))
+                      ? 'none'
+                      : undefined,
                   padding: '8px 14px',
                   background:
                     valuationSaveStatus === 'saved'

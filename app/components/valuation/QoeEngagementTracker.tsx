@@ -48,32 +48,40 @@ const LENDER_FIELDS = ['name', 'address1', 'address2', 'city', 'state', 'zip', '
 type LenderDraft = Record<(typeof LENDER_FIELDS)[number], string>;
 const fieldLabel: React.CSSProperties = { fontSize: '11px', fontWeight: 600, color: '#475569' };
 
-function LenderFields({ initial, submitLabel, disabled, onSubmit }: {
+function LenderFields({ initial, submitLabel, disabled, onSubmit, onDraftChange }: {
   initial: Partial<Record<(typeof LENDER_FIELDS)[number], string | null>>;
   submitLabel: string;
   disabled: boolean;
   onSubmit: (draft: LenderDraft) => void | Promise<void>;
+  onDraftChange?: (draft: LenderDraft) => void;
 }) {
   const [draft, setDraft] = useState<LenderDraft>(() => Object.fromEntries(LENDER_FIELDS.map((field) => [field, initial[field] || ''])) as LenderDraft);
+  const updateDraft = (patch: Partial<LenderDraft>) => {
+    setDraft((current) => {
+      const next = { ...current, ...patch };
+      onDraftChange?.(next);
+      return next;
+    });
+  };
   const field = (key: keyof LenderDraft, label: string) => (
     <label key={key} style={fieldLabel}>
       {label}
-      <input value={draft[key]} onChange={(event) => setDraft({ ...draft, [key]: event.target.value })} style={{ ...input, marginTop: '4px' }} />
+      <input value={draft[key]} onChange={(event) => updateDraft({ [key]: event.target.value })} style={{ ...input, marginTop: '4px' }} />
     </label>
   );
   const blocked = disabled || !draft.name.trim();
   return (
     <>
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(180px, 1fr) minmax(240px, 1.5fr) minmax(180px, 1fr)', gap: '8px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: '8px' }}>
         {field('name', 'Lender name')}
         {field('address1', 'Address line 1')}
         {field('address2', 'Address line 2')}
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(140px, 1fr) 170px 100px minmax(130px, 0.8fr) minmax(200px, 1.3fr) auto', gap: '8px', marginTop: '8px', alignItems: 'end' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 140px), 1fr))', gap: '8px', marginTop: '8px', alignItems: 'end' }}>
         {field('city', 'City')}
         <label style={fieldLabel}>
           State
-          <select value={draft.state} onChange={(event) => setDraft({ ...draft, state: event.target.value })} style={{ ...input, marginTop: '4px', cursor: 'pointer' }}>
+          <select value={draft.state} onChange={(event) => updateDraft({ state: event.target.value })} style={{ ...input, marginTop: '4px', cursor: 'pointer' }}>
             <option value="">State</option>
             {draft.state && !US_STATES.some((state) => state.code === draft.state) && <option value={draft.state}>{draft.state}</option>}
             {US_STATES.filter((state) => state.code !== '').map((state) => (
@@ -98,6 +106,7 @@ export default function QoeEngagementTracker({ companyId }: Props) {
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [addingLender, setAddingLender] = useState(false);
+  const [selectedLenderDraft, setSelectedLenderDraft] = useState<LenderDraft | null>(null);
   const [pending, setPending] = useState<Partial<Record<Section, Record<string, Record<string, unknown>>>>>({});
   const [savedSection, setSavedSection] = useState<Section | null>(null);
 
@@ -150,7 +159,16 @@ export default function QoeEngagementTracker({ companyId }: Props) {
     const patch = pending[section]?.[row.id];
     return patch && field in patch ? patch[field] : row[field];
   };
-  const hasPending = (section: Section) => Object.keys(pending[section] || {}).length > 0;
+  const hasPending = (section: Section) => {
+    if (Object.keys(pending[section] || {}).length > 0) return true;
+    if (section !== 'overview') return false;
+    const lender = data?.tracker?.lender;
+    return Boolean(
+      lender &&
+        selectedLenderDraft &&
+        LENDER_FIELDS.some((field) => String(selectedLenderDraft[field] || '') !== String(lender[field] || '')),
+    );
+  };
   const saveSection = async (section: Section) => {
     const edits = pending[section] || {};
     const currentTracker = data?.tracker;
@@ -172,8 +190,17 @@ export default function QoeEngagementTracker({ companyId }: Props) {
         if (document) ok = (await run('documents', { action: 'update-document-requirement', ...document, ...patch })) && ok;
       }
     }
+    if (
+      section === 'overview' &&
+      currentTracker.lender &&
+      selectedLenderDraft &&
+      LENDER_FIELDS.some((field) => String(selectedLenderDraft[field] || '') !== String(currentTracker.lender[field] || ''))
+    ) {
+      ok = (await run('overview', { action: 'update-lender', lenderId: currentTracker.lender.id, ...selectedLenderDraft })) && ok;
+    }
     if (!ok) return;
     setPending((current) => ({ ...current, [section]: {} }));
+    if (section === 'overview') setSelectedLenderDraft(null);
     setSavedSection(section);
     window.setTimeout(() => setSavedSection((current) => (current === section ? null : current)), 2500);
   };
@@ -231,7 +258,7 @@ export default function QoeEngagementTracker({ companyId }: Props) {
   );
 
   return (
-    <div style={{ display: 'grid', gap: '14px' }}>
+    <div style={{ display: 'grid', gap: '14px', width: '100%', minWidth: 0, maxWidth: '100%', boxSizing: 'border-box' }}>
       <div style={CARD}>
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap' }}>
           <div>
@@ -242,7 +269,7 @@ export default function QoeEngagementTracker({ companyId }: Props) {
           </div>
         </div>
         {error && <div style={{ color: '#b91c1c', fontSize: '12px', marginTop: '10px' }}>{error}</div>}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(125px, 1fr))', gap: '8px', marginTop: '14px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 125px), 1fr))', gap: '8px', marginTop: '14px' }}>
           {[
             ['Required documents', String(counts.required)],
             ['Reviewed', `${counts.reviewed} of ${counts.required}`],
@@ -258,9 +285,9 @@ export default function QoeEngagementTracker({ companyId }: Props) {
         </div>
       </div>
 
-      <section style={{ ...CARD, display: 'flex', flexDirection: 'column' }}>
+      <section style={{ ...CARD, display: 'flex', flexDirection: 'column', minWidth: 0, maxWidth: '100%', boxSizing: 'border-box' }}>
         <div style={{ order: -2 }}>{sectionHeader('Engagement Overview', null, 'overview')}</div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(max(180px, calc((100% - 40px) / 5)), 1fr))', gap: '10px', order: 0 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: '10px', order: 0 }}>
           <label style={{ fontSize: '11px', fontWeight: 600, color: '#475569' }}>
             Engagement type
             <select
@@ -274,7 +301,7 @@ export default function QoeEngagementTracker({ companyId }: Props) {
             </select>
           </label>
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(max(180px, calc((100% - 20px) / 3)), 1fr))', gap: '10px', order: 0, marginTop: '10px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: '10px', order: 0, marginTop: '10px' }}>
           {[
             ['Prepared For', 'preparedFor', 'Lender or requesting party'],
             ['Proposed Borrower', 'proposedBorrower', 'Borrower legal entity'],
@@ -308,7 +335,7 @@ export default function QoeEngagementTracker({ companyId }: Props) {
             </Fragment>
           ))}
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(max(180px, calc((100% - 40px) / 5)), 1fr))', gap: '10px', order: 0, marginTop: '10px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: '10px', order: 0, marginTop: '10px' }}>
           {[
             ['Review period start', 'reviewPeriodStart', 'YYYY-MM'],
             ['Review period end', 'reviewPeriodEnd', 'YYYY-MM'],
@@ -354,7 +381,7 @@ export default function QoeEngagementTracker({ companyId }: Props) {
             </label>
           ))}
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(max(180px, calc((100% - 40px) / 5)), 1fr))', gap: '10px', order: 0, marginTop: '10px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: '10px', order: 0, marginTop: '10px' }}>
           <label style={{ fontSize: '11px', fontWeight: 600, color: '#475569' }}>
             Engagement letter date
             <input
@@ -404,7 +431,7 @@ export default function QoeEngagementTracker({ companyId }: Props) {
           <div style={{ display: 'flex', alignItems: 'end', gap: '8px', flexWrap: 'wrap' }}>
             <label style={{ width: '25%', minWidth: 220, fontSize: '11px', fontWeight: 600, color: '#475569' }}>
               Lender
-              <select value={tracker.lenderId || ''} onChange={(event) => { setAddingLender(false); void saveTracker({ lenderId: event.target.value }); }} style={{ ...input, marginTop: '4px' }}>
+              <select value={tracker.lenderId || ''} onChange={(event) => { setAddingLender(false); setSelectedLenderDraft(null); void saveTracker({ lenderId: event.target.value }); }} style={{ ...input, marginTop: '4px' }}>
                 <option value="">Select Lender</option>
                 {(data.lenders || []).map((lender: any) => <option key={lender.id} value={lender.id}>{lender.name}</option>)}
               </select>
@@ -419,7 +446,12 @@ export default function QoeEngagementTracker({ companyId }: Props) {
                 initial={tracker.lender}
                 submitLabel="Save"
                 disabled={Boolean(saving)}
-                onSubmit={(draft) => run('update-lender', { action: 'update-lender', lenderId: tracker.lender.id, ...draft })}
+                onDraftChange={setSelectedLenderDraft}
+                onSubmit={async (draft) => {
+                  if (await run('update-lender', { action: 'update-lender', lenderId: tracker.lender.id, ...draft })) {
+                    setSelectedLenderDraft(null);
+                  }
+                }}
               />
             </div>
           )}
@@ -431,8 +463,9 @@ export default function QoeEngagementTracker({ companyId }: Props) {
                 submitLabel="Add and Select Lender"
                 disabled={Boolean(saving)}
                 onSubmit={async (draft) => {
-                  await run('create-lender', { action: 'create-lender', ...draft });
-                  setAddingLender(false);
+                  if (await run('create-lender', { action: 'create-lender', ...draft })) {
+                    setAddingLender(false);
+                  }
                 }}
               />
             </div>
@@ -440,9 +473,9 @@ export default function QoeEngagementTracker({ companyId }: Props) {
         </div>
       </section>
 
-      <section style={CARD}>
+      <section style={{ ...CARD, minWidth: 0, maxWidth: '100%', boxSizing: 'border-box' }}>
         {sectionHeader('Client and Bank Contacts', 'Capture the people who can authorize access and explain accounting or cash activity.', 'contacts', <button type="button" style={button} disabled={Boolean(saving)} onClick={() => void run('new-contact', { action: 'create-contact' })}>Add contact</button>)}
-        <div style={{ overflowX: 'auto' }}>
+        <div style={{ overflowX: 'auto', maxWidth: '100%' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead><tr>{['Contact type', 'Name', 'Role', 'Email', 'Phone', 'Preferred contact', 'Notes', ''].map((label) => <th key={label} style={th}>{label}</th>)}</tr></thead>
             <tbody>
@@ -459,9 +492,9 @@ export default function QoeEngagementTracker({ companyId }: Props) {
         </div>
       </section>
 
-      <section style={CARD}>
+      <section style={{ ...CARD, minWidth: 0, maxWidth: '100%', boxSizing: 'border-box' }}>
         {sectionHeader('Bank Account Inventory', 'Intro-call inventory only. Connect banks and resolve statement coverage in Bank Statements.', 'banks', <button type="button" style={button} disabled={Boolean(saving)} onClick={() => void run('new-bank-account', { action: 'create-bank-account' })}>Add bank account</button>)}
-        <div style={{ overflowX: 'auto' }}>
+        <div style={{ overflowX: 'auto', maxWidth: '100%' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead><tr>{['Institution', 'Account / type', 'Last 4', 'Legal entity', 'Purpose', 'Customer receipts?', 'Statements needed?', 'Needed from / through', 'Bank contact', 'Status', 'Notes', ''].map((label) => <th key={label} style={th}>{label}</th>)}</tr></thead>
             <tbody>
@@ -487,9 +520,9 @@ export default function QoeEngagementTracker({ companyId }: Props) {
         </div>
       </section>
 
-      <section style={CARD}>
+      <section style={{ ...CARD, minWidth: 0, maxWidth: '100%', boxSizing: 'border-box' }}>
         {sectionHeader('Required Documents and Follow-Up', 'The standard QoE request is preloaded. “Filed” means in the Data Room; “Reviewed” requires staff confirmation.', 'documents', <button type="button" style={button} disabled={Boolean(saving)} onClick={() => void run('new-document', { action: 'create-document-requirement' })}>Add requirement</button>)}
-        <div style={{ overflowX: 'auto' }}>
+        <div style={{ overflowX: 'auto', maxWidth: '100%' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead><tr>{['Required?', 'Category / required document', 'Status', 'Owner', 'Requested', 'Due', 'Received', 'Data Room folder', 'Notes / follow-up (below)', ''].map((label) => <th key={label} style={{ ...th, ...(label === 'Owner' ? { minWidth: 170 } : {}), ...(label === 'Data Room folder' ? { minWidth: 190 } : {}) }}>{label}</th>)}</tr></thead>
             <tbody>
