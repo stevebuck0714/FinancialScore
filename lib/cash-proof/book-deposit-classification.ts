@@ -50,6 +50,10 @@ type Row = {
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const CASH_ON_HAND = /cash on hand|cash in safe|\bsafe\b|drawer|register|petty cash|undeposited|\btill\b/i;
 const EXPENSE_TYPES = new Set(['expense', 'cost of goods sold', 'other expense']);
+// Card receipt batches are sometimes posted to expense-type accounts; only fee-named accounts are netted fees.
+const FEE_ACCOUNT = /\bfees?\b|service charges?|chargebacks?|merchant|processing|interchange/i;
+const NOT_FEE_ACCOUNT = /receipt|batch|deposit|clearing/i;
+const isNettedFee = (o: Offset) => o.amount > 0 && EXPENSE_TYPES.has(o.type) && FEE_ACCOUNT.test(o.name) && !NOT_FEE_ACCOUNT.test(o.name);
 
 /**
  * What the account a deposit was posted against says about the money.
@@ -101,7 +105,7 @@ function classifyCredit(
 type Offset = { accountId: string; name: string; type: string; category: string; amount: number };
 type Deposit = { bankAccountId: string; date: string; type: string; description: string; amount: number; offsets: Offset[] };
 
-/** Classifies each deposit by its offsetting lines; credits are the money's source, expense debits are netted fees. */
+/** Classifies each deposit by its offsetting lines; credits are the money's source, fee-account debits are netted fees. */
 function adjustmentsFromDeposits(deposits: Deposit[], proofIds: Set<string>): BookDepositClassification {
   const byKey = new Map<string, BookDepositAdjustment>();
   const add = (bankAccountId: string, month: string, category: RevenueAdjustmentCategory, amount: number, t: BookDepositTransaction) => {
@@ -122,7 +126,7 @@ function adjustmentsFromDeposits(deposits: Deposit[], proofIds: Set<string>): Bo
       if (o.amount < 0) {
         const category = classifyCredit(o, proofIds);
         if (category) credits.push({ category, amount: -o.amount, account: o.name });
-      } else if (o.amount > 0 && EXPENSE_TYPES.has(o.type)) {
+      } else if (isNettedFee(o)) {
         fees += o.amount;
         feeAccount = feeAccount || o.name;
       }
@@ -152,7 +156,7 @@ type ProofAccount = { id: string; accountName: string; sourceAccountId: string |
 /**
  * Reads every deposit into the proof's bank accounts from the General Ledger and classifies it by
  * the other side of its transaction: money from another company account, a loan, the owner, sales tax,
- * and so on. Expense lines inside a deposit are fees the processor netted before paying it out.
+ * and so on. Fee-account lines inside a deposit are fees the processor netted before paying it out.
  */
 export async function loadBookDepositAdjustments(
   companyId: string,

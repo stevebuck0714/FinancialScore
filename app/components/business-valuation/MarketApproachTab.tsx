@@ -112,7 +112,7 @@ export default function MarketApproachTab({ engagement, snapshot, locked, saving
     setComparables(comparables.map((row, i) => (i === index ? ({ ...row, ...patch } as Comparable) : row)));
 
   return (
-    <div style={{ display: 'grid', gap: '8px' }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '8px' }}>
       <div style={CARD}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '10px' }}>
