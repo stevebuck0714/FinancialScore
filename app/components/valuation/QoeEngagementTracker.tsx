@@ -524,7 +524,7 @@ export default function QoeEngagementTracker({ companyId }: Props) {
         {sectionHeader('Required Documents and Follow-Up', 'The standard QoE request is preloaded. “Filed” means in the Data Room; “Reviewed” requires staff confirmation.', 'documents', <button type="button" style={button} disabled={Boolean(saving)} onClick={() => void run('new-document', { action: 'create-document-requirement' })}>Add requirement</button>)}
         <div style={{ overflowX: 'auto', maxWidth: '100%' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead><tr>{['Required?', 'Category / required document', 'Status', 'Owner', 'Requested', 'Due', 'Received', 'Data Room folder', 'Notes / follow-up (below)', ''].map((label) => <th key={label} style={{ ...th, ...(label === 'Owner' ? { minWidth: 170 } : {}), ...(label === 'Data Room folder' ? { minWidth: 190 } : {}) }}>{label}</th>)}</tr></thead>
+            <thead><tr>{['Required?', 'Category / required document', 'Status', 'Owner', 'Requested', 'Due', 'Received', 'Data Room folder', 'Notes / follow-up (below)', ''].map((label) => <th key={label} style={{ ...th, ...(label === 'Status' ? { minWidth: 150 } : {}), ...(label === 'Owner' ? { minWidth: 170 } : {}), ...(label === 'Data Room folder' ? { minWidth: 190 } : {}) }}>{label}</th>)}</tr></thead>
             <tbody>
               {documents.map((document: any) => {
                 const isAccountingSystemRequirement = document.requirement === 'Accounting-system connection or trial balance';
@@ -539,7 +539,7 @@ export default function QoeEngagementTracker({ companyId }: Props) {
                             {ACCOUNTING_SYSTEMS.map((system) => <option key={system.value} value={system.value}>{system.label}</option>)}
                           </select>
                         </td>
-                        <td style={td}><select value={documentValue(document, 'status')} onChange={(event) => editDocument(document, { status: event.target.value })} style={input}>{DOCUMENT_STATUSES.map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}</select></td>
+                        <td style={td}><select value={documentValue(document, 'status')} onChange={(event) => editDocument(document, { status: event.target.value })} style={{ ...input, minWidth: 150 }}>{DOCUMENT_STATUSES.map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}</select></td>
                         <td style={td}><input value={documentValue(document, 'owner') || ''} onChange={(event) => editDocument(document, { owner: event.target.value })} style={{ ...input, minWidth: 170 }} /></td>
                         {(['requestedDate', 'dueDate', 'receivedDate'] as const).map((field) => <td key={field} style={td}><input type="date" value={asDate(documentValue(document, field))} onChange={(event) => editDocument(document, { [field]: event.target.value })} style={input} /></td>)}
                         <td style={td}><input value={documentValue(document, 'dataRoomFolder') || ''} onChange={(event) => editDocument(document, { dataRoomFolder: event.target.value })} style={{ ...input, minWidth: 190 }} /></td>
@@ -561,7 +561,7 @@ export default function QoeEngagementTracker({ companyId }: Props) {
                 <tr>
                   <td style={{ ...td, textAlign: 'center' }}><input type="checkbox" checked={Boolean(documentValue(document, 'required'))} onChange={(event) => editDocument(document, { required: event.target.checked })} /></td>
                   <td style={td}><input value={documentValue(document, 'category') || ''} onChange={(event) => editDocument(document, { category: event.target.value })} style={{ ...input, marginBottom: 4, minWidth: 120 }} /><input value={documentValue(document, 'requirement') || ''} onChange={(event) => editDocument(document, { requirement: event.target.value })} style={{ ...input, minWidth: 260 }} /></td>
-                  <td style={td}><select value={documentValue(document, 'status')} onChange={(event) => editDocument(document, { status: event.target.value })} style={input}>{DOCUMENT_STATUSES.map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}</select></td>
+                  <td style={td}><select value={documentValue(document, 'status')} onChange={(event) => editDocument(document, { status: event.target.value })} style={{ ...input, minWidth: 150 }}>{DOCUMENT_STATUSES.map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}</select></td>
                   <td style={td}><input value={documentValue(document, 'owner') || ''} onChange={(event) => editDocument(document, { owner: event.target.value })} style={{ ...input, minWidth: 170 }} /></td>
                   {(['requestedDate', 'dueDate', 'receivedDate'] as const).map((field) => <td key={field} style={td}><input type="date" value={asDate(documentValue(document, field))} onChange={(event) => editDocument(document, { [field]: event.target.value })} style={input} /></td>)}
                   <td style={td}><input value={documentValue(document, 'dataRoomFolder') || ''} onChange={(event) => editDocument(document, { dataRoomFolder: event.target.value })} style={{ ...input, minWidth: 190 }} /></td>

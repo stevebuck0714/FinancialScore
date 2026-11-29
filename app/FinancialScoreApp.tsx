@@ -227,6 +227,7 @@ const BusinessValuationWorkspace = dynamic(() => import('./components/business-v
 const BankStatementsWorkspace = dynamic(() => import('./components/valuation/BankStatementsWorkspace'), { ssr: false });
 const CreditCardReviewWorkspace = dynamic(() => import('./components/valuation/CreditCardReviewWorkspace'), { ssr: false });
 const CashProofReportSection = dynamic(() => import('./components/valuation/CashProofReportSection'), { ssr: false, loading: ReportChunkLoading });
+const QoeTransmittalLetter = dynamic(() => import('./components/valuation/QoeTransmittalLetter'), { ssr: false, loading: ReportChunkLoading });
 const ValuationEbitdaSection6Preview = dynamic(() => import('./components/valuation/ValuationEbitdaSection6Preview'), { ssr: false });
 const ValuationDcfSection7Preview = dynamic(() => import('./components/valuation/ValuationDcfSection7Preview'), { ssr: false });
 const DashboardView = dynamic(() => import('./components/DashboardView'), { ssr: false });
@@ -1914,6 +1915,7 @@ function FinancialScorePage() {
   const [pendingRichValuationWordExport, setPendingRichValuationWordExport] = useState(false);
   const [qoeDownloadAllIndex, setQoeDownloadAllIndex] = useState<number | null>(null);
   const qoeDownloadAllSectionsRef = useRef<WordSection[]>([]);
+  const qoeDownloadAllFrontMatterRef = useRef<WordSection[]>([]);
   const [qoeReportEngagement, setQoeReportEngagement] = useState<any | null>(null);
   const [qoeReportEngagementError, setQoeReportEngagementError] = useState('');
   const [reportLoans, setReportLoans] = useState<{ companyId: string; instruments: any[] | null; error: string }>({ companyId: '', instruments: null, error: '' });
@@ -12552,6 +12554,7 @@ function FinancialScorePage() {
     const sharedRows = (valuationSectionId: string) =>
       valuationSectionDefinitions.find((section) => section.id === valuationSectionId)?.rows ?? [];
     return [
+      { id: 'qoe-transmittal', title: 'Transmittal Letter', rows: [] as Array<{ key: string; label: string }> },
       {
         id: 'qoe-1',
         title: '1. QoE Summary',
@@ -14680,7 +14683,8 @@ function FinancialScorePage() {
 
       const tracker = payload.tracker || {};
       const reviewPeriod = [tracker.reviewPeriodStart, tracker.reviewPeriodEnd].filter(Boolean).join(' through ');
-      qoeDownloadAllSectionsRef.current = await createQoeReportFrontMatter({
+      qoeDownloadAllSectionsRef.current = [];
+      qoeDownloadAllFrontMatterRef.current = await createQoeReportFrontMatter({
         reportDate: formatEstDate(new Date()),
         preparedFor: tracker.preparedFor || tracker.lender?.name || tracker.lenderName || '',
         subjectBusiness: payload.company?.name || companyName || '',
@@ -14702,6 +14706,7 @@ function FinancialScorePage() {
       console.error('Failed to prepare QoE report front matter:', error);
       alert(error instanceof Error ? error.message : 'Unable to prepare the QoE report.');
       qoeDownloadAllSectionsRef.current = [];
+      qoeDownloadAllFrontMatterRef.current = [];
       setValuationWordExportingId(null);
     }
   }, [valuationWordExportingId, qoeReportSectionDefinitions, selectedCompanyId, companyName]);
@@ -14710,6 +14715,7 @@ function FinancialScorePage() {
     const section = qoeReportSectionDefinitions[qoeDownloadAllIndex];
     const finish = () => {
       qoeDownloadAllSectionsRef.current = [];
+      qoeDownloadAllFrontMatterRef.current = [];
       setQoeDownloadAllIndex(null);
       setValuationWordExportingId(null);
       setValuationSectionPreview(null);
@@ -14728,9 +14734,16 @@ function FinancialScorePage() {
         await waitForChartsToRender(card);
         if (cancelled) return;
         const { orientation } = valuationWordExportOptions(section.id, section.title);
-        qoeDownloadAllSectionsRef.current.push(
-          await elementToWordSection(card, orientation, { heading: section.title, hideHeading: section.id === 'qoe-1' }),
-        );
+        const wordSection = await elementToWordSection(card, orientation, {
+          heading: section.title,
+          hideHeading: section.id === 'qoe-1',
+        });
+        if (qoeDownloadAllIndex === 0) {
+          qoeDownloadAllSectionsRef.current.push(wordSection, ...qoeDownloadAllFrontMatterRef.current);
+          qoeDownloadAllFrontMatterRef.current = [];
+        } else {
+          qoeDownloadAllSectionsRef.current.push(wordSection);
+        }
         if (cancelled) return;
         const next = qoeReportSectionDefinitions[qoeDownloadAllIndex + 1];
         if (next) {
@@ -22681,12 +22694,14 @@ function FinancialScorePage() {
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                     <div style={{ fontSize: '16px', fontWeight: 800, color: '#1e293b' }}>{section.title}</div>
                     <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                      <button
-                        onClick={() => setValuationSectionExpanded((prev) => ({ ...prev, [section.id]: !prev[section.id] }))}
-                        style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff', color: '#334155', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
-                      >
-                        {valuationSectionExpanded[section.id] ? 'Collapse' : 'Expand'}
-                      </button>
+                      {section.rows.length > 0 && (
+                        <button
+                          onClick={() => setValuationSectionExpanded((prev) => ({ ...prev, [section.id]: !prev[section.id] }))}
+                          style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff', color: '#334155', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          {valuationSectionExpanded[section.id] ? 'Collapse' : 'Expand'}
+                        </button>
+                      )}
                       <button
                         onClick={() => openQoeReportSection(section.id, section.title, 'view')}
                         style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff', color: '#334155', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
@@ -22823,7 +22838,13 @@ function FinancialScorePage() {
                 Close
               </button>
             </div>
-            {valuationSectionPreview.id === 'qoe-1' ? (
+            {valuationSectionPreview.id === 'qoe-transmittal' ? (
+              <QoeTransmittalLetter
+                engagement={qoeReportEngagement}
+                companyName={companyName || ''}
+                earnings={sdeValuationReportPreviewModel}
+              />
+            ) : valuationSectionPreview.id === 'qoe-1' ? (
               sdeValuationReportPreviewModel ? (
                 <ValuationSdeSection5Preview
                   variant="qoe"
