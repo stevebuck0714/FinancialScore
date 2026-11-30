@@ -135,6 +135,7 @@ export default function DataRoomView({ selectedCompanyId, companyName }: DataRoo
   const [selectedFolderId, setSelectedFolderId] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number } | null>(null);
   const [scanning, setScanning] = useState(false);
   const [workingDocId, setWorkingDocId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -357,84 +358,90 @@ export default function DataRoomView({ selectedCompanyId, companyName }: DataRoo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [capabilities.manage, selectedCompanyId, folderNameById]);
 
-  const uploadToCurrentFolder = async () => {
-    const file = fileInputRef.current?.files?.[0];
-    if (!file || !selectedFolderId) return;
+  const uploadOneFile = async (file: File) => {
+    const privateUpload = Boolean(storage?.privateStorage);
+    const blob = await upload(file.name, file, {
+      access: privateUpload ? 'private' : 'public',
+      handleUploadUrl: privateUpload ? '/api/dataroom/upload-private' : '/api/dataroom/upload',
+      clientPayload: JSON.stringify({
+        companyId: selectedCompanyId,
+        category: 'OTHER',
+        originalFileName: file.name,
+        sizeBytes: file.size,
+      }),
+    });
 
-    if (isSpreadsheetFileName(file.name) && file.size > MAX_SPREADSHEET_FILE_SIZE_BYTES) {
-      alert('Spreadsheet file too large. Maximum spreadsheet file size is 25 MB.');
-      return;
+    const registerRes = await fetch('/api/dataroom/documents', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        companyId: selectedCompanyId,
+        category: 'OTHER',
+        originalFileName: file.name,
+        blob,
+        folderId: selectedFolderId,
+      }),
+    });
+    const registerData = await registerRes.json();
+    if (!registerRes.ok) {
+      throw new Error(registerData?.error || 'Failed to register Data Room document');
     }
 
-    if (file.size > MAX_FILE_SIZE_BYTES) {
-      alert('File too large. Maximum file size is 100 MB.');
-      return;
-    }
-    if (storage && Number.isFinite(storage.quotaBytes) && storage.quotaBytes > 0) {
-      const projected = Number(storage.usedBytes || 0) + Number(file.size || 0);
-      if (projected > storage.quotaBytes) {
-        alert(
-          `Storage quota exceeded. Used ${formatBytes(storage.usedBytes)} of ${formatBytes(storage.quotaBytes)}. Upload would exceed the company limit.`,
-        );
-        return;
-      }
-    }
+    const docId = String(registerData?.documentId || '');
+    if (!docId) throw new Error('Missing document ID after upload');
 
-    setUploading(true);
-    setError(null);
+    // Best-effort auto-scan trigger after assignment.
     try {
-      const privateUpload = Boolean(storage?.privateStorage);
-      const blob = await upload(file.name, file, {
-        access: privateUpload ? 'private' : 'public',
-        handleUploadUrl: privateUpload ? '/api/dataroom/upload-private' : '/api/dataroom/upload',
-        clientPayload: JSON.stringify({
-          companyId: selectedCompanyId,
-          category: 'OTHER',
-          originalFileName: file.name,
-          sizeBytes: file.size,
-        }),
-      });
-
-      const registerRes = await fetch('/api/dataroom/documents', {
+      await fetch('/api/dataroom/scan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           companyId: selectedCompanyId,
-          category: 'OTHER',
-          originalFileName: file.name,
-          blob,
-          folderId: selectedFolderId,
+          documentId: docId,
         }),
       });
-      const registerData = await registerRes.json();
-      if (!registerRes.ok) {
-        throw new Error(registerData?.error || 'Failed to register Data Room document');
-      }
-
-      const docId = String(registerData?.documentId || '');
-      if (!docId) throw new Error('Missing document ID after upload');
-
-      // Best-effort auto-scan trigger after assignment.
-      try {
-        await fetch('/api/dataroom/scan', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            companyId: selectedCompanyId,
-            documentId: docId,
-          }),
-        });
-      } catch {
-        // Ignore trigger failures; user can run "Scan Pending" manually.
-      }
-
-      if (fileInputRef.current) fileInputRef.current.value = '';
-      await loadOverview();
-    } catch (e: any) {
-      setError(e?.message || 'Upload failed');
-    } finally {
-      setUploading(false);
+    } catch {
+      // Ignore trigger failures; user can run "Scan Pending" manually.
     }
+  };
+
+  const uploadToCurrentFolder = async () => {
+    const files = Array.from(fileInputRef.current?.files || []);
+    if (!files.length || !selectedFolderId) return;
+
+    setUploading(true);
+    setError(null);
+    const failures: string[] = [];
+    let projectedUsedBytes = Number(storage?.usedBytes || 0);
+    for (const [index, file] of files.entries()) {
+      setUploadProgress({ done: index, total: files.length });
+      if (isSpreadsheetFileName(file.name) && file.size > MAX_SPREADSHEET_FILE_SIZE_BYTES) {
+        failures.push(`${file.name}: spreadsheet is larger than 25 MB`);
+        continue;
+      }
+      if (file.size > MAX_FILE_SIZE_BYTES) {
+        failures.push(`${file.name}: file is larger than 100 MB`);
+        continue;
+      }
+      if (storage && Number.isFinite(storage.quotaBytes) && storage.quotaBytes > 0 && projectedUsedBytes + file.size > storage.quotaBytes) {
+        failures.push(`${file.name}: would exceed the company storage limit of ${formatBytes(storage.quotaBytes)}`);
+        continue;
+      }
+      try {
+        await uploadOneFile(file);
+        projectedUsedBytes += file.size;
+      } catch (e: any) {
+        failures.push(`${file.name}: ${e?.message || 'upload failed'}`);
+      }
+    }
+
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    setUploadProgress(null);
+    if (failures.length) {
+      setError(`${files.length - failures.length} of ${files.length} files uploaded. Not uploaded: ${failures.join('; ')}`);
+    }
+    await loadOverview();
+    setUploading(false);
   };
 
   const removeFromDataRoom = async (documentId: string) => {
@@ -593,7 +600,7 @@ export default function DataRoomView({ selectedCompanyId, companyName }: DataRoo
                 {selectedFolder?.name || 'Folder'} Documents
               </div>
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                <input ref={fileInputRef} type="file" accept={ACCEPTED_FILES} disabled={uploading || !capabilities.upload} />
+                <input ref={fileInputRef} type="file" multiple accept={ACCEPTED_FILES} disabled={uploading || !capabilities.upload} />
                 <button
                   type="button"
                   onClick={uploadToCurrentFolder}
@@ -610,7 +617,11 @@ export default function DataRoomView({ selectedCompanyId, companyName }: DataRoo
                     opacity: capabilities.upload ? 1 : 0.5,
                   }}
                 >
-                  {uploading ? 'Uploading...' : 'Upload'}
+                  {uploading
+                    ? uploadProgress && uploadProgress.total > 1
+                      ? `Uploading ${uploadProgress.done + 1} of ${uploadProgress.total}...`
+                      : 'Uploading...'
+                    : 'Upload'}
                 </button>
                 <button
                   type="button"
