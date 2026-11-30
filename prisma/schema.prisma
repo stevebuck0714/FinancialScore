@@ -890,6 +890,8 @@ model QoeEngagementDocumentRequirement {
   dueDate        DateTime?
   receivedDate   DateTime?
   dataRoomFolder String?
+  source         String?
+  location       String?
   notes          String?
   sortOrder      Int      @default(0)
   createdAt      DateTime @default(now())

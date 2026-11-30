@@ -1,6 +1,7 @@
 'use client';
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
 import { ACCOUNTING_SYSTEMS } from '@/lib/constants/company-options';
 import { US_STATES } from '@/app/constants';
 import { fiscalYearEndLabel } from '@/lib/company/fiscal-year-end';
@@ -36,7 +37,23 @@ const ENGAGEMENT_TYPES = [
   'Other',
 ];
 
+const TRANSACTION_TYPES = [
+  'Acquisition',
+  'Asset Purchase',
+  'Stock / Membership Interest Purchase',
+  'Partner Buyout / Change of Ownership',
+  'Refinance',
+  'Expansion',
+  'Working Capital',
+  'Equipment Purchase',
+  'Real Estate Purchase',
+  'Start-up',
+  'Recapitalization',
+  'Other',
+];
+
 const DOCUMENT_STATUSES = ['NOT_REQUESTED', 'REQUESTED', 'RECEIVED', 'FILED', 'REVIEWED', 'NOT_NEEDED'] as const;
+const RECEIVED_STATUSES = new Set(['RECEIVED', 'FILED', 'REVIEWED']);
 const BANK_STATUSES = ['IDENTIFIED', 'CONNECTION_PLANNED', 'CONNECTED', 'STATEMENTS_REQUESTED', 'COVERAGE_COMPLETE'] as const;
 const statusLabel = (value: string) => value.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
 const asDate = (value: string | null | undefined) => (value ? value.slice(0, 10) : '');
@@ -57,11 +74,9 @@ function LenderFields({ initial, submitLabel, disabled, onSubmit, onDraftChange 
 }) {
   const [draft, setDraft] = useState<LenderDraft>(() => Object.fromEntries(LENDER_FIELDS.map((field) => [field, initial[field] || ''])) as LenderDraft);
   const updateDraft = (patch: Partial<LenderDraft>) => {
-    setDraft((current) => {
-      const next = { ...current, ...patch };
-      onDraftChange?.(next);
-      return next;
-    });
+    const next = { ...draft, ...patch };
+    setDraft(next);
+    onDraftChange?.(next);
   };
   const field = (key: keyof LenderDraft, label: string) => (
     <label key={key} style={fieldLabel}>
@@ -107,6 +122,7 @@ export default function QoeEngagementTracker({ companyId }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [addingLender, setAddingLender] = useState(false);
   const [selectedLenderDraft, setSelectedLenderDraft] = useState<LenderDraft | null>(null);
+  const [newCategory, setNewCategory] = useState<string | null>(null);
   const [pending, setPending] = useState<Partial<Record<Section, Record<string, Record<string, unknown>>>>>({});
   const [savedSection, setSavedSection] = useState<Section | null>(null);
 
@@ -243,6 +259,18 @@ export default function QoeEngagementTracker({ companyId }: Props) {
   const documentValue = (document: any, field: string) => pendingValue('documents', document, field);
   const editDocument = (document: any, patch: Record<string, unknown>) => editRow('documents', document.id, patch);
   const accountingSystemValue = String(pending.documents?.[ACCOUNTING_SYSTEM_ROW]?.accountingSystem ?? data.company?.accountingSystem ?? '');
+  const documentGroups = Array.from(
+    documents.reduce((groups: Map<string, any[]>, document: any) => {
+      const category = document.category || 'Other';
+      groups.set(category, [...(groups.get(category) || []), document]);
+      return groups;
+    }, new Map<string, any[]>()),
+  ) as Array<[string, any[]]>;
+  const deleteButton = (label: string, onClick: () => void) => (
+    <button type="button" aria-label={label} title={label} disabled={Boolean(saving)} onClick={onClick} style={{ border: 0, background: 'transparent', color: '#b91c1c', cursor: 'pointer', padding: '4px', lineHeight: 0 }}>
+      <Trash2 size={16} />
+    </button>
+  );
   const sectionHeader = (title: string, description: string | null, section: Section, extra?: React.ReactNode) => (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '10px', flexWrap: 'wrap' }}>
       <div style={{ minWidth: 0 }}>
@@ -312,13 +340,25 @@ export default function QoeEngagementTracker({ companyId }: Props) {
             <Fragment key={key}>
               <label style={{ fontSize: '11px', fontWeight: 600, color: '#475569' }}>
                 {label}
-                <input
-                  type="text"
-                  value={overview(key) || ''}
-                  placeholder={placeholder}
-                  onChange={(event) => editOverview({ [key]: event.target.value })}
-                  style={{ ...input, marginTop: '4px' }}
-                />
+                {key === 'transactionType' ? (
+                  <select
+                    value={overview(key) || ''}
+                    onChange={(event) => editOverview({ [key]: event.target.value })}
+                    style={{ ...input, marginTop: '4px', cursor: 'pointer' }}
+                  >
+                    <option value="">Select Transaction Type</option>
+                    {tracker.transactionType && !TRANSACTION_TYPES.includes(tracker.transactionType) && <option value={tracker.transactionType}>{tracker.transactionType}</option>}
+                    {TRANSACTION_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    value={overview(key) || ''}
+                    placeholder={placeholder}
+                    onChange={(event) => editOverview({ [key]: event.target.value })}
+                    style={{ ...input, marginTop: '4px' }}
+                  />
+                )}
               </label>
               {key === 'preparedFor' && (
                 <label style={{ fontSize: '11px', fontWeight: 600, color: '#475569' }}>
@@ -484,7 +524,7 @@ export default function QoeEngagementTracker({ companyId }: Props) {
                   <td style={td}><select value={contactValue(contact, 'contactType')} onChange={(event) => editContact(contact, { contactType: event.target.value })} style={input}>{Object.entries(CONTACT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></td>
                   {(['name', 'role', 'email', 'phone', 'preferredContactMethod'] as const).map((field) => <td key={field} style={td}><input value={contactValue(contact, field) || ''} onChange={(event) => editContact(contact, { [field]: event.target.value })} style={input} /></td>)}
                   <td style={td}><textarea value={contactValue(contact, 'notes') || ''} onChange={(event) => editContact(contact, { notes: event.target.value })} rows={2} style={{ ...input, resize: 'vertical', minWidth: 180 }} /></td>
-                  <td style={td}><button type="button" aria-label="Remove contact" title="Remove contact" onClick={() => void run(`delete-contact-${contact.id}`, { action: 'delete-contact', id: contact.id })} style={{ border: 0, background: 'transparent', color: '#b91c1c', cursor: 'pointer' }}>Remove</button></td>
+                  <td style={{ ...td, textAlign: 'center' }}>{deleteButton('Delete contact', () => void run(`delete-contact-${contact.id}`, { action: 'delete-contact', id: contact.id }))}</td>
                 </tr>
               ))}
             </tbody>
@@ -512,7 +552,7 @@ export default function QoeEngagementTracker({ companyId }: Props) {
                   <td style={td}><input value={bankValue(account, 'bankContactName') || ''} onChange={(event) => editBank(account, { bankContactName: event.target.value })} style={input} /></td>
                   <td style={td}><select value={bankValue(account, 'status')} onChange={(event) => editBank(account, { status: event.target.value })} style={input}>{BANK_STATUSES.map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}</select></td>
                   <td style={td}><textarea value={bankValue(account, 'notes') || ''} onChange={(event) => editBank(account, { notes: event.target.value })} rows={2} style={{ ...input, resize: 'vertical', minWidth: 160 }} /></td>
-                  <td style={td}><button type="button" aria-label="Remove bank account" title="Remove bank account" onClick={() => void run(`delete-bank-${account.id}`, { action: 'delete-bank-account', id: account.id })} style={{ border: 0, background: 'transparent', color: '#b91c1c', cursor: 'pointer' }}>Remove</button></td>
+                  <td style={{ ...td, textAlign: 'center' }}>{deleteButton('Delete bank account', () => void run(`delete-bank-${account.id}`, { action: 'delete-bank-account', id: account.id }))}</td>
                 </tr>
               ))}
             </tbody>
@@ -521,63 +561,88 @@ export default function QoeEngagementTracker({ companyId }: Props) {
       </section>
 
       <section style={{ ...CARD, minWidth: 0, maxWidth: '100%', boxSizing: 'border-box' }}>
-        {sectionHeader('Required Documents and Follow-Up', 'The standard QoE request is preloaded. “Filed” means in the Data Room; “Reviewed” requires staff confirmation.', 'documents', <button type="button" style={button} disabled={Boolean(saving)} onClick={() => void run('new-document', { action: 'create-document-requirement' })}>Add requirement</button>)}
+        {sectionHeader(
+          'Required Documents and Follow-Up',
+          'The standard QoE request is preloaded. “Filed” means in the Data Room; “Reviewed” requires staff confirmation.',
+          'documents',
+          <>
+            <label style={{ ...fieldLabel, display: 'flex', alignItems: 'center', gap: '6px' }}>
+              Accounting system
+              <select value={accountingSystemValue} onChange={(event) => editRow('documents', ACCOUNTING_SYSTEM_ROW, { accountingSystem: event.target.value })} style={{ ...input, width: 180 }}>
+                {ACCOUNTING_SYSTEMS.map((system) => <option key={system.value} value={system.value}>{system.label}</option>)}
+              </select>
+            </label>
+            {newCategory === null ? (
+              <button type="button" style={button} disabled={Boolean(saving)} onClick={() => setNewCategory('')}>Add category</button>
+            ) : (
+              <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <input autoFocus value={newCategory} placeholder="Category name" aria-label="New category name" onChange={(event) => setNewCategory(event.target.value)} style={{ ...input, width: 180 }} />
+                <button
+                  type="button"
+                  style={{ ...button, opacity: newCategory.trim() ? 1 : 0.55 }}
+                  disabled={Boolean(saving) || !newCategory.trim()}
+                  onClick={async () => {
+                    if (await run('new-document', { action: 'create-document-requirement', category: newCategory.trim() })) setNewCategory(null);
+                  }}
+                >
+                  Add
+                </button>
+                <button type="button" onClick={() => setNewCategory(null)} style={{ ...button, background: '#fff', color: '#475569', border: '1px solid #cbd5e1' }}>Cancel</button>
+              </span>
+            )}
+          </>,
+        )}
         <div style={{ overflowX: 'auto', maxWidth: '100%' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead><tr>{['Required?', 'Category / required document', 'Status', 'Owner', 'Requested', 'Due', 'Received', 'Data Room folder', 'Notes / follow-up (below)', ''].map((label) => <th key={label} style={{ ...th, ...(label === 'Status' ? { minWidth: 150 } : {}), ...(label === 'Owner' ? { minWidth: 170 } : {}), ...(label === 'Data Room folder' ? { minWidth: 190 } : {}) }}>{label}</th>)}</tr></thead>
+          <table style={{ width: 'auto', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
+            <colgroup>
+              <col style={{ width: 44 }} />
+              <col style={{ width: 280 }} />
+              <col style={{ width: 170 }} />
+              <col style={{ width: 170 }} />
+              <col style={{ width: 150 }} />
+              <col style={{ width: 150 }} />
+              <col style={{ width: 130 }} />
+              <col style={{ width: 130 }} />
+              <col style={{ width: 36 }} />
+            </colgroup>
+            <thead><tr>{['Req.', 'Document', 'Source', 'Location', 'Status', 'Owner', 'Requested', 'Received', ''].map((label) => <th key={label} style={th}>{label}</th>)}</tr></thead>
             <tbody>
-              {documents.map((document: any) => {
-                const isAccountingSystemRequirement = document.requirement === 'Accounting-system connection or trial balance';
-                if (isAccountingSystemRequirement) {
-                  return (
-                    <Fragment key={document.id}>
-                      <tr key={document.id}>
-                        <td style={{ ...td, textAlign: 'center' }}><input type="checkbox" checked={Boolean(documentValue(document, 'required'))} onChange={(event) => editDocument(document, { required: event.target.checked })} /></td>
-                        <td style={td}>
-                          <div style={{ fontSize: '11px', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>Financial records</div>
-                          <select value={accountingSystemValue} onChange={(event) => editRow('documents', ACCOUNTING_SYSTEM_ROW, { accountingSystem: event.target.value })} style={{ ...input, minWidth: 260 }}>
-                            {ACCOUNTING_SYSTEMS.map((system) => <option key={system.value} value={system.value}>{system.label}</option>)}
-                          </select>
-                        </td>
-                        <td style={td}><select value={documentValue(document, 'status')} onChange={(event) => editDocument(document, { status: event.target.value })} style={{ ...input, minWidth: 150 }}>{DOCUMENT_STATUSES.map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}</select></td>
-                        <td style={td}><input value={documentValue(document, 'owner') || ''} onChange={(event) => editDocument(document, { owner: event.target.value })} style={{ ...input, minWidth: 170 }} /></td>
-                        {(['requestedDate', 'dueDate', 'receivedDate'] as const).map((field) => <td key={field} style={td}><input type="date" value={asDate(documentValue(document, field))} onChange={(event) => editDocument(document, { [field]: event.target.value })} style={input} /></td>)}
-                        <td style={td}><input value={documentValue(document, 'dataRoomFolder') || ''} onChange={(event) => editDocument(document, { dataRoomFolder: event.target.value })} style={{ ...input, minWidth: 190 }} /></td>
-                        <td style={{ ...td, background: '#f8fafc' }} />
-                        <td style={td}><button type="button" aria-label="Remove document requirement" title="Remove document requirement" onClick={() => void run(`delete-document-${document.id}`, { action: 'delete-document-requirement', id: document.id })} style={{ border: 0, background: 'transparent', color: '#b91c1c', cursor: 'pointer' }}>Remove</button></td>
-                      </tr>
-                      <tr key={`${document.id}-notes`}>
-                        <td style={{ ...td, background: '#f8fafc' }} />
-                        <td style={{ ...td, background: '#f8fafc', fontWeight: 700, color: '#475569' }}>Accounting system notes / follow-up</td>
-                        <td colSpan={8} style={{ ...td, background: '#f8fafc' }}>
-                          <textarea value={documentValue(document, 'notes') || ''} onChange={(event) => editDocument(document, { notes: event.target.value })} rows={2} placeholder="Connection owner, access status, history needed, or CSV file request…" style={{ ...input, resize: 'vertical' }} />
-                        </td>
-                      </tr>
-                    </Fragment>
-                  );
-                }
-                return (
-                <Fragment key={document.id}>
-                <tr>
-                  <td style={{ ...td, textAlign: 'center' }}><input type="checkbox" checked={Boolean(documentValue(document, 'required'))} onChange={(event) => editDocument(document, { required: event.target.checked })} /></td>
-                  <td style={td}><input value={documentValue(document, 'category') || ''} onChange={(event) => editDocument(document, { category: event.target.value })} style={{ ...input, marginBottom: 4, minWidth: 120 }} /><input value={documentValue(document, 'requirement') || ''} onChange={(event) => editDocument(document, { requirement: event.target.value })} style={{ ...input, minWidth: 260 }} /></td>
-                  <td style={td}><select value={documentValue(document, 'status')} onChange={(event) => editDocument(document, { status: event.target.value })} style={{ ...input, minWidth: 150 }}>{DOCUMENT_STATUSES.map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}</select></td>
-                  <td style={td}><input value={documentValue(document, 'owner') || ''} onChange={(event) => editDocument(document, { owner: event.target.value })} style={{ ...input, minWidth: 170 }} /></td>
-                  {(['requestedDate', 'dueDate', 'receivedDate'] as const).map((field) => <td key={field} style={td}><input type="date" value={asDate(documentValue(document, field))} onChange={(event) => editDocument(document, { [field]: event.target.value })} style={input} /></td>)}
-                  <td style={td}><input value={documentValue(document, 'dataRoomFolder') || ''} onChange={(event) => editDocument(document, { dataRoomFolder: event.target.value })} style={{ ...input, minWidth: 190 }} /></td>
-                  <td style={{ ...td, background: '#f8fafc' }} />
-                  <td style={td}><button type="button" aria-label="Remove document requirement" title="Remove document requirement" onClick={() => void run(`delete-document-${document.id}`, { action: 'delete-document-requirement', id: document.id })} style={{ border: 0, background: 'transparent', color: '#b91c1c', cursor: 'pointer' }}>Remove</button></td>
-                </tr>
-                <tr>
-                  <td style={{ ...td, background: '#f8fafc' }} />
-                  <td style={{ ...td, background: '#f8fafc', fontWeight: 700, color: '#475569' }}>Notes / follow-up</td>
-                  <td colSpan={8} style={{ ...td, background: '#f8fafc' }}>
-                    <textarea value={documentValue(document, 'notes') || ''} onChange={(event) => editDocument(document, { notes: event.target.value })} rows={2} placeholder="Missing item, owner, next action, resolution…" style={{ ...input, resize: 'vertical' }} />
-                  </td>
-                </tr>
+              {documentGroups.map(([category, rows]) => (
+                <Fragment key={category}>
+                  <tr>
+                    <td colSpan={9} style={{ ...td, background: '#f1f5f9', fontWeight: 700, color: '#334155', padding: '5px 8px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                        {category}
+                        <button
+                          type="button"
+                          disabled={Boolean(saving)}
+                          onClick={() => void run('new-document', { action: 'create-document-requirement', category })}
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', border: '1px solid #cbd5e1', borderRadius: '6px', background: '#fff', color: '#2751d0', padding: '3px 8px', fontSize: '11px', fontWeight: 600, cursor: 'pointer' }}
+                        >
+                          <Plus size={12} /> Add requirement
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                  {rows.map((document: any) => {
+                    const received = RECEIVED_STATUSES.has(String(documentValue(document, 'status')));
+                    const cell = received ? { ...td, background: '#f0fdf4' } : td;
+                    const field = received ? { ...input, background: '#dcfce7', borderColor: '#86efac' } : input;
+                    return (
+                    <tr key={document.id}>
+                      <td style={{ ...cell, textAlign: 'center' }}><input type="checkbox" aria-label="Required" checked={Boolean(documentValue(document, 'required'))} onChange={(event) => editDocument(document, { required: event.target.checked })} /></td>
+                      <td style={cell}><input value={documentValue(document, 'requirement') || ''} aria-label="Document" title={documentValue(document, 'requirement') || ''} onChange={(event) => editDocument(document, { requirement: event.target.value })} style={field} /></td>
+                      <td style={cell}><input value={documentValue(document, 'source') || ''} aria-label="Source" placeholder="Source of the document" onChange={(event) => editDocument(document, { source: event.target.value })} style={field} /></td>
+                      <td style={cell}><input value={documentValue(document, 'location') || ''} aria-label="Location" placeholder="Where the records are" onChange={(event) => editDocument(document, { location: event.target.value })} style={field} /></td>
+                      <td style={cell}><select value={documentValue(document, 'status')} aria-label="Status" onChange={(event) => editDocument(document, { status: event.target.value })} style={received ? { ...field, color: '#166534', fontWeight: 600 } : field}>{DOCUMENT_STATUSES.map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}</select></td>
+                      <td style={cell}><input value={documentValue(document, 'owner') || ''} aria-label="Owner" onChange={(event) => editDocument(document, { owner: event.target.value })} style={field} /></td>
+                      {(['requestedDate', 'receivedDate'] as const).map((key) => <td key={key} style={cell}><input type="date" aria-label={key === 'requestedDate' ? 'Requested' : 'Received'} value={asDate(documentValue(document, key))} onChange={(event) => editDocument(document, { [key]: event.target.value })} style={field} /></td>)}
+                      <td style={{ ...cell, textAlign: 'center' }}>{deleteButton('Delete document requirement', () => void run(`delete-document-${document.id}`, { action: 'delete-document-requirement', id: document.id }))}</td>
+                    </tr>
+                    );
+                  })}
                 </Fragment>
-                );
-              })}
+              ))}
             </tbody>
           </table>
         </div>

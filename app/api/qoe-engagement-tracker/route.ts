@@ -13,8 +13,7 @@ const DOCUMENT_REQUIREMENTS = [
   ['Financial records', 'General ledger detail', 'Accounting / Financials'],
   ['Financial records', 'Bank reconciliation reports', 'Bank Statements'],
   ['Revenue and operations', 'Receivables aging and customer data', 'Supporting Documents'],
-  ['Cash Proof evidence', 'Business bank statement PDFs for every relevant account and month', 'Bank Statements'],
-  ['Cash Proof evidence', 'Bank CSV/XLSX transaction exports where statements are unavailable', 'Bank Statements'],
+  ['Cash Proof evidence', 'Bank statements', 'Bank Statements'],
   ['Cash Proof evidence', 'Merchant processor settlement reports', 'Supporting Documents'],
   ['Cash Proof evidence', 'Company-card statements', 'Credit Card Statements'],
   ['Cash Proof evidence', 'Account inventory and bank / transaction contact', 'Engagement Tracker'],
@@ -289,7 +288,7 @@ export async function POST(request: NextRequest) {
       await prisma.qoeEngagementTrackerBankAccount.deleteMany({ where: { id: String(body.id), trackerId: tracker.id } });
     } else if (action === 'create-document-requirement') {
       await prisma.qoeEngagementDocumentRequirement.create({
-        data: { trackerId: tracker.id, category: 'Other', requirement: 'New requirement', sortOrder: tracker.documentRequirements.length },
+        data: { trackerId: tracker.id, category: text(body.category) || 'Other', requirement: 'New requirement', sortOrder: tracker.documentRequirements.length },
       });
     } else if (action === 'update-document-requirement') {
       await prisma.qoeEngagementDocumentRequirement.updateMany({
@@ -298,7 +297,7 @@ export async function POST(request: NextRequest) {
           category: text(body.category) || 'Other', requirement: text(body.requirement) || 'New requirement',
           required: Boolean(body.required), status: text(body.status) || 'NOT_REQUESTED', owner: text(body.owner),
           requestedDate: date(body.requestedDate), dueDate: date(body.dueDate), receivedDate: date(body.receivedDate),
-          dataRoomFolder: text(body.dataRoomFolder), notes: text(body.notes),
+          source: text(body.source), location: text(body.location),
         },
       });
     } else if (action === 'delete-document-requirement') {
