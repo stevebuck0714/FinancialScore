@@ -6,6 +6,7 @@ import type {
   CatalogDatasetKind,
   CatalogField,
   CatalogPeriodBehavior,
+  CatalogSnapshot,
 } from './types';
 
 export * from './types';
@@ -28,6 +29,27 @@ const SENSITIVE_FIELDS: Record<string, string[]> = {
  * reports), so only it is offered to the planner.
  */
 const UNLISTED_DATASETS = new Set(['monthly_financials']);
+
+const SNAPSHOT_FIELD = 'snapshotDate';
+
+const SNAPSHOT_RECORD_KEYS: Record<string, string[]> = {
+  customer_orders: ['orderId', 'lineId', 'customerName'],
+  sales_invoice_headers: ['orderId', 'invoiceNo'],
+};
+
+/**
+ * Point-in-time tables: each snapshot date is the full state as of that day.
+ * Customer and product sales snapshots are per-period activity, so their dates are not repeats.
+ */
+const POINT_IN_TIME_SNAPSHOTS = new Set([
+  'customer_open_invoices',
+  'ap_open_bills',
+  'inventory',
+  'vendors',
+  'cash_accounts',
+  'ar_aging',
+  'ap_aging',
+]);
 
 const NUMERIC_AGGREGATIONS: CatalogAggregation[] = ['sum', 'avg', 'min', 'max', 'count'];
 const TEXT_AGGREGATIONS: CatalogAggregation[] = ['count', 'count_distinct'];
@@ -68,6 +90,14 @@ function toCatalogField(dataset: ReportDataset, column: ReportDatasetColumn): Ca
   };
 }
 
+function datasetSnapshot(dataset: ReportDataset, kind: CatalogDatasetKind): CatalogSnapshot | undefined {
+  if (kind !== 'table' || !dataset.columns.some((column) => column.key === SNAPSHOT_FIELD)) return undefined;
+  const keys = SNAPSHOT_RECORD_KEYS[dataset.id];
+  if (keys) return { field: SNAPSHOT_FIELD, latest: 'per_key', keys };
+  if (POINT_IN_TIME_SNAPSHOTS.has(dataset.id)) return { field: SNAPSHOT_FIELD, latest: 'latest_date' };
+  return undefined;
+}
+
 function toCatalogDataset(dataset: ReportDataset): CatalogDataset {
   const kind = datasetKind(dataset);
   return {
@@ -79,6 +109,7 @@ function toCatalogDataset(dataset: ReportDataset): CatalogDataset {
     table: kind === 'table' ? dataset.tableName : undefined,
     dateField: dataset.dateField,
     frequencyField: dataset.frequencyField,
+    snapshot: datasetSnapshot(dataset, kind),
     fields: dataset.columns.map((column) => toCatalogField(dataset, column)),
     entityFilters: (dataset.entityFilters || []).map((filter) => ({
       field: filter.field,

@@ -43,6 +43,15 @@ export type CatalogFreshness =
 
 export type CatalogEntityFilter = { field: string; entityType: string; synonyms: string[] };
 
+/**
+ * Snapshot tables store a full copy of their rows on every snapshot date.
+ * `per_key`: keep the newest snapshot of each record (records dated by their own date field).
+ * `latest_date`: detail tables without a date range show only the most recent snapshot date.
+ */
+export type CatalogSnapshot =
+  | { field: string; latest: 'per_key'; keys: string[] }
+  | { field: string; latest: 'latest_date' };
+
 export type CatalogDataset = {
   id: string;
   label: string;
@@ -52,6 +61,7 @@ export type CatalogDataset = {
   table?: string;
   dateField?: string;
   frequencyField?: string;
+  snapshot?: CatalogSnapshot;
   fields: CatalogField[];
   entityFilters: CatalogEntityFilter[];
   defaults: {

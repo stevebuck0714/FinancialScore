@@ -172,6 +172,68 @@ async function main() {
   assert.ok(detailSql.text.includes('(COALESCE("revenue", 0) / NULLIF(COALESCE("quantitySold", 0), 0)) AS "unitPrice"'), 'registry SQL expressions are used');
   assert.ok(detailSql.text.includes('"snapshotDate" >= $2'));
   assert.ok(detailSql.values.includes(250), 'detail uses the dataset default limit');
+  assert.ok(!detailSql.text.includes('MAX("snapshotDate")'), 'a date range keeps snapshot history');
+
+  // Snapshot tables count each record once.
+  const ordersDataset = getCatalogDataset('customer_orders')!;
+  assert.deepEqual(ordersDataset.snapshot, { field: 'snapshotDate', latest: 'per_key', keys: ['orderId', 'lineId', 'customerName'] });
+  const ordersDetail = validateSpec({
+    specVersion: 1,
+    title: 'Orders',
+    dataset: 'customer_orders',
+    mode: 'detail',
+    columns: ['orderId', 'orderDate', 'contractValue'],
+    sort: [{ field: 'orderDate', direction: 'asc' }],
+    visualization: { type: 'table' },
+  });
+  assert.ok(ordersDetail.ok);
+  const ordersSql = compileDetailQuery(ordersDetail.spec as any, ordersDataset, {
+    companyId: 'company-123',
+    window: null,
+    windowField: null,
+    frequency: 'daily',
+  });
+  assert.ok(ordersSql.text.includes('DISTINCT ON ("orderId", "lineId", "customerName")'), 'order lines keep the newest snapshot of each line');
+  assert.ok(ordersSql.text.includes('ORDER BY "orderDate" ASC, "orderId" ASC, "contractValue" ASC'), 'detail rows have a stable order');
+  const ordersAggregate = validateSpec({
+    specVersion: 1,
+    title: 'Order value by month',
+    dataset: 'customer_orders',
+    mode: 'aggregate',
+    measures: [{ field: 'contractValue', aggregation: 'sum' }],
+    timeGrain: 'month',
+    visualization: { type: 'bar' },
+  });
+  assert.ok(ordersAggregate.ok);
+  assert.ok(compileAggregateQuery(ordersAggregate.spec as any, ordersDataset, {
+    companyId: 'company-123',
+    window: null,
+    windowField: null,
+    frequency: 'daily',
+  }).text.includes('DISTINCT ON'), 'order line totals are not multiplied by snapshot count');
+
+  const inventoryDataset = getCatalogDataset('inventory')!;
+  assert.equal(inventoryDataset.snapshot?.latest, 'latest_date');
+  const inventoryDetail = validateSpec({
+    specVersion: 1,
+    title: 'Inventory',
+    dataset: 'inventory',
+    mode: 'detail',
+    columns: [inventoryDataset.defaults.columns[0]],
+    visualization: { type: 'table' },
+  });
+  assert.ok(inventoryDetail.ok);
+  const inventorySql = compileDetailQuery(inventoryDetail.spec as any, inventoryDataset, {
+    companyId: 'company-123',
+    window: null,
+    windowField: null,
+    frequency: 'monthly',
+  });
+  assert.ok(inventorySql.text.includes('"snapshotDate" = (SELECT MAX("snapshotDate") FROM "InventorySnapshot" WHERE "companyId" = $'), 'detail without a date range shows the latest snapshot');
+  assert.ok(getCatalogDataset('ar_transactions')!.snapshot === undefined, 'fact tables are not snapshot-deduplicated');
+  assert.ok(getCatalogDataset('customer_sales')!.snapshot === undefined, 'per-period sales snapshots are not repeats');
+  assert.ok(getCatalogDataset('products')!.snapshot === undefined, 'per-period product snapshots are not repeats');
+  assert.ok(!detailSql.text.includes('DISTINCT ON'));
 
   const numericFilter = compileFilterClauses(arDataset, [{ field: 'amountDueHome', operator: 'gte', value: 1000 }]);
   assert.ok(numericFilter[0].text.includes('>= $1::double precision'));

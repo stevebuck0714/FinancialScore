@@ -114,6 +114,45 @@ function baseWhereClauses(dataset: CatalogDataset, filters: SpecFilter[], contex
   return [...clauses, ...compileFilterClauses(dataset, filters)];
 }
 
+function snapshotScopeClauses(dataset: CatalogDataset, context: CompileContext): Prisma.Sql[] {
+  const clauses: Prisma.Sql[] = [Prisma.sql`"companyId" = ${context.companyId}`];
+  if (context.frequency && dataset.frequencyField) {
+    clauses.push(Prisma.sql`${fieldSql(requireField(dataset, dataset.frequencyField))} = ${context.frequency}`);
+  }
+  return clauses;
+}
+
+type QuerySource = { from: Prisma.Sql; where: Prisma.Sql[] };
+
+/** Restricts snapshot tables so each record is counted once. */
+function querySource(dataset: CatalogDataset, filters: SpecFilter[], context: CompileContext, mode: 'aggregate' | 'detail'): QuerySource {
+  const table = quoteIdentifier(requireTable(dataset));
+  const snapshot = dataset.snapshot;
+  if (!snapshot) return { from: table, where: [] };
+  const snapshotColumn = fieldSql(requireField(dataset, snapshot.field));
+  const scope = Prisma.join(snapshotScopeClauses(dataset, context), ' AND ');
+
+  if (snapshot.latest === 'per_key') {
+    const keys = Prisma.join(snapshot.keys.map((key) => fieldSql(requireField(dataset, key))), ', ');
+    return {
+      from: Prisma.sql`(
+        SELECT DISTINCT ON (${keys}) *
+        FROM ${table}
+        WHERE ${scope}
+        ORDER BY ${keys}, ${snapshotColumn} DESC
+      ) AS "snapshot_rows"`,
+      where: [],
+    };
+  }
+
+  const historyRequested = Boolean(context.window) || filters.some((filter) => filter.field === snapshot.field);
+  if (mode !== 'detail' || historyRequested) return { from: table, where: [] };
+  return {
+    from: table,
+    where: [Prisma.sql`${snapshotColumn} = (SELECT MAX(${snapshotColumn}) FROM ${table} WHERE ${scope})`],
+  };
+}
+
 function clampLimit(value: number | undefined, fallback: number, max: number): number {
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
@@ -138,7 +177,7 @@ function sortDirection(direction: 'asc' | 'desc'): Prisma.Sql {
 }
 
 export function compileAggregateQuery(spec: AggregateSpec, dataset: CatalogDataset, context: CompileContext): Prisma.Sql {
-  const table = requireTable(dataset);
+  const source = querySource(dataset, spec.filters, context, 'aggregate');
   const measures = spec.measures.map((measure) => ({ measure, field: requireField(dataset, measure.field) }));
   const dimensions = spec.dimensions.map((key) => requireField(dataset, key));
   const dateField = spec.timeGrain ? requireField(dataset, dataset.dateField || '') : null;
@@ -171,10 +210,10 @@ export function compileAggregateQuery(spec: AggregateSpec, dataset: CatalogDatas
       : [{ field: measures[0].measure.field, direction: 'desc' as const }];
   const orderBy = sort.map((item) => Prisma.sql`${quoteIdentifier(item.field)} ${sortDirection(item.direction)}`);
 
-  const where = [...baseWhereClauses(dataset, spec.filters, context), ...notNull];
+  const where = [...baseWhereClauses(dataset, spec.filters, context), ...source.where, ...notNull];
   return Prisma.sql`
     SELECT ${Prisma.join(selects, ', ')}
-    FROM ${quoteIdentifier(table)}
+    FROM ${source.from}
     WHERE ${Prisma.join(where, ' AND ')}
     GROUP BY ${Prisma.join(groupBy, ', ')}
     ${having}
@@ -184,7 +223,7 @@ export function compileAggregateQuery(spec: AggregateSpec, dataset: CatalogDatas
 }
 
 export function compileDetailQuery(spec: DetailSpec, dataset: CatalogDataset, context: CompileContext): Prisma.Sql {
-  const table = requireTable(dataset);
+  const source = querySource(dataset, spec.filters, context, 'detail');
   const columns = spec.columns.map((key) => requireField(dataset, key));
   const sort = spec.sort.length > 0 ? spec.sort : dataset.defaults.sort;
   const sortedKeys = new Set(sort.map((item) => item.field));
@@ -194,8 +233,8 @@ export function compileDetailQuery(spec: DetailSpec, dataset: CatalogDataset, co
   ];
   return Prisma.sql`
     SELECT ${Prisma.join(columns.map((column) => Prisma.sql`${fieldSql(column)} AS ${quoteIdentifier(column.key)}`), ', ')}
-    FROM ${quoteIdentifier(table)}
-    WHERE ${Prisma.join(baseWhereClauses(dataset, spec.filters, context), ' AND ')}
+    FROM ${source.from}
+    WHERE ${Prisma.join([...baseWhereClauses(dataset, spec.filters, context), ...source.where], ' AND ')}
     ${orderBy.length > 0 ? Prisma.sql`ORDER BY ${Prisma.join(orderBy, ', ')}` : Prisma.empty}
     LIMIT ${detailLimit(spec, dataset)}
   `;

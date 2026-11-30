@@ -10,6 +10,8 @@
  *   ... --company=<companyId>                                             limit to one company
  *   ... --parity --apply                                                  save `config.insightSpec` for reports that
  *                                                                         converted AND matched; never touches others
+ *   ... --parity --apply --accept-deduplicated                            also save detail reports whose only change is
+ *                                                                         dropping repeated snapshot rows
  *
  * Without --apply the script only reads. The engine cache is bypassed.
  */
@@ -29,6 +31,7 @@ type Outcome =
   | 'converted'
   | 'matched'
   | 'mismatched'
+  | 'deduplicated'
   | 'needs_review'
   | 'legacy_error'
   | 'engine_error'
@@ -39,6 +42,7 @@ const companyArg = process.argv.slice(2).find((arg) => arg.startsWith('--company
 const runParity = args.has('--parity');
 const includeDelegated = args.has('--include-delegated');
 const apply = args.has('--apply');
+const acceptDeduplicated = args.has('--accept-deduplicated');
 
 const NUMBER_TOLERANCE = 1e-6;
 
@@ -76,6 +80,15 @@ function canonicalRowOrder(rows: unknown): unknown {
 }
 
 // Detail tables sorted on non-unique columns return tied rows in arbitrary order, so compare them as sets.
+/** True when every engine row also appears in the legacy rows and the engine returned fewer rows. */
+function isSnapshotDeduplication(legacy: Record<string, unknown>, engine: Record<string, unknown>): boolean {
+  const legacyRows = Array.isArray(legacy.tableRows) ? legacy.tableRows : [];
+  const engineRows = Array.isArray(engine.tableRows) ? engine.tableRows : [];
+  if (engineRows.length === 0 || engineRows.length >= legacyRows.length) return false;
+  const legacyKeys = new Set(legacyRows.map((row) => JSON.stringify(row)));
+  return engineRows.every((row) => legacyKeys.has(JSON.stringify(row)));
+}
+
 function comparePayloads(legacy: Record<string, unknown>, engine: Record<string, unknown>, unordered: boolean): string[] {
   const diffs: string[] = [];
   for (const key of ['rows', 'tableColumns', 'tableRows', 'fields']) {
@@ -165,6 +178,12 @@ async function main() {
       record(report.companyId, 'matched');
       console.log(`MATCHED       ${label}`);
       toApply.push({ id: report.id, spec });
+    } else if (spec.mode === 'detail' && dataset.snapshot && isSnapshotDeduplication(legacyBody, engineBody)) {
+      record(report.companyId, 'deduplicated');
+      const legacyCount = (legacyBody.tableRows as unknown[]).length;
+      const engineCount = (engineBody.tableRows as unknown[]).length;
+      console.log(`DEDUPLICATED  ${label}: ${legacyCount} rows -> ${engineCount} (repeated snapshot rows removed)`);
+      if (acceptDeduplicated) toApply.push({ id: report.id, spec });
     } else {
       record(report.companyId, 'mismatched');
       console.log(`MISMATCHED    ${label}\n    ${diffs.join('\n    ')}`);
@@ -190,7 +209,7 @@ async function main() {
       WHERE id = ${item.id}
     `);
   }
-  console.log(`\nSaved insightSpec on ${toApply.length} matching report(s). updatedAt was not changed.`);
+  console.log(`\nSaved insightSpec on ${toApply.length} report(s). updatedAt was not changed.`);
 }
 
 main()
