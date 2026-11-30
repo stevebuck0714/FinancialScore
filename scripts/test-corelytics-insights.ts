@@ -1,0 +1,297 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
+// These tests never touch a database. An empty own property keeps dotenv from
+// filling the URL in, so any accidental query fails instead of connecting.
+process.env.DATABASE_URL = '';
+process.env.DIRECT_DATABASE_URL = '';
+
+function parsePrismaModels(schema: string): Map<string, Set<string>> {
+  const models = new Map<string, Set<string>>();
+  const modelPattern = /^model\s+(\w+)\s*\{([\s\S]*?)^\}/gm;
+  let match: RegExpExecArray | null;
+  while ((match = modelPattern.exec(schema))) {
+    const fields = new Set<string>();
+    match[2].split('\n').forEach((line) => {
+      const field = line.trim().match(/^([A-Za-z_]\w*)\s+\S/);
+      if (field && !line.trim().startsWith('@@')) fields.add(field[1]);
+    });
+    models.set(match[1], fields);
+  }
+  return models;
+}
+
+async function main() {
+  const { getCatalog, getCatalogDataset, getPlannerCatalog, FINANCIAL_DATASET_ID } = await import('../lib/corelytics-insights/catalog');
+  const { validateSpec } = await import('../lib/corelytics-insights/spec/validate');
+  const { resolveRelativeWindow, resolveFixedWindow } = await import('../lib/corelytics-insights/engine/dates');
+  const { compileAggregateQuery, compileDetailQuery, compileFilterClauses } = await import('../lib/corelytics-insights/engine/sql');
+  const { toLegacyPreviewPayload } = await import('../lib/corelytics-insights/engine/legacy-payload');
+  const { convertLegacyConfig } = await import('../lib/corelytics-insights/spec/from-legacy');
+  const { resolveDatasetDateRange } = await import('../lib/custom-reports/legacy-preview');
+
+  const schema = readFileSync(path.join(process.cwd(), 'prisma', 'schema.prisma'), 'utf8');
+  const models = parsePrismaModels(schema);
+
+  // Catalog: every table dataset field exists on its Prisma model.
+  for (const dataset of getCatalog()) {
+    if (dataset.kind !== 'table') continue;
+    const model = models.get(dataset.table || '');
+    assert.ok(model, `${dataset.id}: model ${dataset.table} not found`);
+    assert.ok(model.has('companyId'), `${dataset.id}: ${dataset.table} has no companyId`);
+    assert.ok(model.has('createdAt'), `${dataset.id}: ${dataset.table} has no createdAt for freshness`);
+    for (const field of dataset.fields) {
+      if (field.sqlExpression) continue;
+      assert.ok(model.has(field.key), `${dataset.id}: ${dataset.table}.${field.key} does not exist`);
+    }
+    if (dataset.dateField) assert.ok(model.has(dataset.dateField), `${dataset.id}: date field missing`);
+    if (dataset.frequencyField) assert.ok(model.has(dataset.frequencyField), `${dataset.id}: frequency field missing`);
+  }
+  for (const table of ['MonthlyFinancial', 'DailyFinancialSnapshot']) {
+    assert.ok(models.get(table)?.has('createdAt'), `${table} has no createdAt for freshness`);
+  }
+  for (const table of ['AccountingConnection', 'OperationalSystemConnection']) {
+    assert.ok(models.get(table)?.has('lastSyncAt'), `${table} has no lastSyncAt for cache versioning`);
+  }
+
+  // Catalog: sensitive fields are flagged and never reach the planner.
+  const expectSensitive: Record<string, string[]> = {
+    hiring_applicants: ['applicantName', 'email', 'phone'],
+    workforce_employee_roster: ['employeeName', 'annualCost', 'monthlyCost'],
+    cash_accounts: ['accountNumber'],
+  };
+  for (const [datasetId, keys] of Object.entries(expectSensitive)) {
+    const dataset = getCatalogDataset(datasetId);
+    assert.ok(dataset, `${datasetId} missing`);
+    for (const key of keys) {
+      assert.equal(dataset.fields.find((field) => field.key === key)?.sensitivity, 'sensitive', `${datasetId}.${key} must be sensitive`);
+    }
+  }
+  const planner = getPlannerCatalog();
+  const plannerJson = JSON.stringify(planner);
+  assert.ok(!plannerJson.includes('sqlExpression'), 'planner catalog must not include SQL');
+  assert.ok(!plannerJson.includes('COALESCE'), 'planner catalog must not include SQL');
+  for (const [datasetId, keys] of Object.entries(expectSensitive)) {
+    const entry = planner.find((dataset) => dataset.id === datasetId);
+    for (const key of keys) assert.ok(!entry?.fields.some((field) => field.key === key), `${datasetId}.${key} leaked to planner`);
+  }
+  assert.ok(!planner.some((dataset) => dataset.id === 'monthly_financials'), 'unlisted dataset offered to planner');
+  assert.ok(planner.some((dataset) => dataset.id === FINANCIAL_DATASET_ID));
+  assert.deepEqual(
+    getPlannerCatalog(new Set(['ar_aging'])).map((dataset) => dataset.id),
+    ['ar_aging'],
+    'planner catalog respects dataset availability'
+  );
+
+  // Date windows match the original Custom Reports behavior.
+  const anchors = ['2026-11-30T15:00:00.000Z', '2026-01-01T00:00:00.000Z', '2025-03-31T23:59:59.000Z', '2024-02-29T12:00:00.000Z'];
+  const units = ['day', 'week', 'month', 'quarter', 'year'] as const;
+  for (const anchor of anchors) {
+    for (const unit of units) {
+      for (const amount of [1, 2, 3, 6, 12, 13]) {
+        const expected = resolveDatasetDateRange({ field: 'x', preset: 'last', amount, unit }, new Date(anchor));
+        const actual = resolveRelativeWindow(amount, unit, new Date(anchor));
+        assert.equal(actual.start.toISOString(), expected.start.toISOString(), `start ${anchor} ${amount} ${unit}`);
+        assert.equal(actual.end.toISOString(), expected.end.toISOString(), `end ${anchor} ${amount} ${unit}`);
+      }
+    }
+  }
+  const fixed = resolveFixedWindow('2026-01-01', '2026-03-31');
+  assert.equal(fixed.start?.toISOString(), '2026-01-01T00:00:00.000Z');
+  assert.equal(fixed.end?.toISOString(), '2026-03-31T23:59:59.999Z');
+
+  // Validation rejects unknown fields, bad aggregations, and missing grouping.
+  const baseAggregate = {
+    specVersion: 1,
+    title: 'AR 90+ by customer',
+    dataset: 'customer_open_invoices',
+    mode: 'aggregate',
+    measures: [{ field: 'days90plus', aggregation: 'sum' }],
+    dimensions: ['customerName'],
+    visualization: { type: 'bar' },
+  };
+  assert.equal(validateSpec(baseAggregate).ok, true);
+  const unknownField = validateSpec({ ...baseAggregate, measures: [{ field: 'nope', aggregation: 'sum' }] });
+  assert.equal(unknownField.ok, false);
+  const badAggregation = validateSpec({ ...baseAggregate, measures: [{ field: 'customerName', aggregation: 'sum' }], dimensions: ['status'] });
+  assert.equal(badAggregation.ok, false);
+  assert.equal(validateSpec({ ...baseAggregate, dimensions: [] }).ok, false);
+  assert.equal(validateSpec({ ...baseAggregate, dataset: 'workforce_employee_roster' }).ok, false);
+  assert.equal(validateSpec({ ...baseAggregate, measures: [{ field: 'days90plus; DROP TABLE x', aggregation: 'sum' }] }).ok, false);
+  assert.equal(validateSpec({ ...baseAggregate, companyId: 'other-company' }).ok, true, 'unknown keys are stripped, not trusted');
+
+  // Compiler: company scope comes from context, values are bound parameters.
+  const arDataset = getCatalogDataset('customer_open_invoices')!;
+  const parsed = validateSpec({
+    ...baseAggregate,
+    filters: [{ field: 'customerName', operator: 'contains', value: "Acme'; DROP TABLE \"User\"; --" }],
+  });
+  assert.ok(parsed.ok);
+  const sql = compileAggregateQuery(parsed.spec as any, arDataset, {
+    companyId: 'company-123',
+    window: null,
+    windowField: null,
+    frequency: 'monthly',
+  });
+  assert.ok(sql.text.includes('"companyId" = $1'), 'company filter is first and parameterized');
+  assert.equal(sql.values[0], 'company-123');
+  assert.ok(sql.values.includes("%Acme'; DROP TABLE \"User\"; --%"), 'filter value is a bound parameter');
+  assert.ok(!sql.text.includes('DROP TABLE'), 'filter value never appears in SQL text');
+  assert.ok(sql.text.includes('FROM "AROpenInvoiceSnapshot"'));
+  assert.ok(sql.text.includes('SUM("days90plus")::double precision AS "days90plus"'));
+  assert.ok(sql.text.includes('ORDER BY "days90plus" DESC'));
+  assert.ok(sql.values.includes(10), 'dimension charts default to top 10');
+
+  const productDataset = getCatalogDataset('product_unit_economics')!;
+  const detail = validateSpec({
+    specVersion: 1,
+    title: 'Unit economics',
+    dataset: 'product_unit_economics',
+    mode: 'detail',
+    columns: ['itemName', 'unitPrice'],
+    limit: 9999,
+    visualization: { type: 'table' },
+  });
+  assert.equal(detail.ok, false, 'detail limit above 500 is rejected');
+  const detailOk = validateSpec({
+    specVersion: 1,
+    title: 'Unit economics',
+    dataset: 'product_unit_economics',
+    mode: 'detail',
+    columns: ['itemName', 'unitPrice'],
+    visualization: { type: 'table' },
+  });
+  assert.ok(detailOk.ok);
+  const detailSql = compileDetailQuery(detailOk.spec as any, productDataset, {
+    companyId: 'company-123',
+    window: { start: new Date('2026-01-01T00:00:00.000Z'), end: new Date('2026-06-30T23:59:59.999Z') },
+    windowField: productDataset.fields.find((field) => field.key === 'snapshotDate')!,
+    frequency: null,
+  });
+  assert.ok(detailSql.text.includes('(COALESCE("revenue", 0) / NULLIF(COALESCE("quantitySold", 0), 0)) AS "unitPrice"'), 'registry SQL expressions are used');
+  assert.ok(detailSql.text.includes('"snapshotDate" >= $2'));
+  assert.ok(detailSql.values.includes(250), 'detail uses the dataset default limit');
+
+  const numericFilter = compileFilterClauses(arDataset, [{ field: 'amountDueHome', operator: 'gte', value: 1000 }]);
+  assert.ok(numericFilter[0].text.includes('>= $1::double precision'));
+  const dateFilter = compileFilterClauses(arDataset, [{ field: 'dueDate', operator: 'lte', value: '2026-01-31' }]);
+  assert.ok(dateFilter[0].text.includes('<= $1::timestamp'));
+  const anyFilter = compileFilterClauses(productDataset, [{ field: 'sku', fields: ['sku', 'itemName'], operator: 'contains_any', value: 'BOLT' }]);
+  assert.ok(anyFilter[0].text.includes(' OR '));
+  assert.equal(anyFilter[0].values.length, 2);
+
+  // Conversion of saved Custom Reports configs.
+  const dimensionConfig = convertLegacyConfig({
+    title: 'Top customers by revenue',
+    chartType: 'bar',
+    dataset: 'customer_sales',
+    dimension: 'customerName',
+    series: [{ field: 'revenue', label: 'Revenue', aggregation: 'sum', format: 'currency' }],
+    dateRange: { field: 'snapshotDate', preset: 'last', amount: 6, unit: 'month' },
+    limit: 5,
+  }, null);
+  assert.equal(dimensionConfig.status, 'converted');
+  if (dimensionConfig.status === 'converted') {
+    assert.equal(dimensionConfig.spec.mode, 'aggregate');
+    assert.deepEqual((dimensionConfig.spec as any).dimensions, ['customerName']);
+    assert.equal((dimensionConfig.spec as any).limit, 5);
+    assert.deepEqual(dimensionConfig.spec.dateRange, { type: 'relative', field: 'snapshotDate', amount: 6, unit: 'month', anchor: 'latest_data' });
+  }
+
+  const tableConfig = convertLegacyConfig({
+    title: 'Open invoices for Acme',
+    chartType: 'table',
+    dataset: 'customer_open_invoices',
+    columns: [{ key: 'customerName' }, { key: 'invoiceNo' }, { key: 'amountDueHome' }],
+    filters: [{ field: 'customerName', operator: 'contains', value: 'Acme', entityType: 'customer' }],
+  }, null);
+  assert.equal(tableConfig.status, 'converted');
+  if (tableConfig.status === 'converted') {
+    assert.equal(tableConfig.spec.mode, 'detail');
+    assert.deepEqual((tableConfig.spec as any).columns, ['customerName', 'invoiceNo', 'amountDueHome']);
+    assert.deepEqual(tableConfig.spec.filters, [{ field: 'customerName', operator: 'contains', value: 'Acme' }]);
+  }
+
+  const promptInferredRange = convertLegacyConfig({
+    title: 'Cash balances',
+    sourcePrompt: 'cash balances for the last 3 months',
+    chartType: 'line',
+    dataset: 'cash_accounts',
+    series: [{ field: 'cashBalance', aggregation: 'sum' }],
+  }, null);
+  assert.equal(promptInferredRange.status, 'converted');
+  if (promptInferredRange.status === 'converted') {
+    assert.equal((promptInferredRange.spec as any).timeGrain, 'month');
+    assert.deepEqual(promptInferredRange.spec.dateRange, { type: 'relative', field: 'snapshotDate', amount: 3, unit: 'month', anchor: 'latest_data' }, 'prompt-inferred range is frozen');
+  }
+
+  const financialConfig = convertLegacyConfig({
+    title: 'Revenue and EBITDA',
+    chartType: 'combo',
+    dataSource: 'monthlyFinancial',
+    series: [
+      { field: 'revenue', label: 'Revenue', chartType: 'bar', axis: 'left', format: 'currency' },
+      { field: 'ebitdaMarginPct', label: 'EBITDA Margin', chartType: 'line', axis: 'right', format: 'percent' },
+    ],
+    dateRange: { field: 'monthDate', startDate: '2025-12-01', endDate: '2026-11-30' },
+  }, null);
+  assert.equal(financialConfig.status, 'converted');
+  if (financialConfig.status === 'converted') {
+    assert.equal(financialConfig.spec.dataset, FINANCIAL_DATASET_ID);
+    assert.deepEqual(financialConfig.spec.dateRange, { type: 'fixed', start: '2025-12-01', end: '2026-11-30' });
+    assert.equal((financialConfig.spec as any).measures[1].axis, 'right');
+  }
+
+  const operationalConfig = convertLegacyConfig({
+    title: 'Job cost',
+    chartType: 'line',
+    series: [{ field: 'op.job-cost-control.actual' }],
+  }, 'construction');
+  assert.equal(operationalConfig.status, 'needs_review');
+
+  const workforceChart = convertLegacyConfig({
+    title: 'Headcount by department',
+    chartType: 'bar',
+    dataset: 'workforce_departments',
+    dimension: 'department',
+    series: [{ field: 'employeeCount' }],
+  }, null);
+  assert.equal(workforceChart.status, 'needs_review', 'grouped charts on BambooHR datasets errored before and are flagged');
+
+  // Legacy payload shape for a dimension chart.
+  if (dimensionConfig.status === 'converted') {
+    const salesDataset = getCatalogDataset('customer_sales')!;
+    const payload: any = toLegacyPreviewPayload(dimensionConfig.spec, salesDataset, {
+      columns: [
+        { key: 'customerName', label: 'Customer', role: 'dimension', type: 'text' },
+        { key: 'revenue', label: 'Revenue', role: 'measure', type: 'currency', format: 'currency' },
+      ],
+      rows: [{ customerName: 'Acme', revenue: 1200 }, { customerName: 'Beta', revenue: null }],
+      meta: {
+        datasetId: 'customer_sales',
+        mode: 'aggregate',
+        resolvedDateRange: null,
+        snapshotFrequency: 'monthly',
+        rowCount: 2,
+        dataAsOf: null,
+        warnings: [],
+      },
+    });
+    assert.deepEqual(payload.rows[0], { name: 'Acme', dimension: 'Acme', value: 1200, values: { revenue: 1200 } });
+    assert.equal(payload.rows[1].value, 0, 'null measures render as 0 like the original preview');
+    assert.deepEqual(payload.tableColumns, [
+      { key: 'name', label: 'Customer', type: 'text' },
+      { key: 'revenue', label: 'Revenue', type: 'metric', format: 'currency' },
+    ]);
+    assert.deepEqual(payload.fields, ['revenue']);
+    assert.equal(payload.dataset.limit, 5);
+  }
+
+  console.log('Corelytics Insights tests passed.');
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

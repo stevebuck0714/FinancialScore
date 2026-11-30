@@ -1,0 +1,202 @@
+import { financialReportFields } from '@/lib/custom-reports/report-data-catalog';
+import { reportDatasets, type ReportDataset, type ReportDatasetColumn } from '@/lib/custom-reports/report-datasets';
+import type {
+  CatalogAggregation,
+  CatalogDataset,
+  CatalogDatasetKind,
+  CatalogField,
+  CatalogPeriodBehavior,
+} from './types';
+
+export * from './types';
+
+export const FINANCIAL_DATASET_ID = 'financial_metrics';
+
+/**
+ * Fields that identify or describe a person, contact details, compensation, or
+ * account numbers. Keyed by dataset id; `*` applies to every dataset.
+ */
+const SENSITIVE_FIELDS: Record<string, string[]> = {
+  '*': ['email', 'phone', 'accountNumber'],
+  workforce_employee_roster: ['employeeName', 'annualCost', 'monthlyCost'],
+  hiring_applicants: ['applicantName'],
+};
+
+/**
+ * `monthly_financials` reads MonthlyFinancial directly. `financial_metrics` is the
+ * canonical financial dataset (same loader and formulas as the existing financial
+ * reports), so only it is offered to the planner.
+ */
+const UNLISTED_DATASETS = new Set(['monthly_financials']);
+
+const NUMERIC_AGGREGATIONS: CatalogAggregation[] = ['sum', 'avg', 'min', 'max', 'count'];
+const TEXT_AGGREGATIONS: CatalogAggregation[] = ['count', 'count_distinct'];
+const UNIT_CURRENCY_FIELDS = new Set(['unitPrice', 'unitCost', 'avgCost']);
+
+function datasetKind(dataset: ReportDataset): CatalogDatasetKind {
+  if (dataset.id === 'workforce_employee_roster') return 'bamboohr_roster';
+  if (dataset.id === 'workforce_departments') return 'bamboohr_departments';
+  if (dataset.id === 'hiring_applicants') return 'bamboohr_hiring';
+  return 'table';
+}
+
+function isSensitive(datasetId: string, key: string): boolean {
+  return SENSITIVE_FIELDS['*'].includes(key) || (SENSITIVE_FIELDS[datasetId] || []).includes(key);
+}
+
+function columnFormat(column: ReportDatasetColumn): CatalogField['format'] {
+  if (UNIT_CURRENCY_FIELDS.has(column.key)) return 'unitCurrency';
+  if (column.type === 'currency') return 'currency';
+  if (column.type === 'percent') return 'percent';
+  if (column.type === 'number') return 'number';
+  return undefined;
+}
+
+function toCatalogField(dataset: ReportDataset, column: ReportDatasetColumn): CatalogField {
+  const numeric = column.type === 'number' || column.type === 'currency' || column.type === 'percent';
+  return {
+    key: column.key,
+    label: column.label,
+    type: column.type,
+    role: column.type === 'date' ? 'date' : numeric ? 'measure' : 'dimension',
+    synonyms: column.aliases || [],
+    sensitivity: isSensitive(dataset.id, column.key) ? 'sensitive' : 'normal',
+    aggregations: numeric ? NUMERIC_AGGREGATIONS : TEXT_AGGREGATIONS,
+    defaultAggregation: numeric ? (column.type === 'percent' ? 'avg' : 'sum') : undefined,
+    format: columnFormat(column),
+    sqlExpression: column.sqlExpression,
+  };
+}
+
+function toCatalogDataset(dataset: ReportDataset): CatalogDataset {
+  const kind = datasetKind(dataset);
+  return {
+    id: dataset.id,
+    label: dataset.label,
+    description: dataset.description,
+    synonyms: dataset.aliases,
+    kind,
+    table: kind === 'table' ? dataset.tableName : undefined,
+    dateField: dataset.dateField,
+    frequencyField: dataset.frequencyField,
+    fields: dataset.columns.map((column) => toCatalogField(dataset, column)),
+    entityFilters: (dataset.entityFilters || []).map((filter) => ({
+      field: filter.field,
+      entityType: filter.entityType,
+      synonyms: filter.aliases,
+    })),
+    defaults: {
+      columns: dataset.defaultColumns,
+      sort: dataset.defaultSort,
+      limit: dataset.defaultLimit,
+      maxLimit: dataset.maxPreviewLimit,
+    },
+    supportsAggregate: kind === 'table',
+    supportsDetail: true,
+    listed: !UNLISTED_DATASETS.has(dataset.id),
+    freshness: kind === 'table'
+      ? { kind: 'table_created_at', table: dataset.tableName }
+      : { kind: 'bamboohr' },
+  };
+}
+
+const FINANCIAL_PERIOD_BEHAVIOR: Record<string, CatalogPeriodBehavior> = {
+  cash: 'balance',
+  ar: 'balance',
+  ap: 'balance',
+  inventory: 'balance',
+  loc: 'balance',
+  totalAssets: 'balance',
+  totalLiab: 'balance',
+  totalEquity: 'balance',
+  grossMarginPct: 'ratio',
+  ebitdaMarginPct: 'ratio',
+  interestExpenseToRevenuePct: 'ratio',
+};
+
+function buildFinancialDataset(): CatalogDataset {
+  const fields: CatalogField[] = [
+    {
+      key: 'monthDate',
+      label: 'Month',
+      type: 'date',
+      role: 'date',
+      synonyms: ['month', 'period', 'date'],
+      sensitivity: 'normal',
+      aggregations: [],
+    },
+    ...financialReportFields.map((item): CatalogField => ({
+      key: item.field,
+      label: item.label,
+      type: item.format === 'percent' ? 'percent' : item.format === 'currency' ? 'currency' : 'number',
+      role: 'measure',
+      synonyms: [item.label.toLowerCase()],
+      sensitivity: 'normal',
+      aggregations: ['sum'],
+      defaultAggregation: 'sum',
+      format: item.format,
+      periodBehavior: FINANCIAL_PERIOD_BEHAVIOR[item.field] || 'flow',
+    })),
+  ];
+  return {
+    id: FINANCIAL_DATASET_ID,
+    label: 'Financial Metrics',
+    description: 'Monthly income statement and balance sheet metrics with derived gross profit, EBITDA, net income, and margins. Same source and formulas as the financial reports.',
+    synonyms: ['financials', 'income statement', 'p&l', 'profit and loss', 'balance sheet', 'ebitda', 'margin', 'revenue trend'],
+    kind: 'financial',
+    dateField: 'monthDate',
+    fields,
+    entityFilters: [],
+    defaults: {
+      columns: ['monthDate', 'revenue', 'grossProfit', 'ebitda', 'netIncome'],
+      sort: [{ field: 'monthDate', direction: 'asc' }],
+      limit: 120,
+      maxLimit: 120,
+    },
+    supportsAggregate: true,
+    supportsDetail: false,
+    listed: true,
+    freshness: { kind: 'financial' },
+  };
+}
+
+const catalog: CatalogDataset[] = [buildFinancialDataset(), ...reportDatasets.map(toCatalogDataset)];
+const catalogById = new Map(catalog.map((dataset) => [dataset.id, dataset]));
+
+export function getCatalog(): CatalogDataset[] {
+  return catalog;
+}
+
+export function getCatalogDataset(datasetId: string | null | undefined): CatalogDataset | undefined {
+  return catalogById.get(String(datasetId || '').trim());
+}
+
+export function getCatalogField(dataset: CatalogDataset, key: string | null | undefined): CatalogField | undefined {
+  const normalized = String(key || '').trim();
+  return dataset.fields.find((field) => field.key === normalized);
+}
+
+/** Catalog metadata safe to show the AI planner: listed datasets, no sensitive fields, no SQL. */
+export function getPlannerCatalog(availableDatasetIds?: Set<string>) {
+  return catalog
+    .filter((dataset) => dataset.listed && (!availableDatasetIds || availableDatasetIds.has(dataset.id)))
+    .map((dataset) => ({
+      id: dataset.id,
+      label: dataset.label,
+      description: dataset.description,
+      synonyms: dataset.synonyms,
+      dateField: dataset.dateField,
+      supportsAggregate: dataset.supportsAggregate,
+      supportsDetail: dataset.supportsDetail,
+      fields: dataset.fields
+        .filter((field) => field.sensitivity === 'normal')
+        .map((field) => ({
+          key: field.key,
+          label: field.label,
+          type: field.type,
+          role: field.role,
+          synonyms: field.synonyms,
+          aggregations: field.aggregations,
+        })),
+    }));
+}
