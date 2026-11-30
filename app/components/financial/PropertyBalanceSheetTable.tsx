@@ -19,6 +19,21 @@ const ASSET_TYPES = ['bank', 'accountsreceivable', 'othercurrentasset', 'fixedas
 const LIABILITY_TYPES = ['accountspayable', 'creditcard', 'othercurrentliability', 'longtermdebt', 'longtermliability'];
 const KNOWN_TYPES = new Set([...ASSET_TYPES, ...LIABILITY_TYPES, 'equity']);
 
+/** Presentation order for Current Liabilities (normalized name fragments); unlisted accounts follow by code. */
+const CURRENT_LIABILITY_ORDER = [
+  'acctpayablesecuritydep',
+  'acctpayableoperating',
+  'accountpayableother',
+  'securitydeposit',
+  'accruedpayroll',
+  'prepaidrent',
+  'escrowedformorgankeller',
+  'accruedmortgageinterest',
+  'accruedrealestatetax',
+  'duetogeneralcontractor',
+  'accountspayable',
+];
+
 type Bucket =
   | 'cash' | 'escrow' | 'tenantReceivable' | 'otherCurrentAssets' | 'propertyEquipment' | 'depreciation' | 'otherAssets'
   | 'currentLiabilities' | 'longTermDebt' | 'otherLongTermLiabilities' | 'equity';
@@ -101,7 +116,6 @@ const EQUITY_SECTIONS = [
 
 export default function PropertyBalanceSheetTable({ lines, scope, columns, balanceMonthByColumn, consolidatedLines }: Props) {
   const consolidated = scope === 'COMBINED' && Array.isArray(consolidatedLines);
-  const [hideEmptyLines, setHideEmptyLines] = useState(false);
   const [collapsedSections, setCollapsedSections] = useState<Set<string>>(() => new Set(EQUITY_SECTIONS.map((section) => section.key)));
   const toggleSection = (key: string) => setCollapsedSections((current) => {
     const next = new Set(current);
@@ -131,10 +145,16 @@ export default function PropertyBalanceSheetTable({ lines, scope, columns, balan
     type Account = (typeof sorted)[number];
     const sum = (items: Array<{ values: Record<string, number> }>) =>
       Object.fromEntries(columns.map((column) => [column, items.reduce((total, item) => total + (item.values[column] || 0), 0)]));
-    const lineLabel = (account: Account) => (account.code ? `${account.code} · ${account.name}` : account.name);
+    const lineLabel = (account: Account) => {
+      if (account.code && account.code !== account.name) return `${account.code} · ${account.name}`;
+      // QuickBooks accounts without a unique number use their full name ("Parent:13000.02 Name") as the code.
+      const leaf = account.name.split(':').pop()!.replace(/^\d+(\.\d+)*\s+/, '').trim();
+      return leaf || account.name;
+    };
 
     const buckets = new Map<Bucket, Account[]>();
     sorted.forEach((account) => {
+      if (!columns.some((column) => Math.abs(account.values[column] || 0) >= 0.5)) return;
       const placement = placeAccount(account.type, account.name);
       if (!placement) return;
       const values = placement.sign === 1
@@ -142,6 +162,42 @@ export default function PropertyBalanceSheetTable({ lines, scope, columns, balan
         : Object.fromEntries(Object.entries(account.values).map(([column, value]) => [column, -value]));
       buckets.set(placement.bucket, [...(buckets.get(placement.bucket) || []), { ...account, values }]);
     });
+    const property = buckets.get('propertyEquipment') || [];
+    const landAdjustmentIndex = property.findIndex((account) => /gaap book value adjustment/i.test(account.name));
+    if (landAdjustmentIndex >= 0) {
+      const landBasis = property.filter((account, index) => index !== landAdjustmentIndex && /land\s+contributions?\b/i.test(account.name));
+      const rest = property.filter((account) => !landBasis.includes(account));
+      const insertAt = rest.indexOf(property[landAdjustmentIndex]);
+      buckets.set('propertyEquipment', [...rest.slice(0, insertAt), ...landBasis, ...rest.slice(insertAt)]);
+    }
+    // QuickBooks accumulated depreciation and the line removing it cancel; only book depreciation is shown.
+    const depreciationRows = buckets.get('depreciation') || [];
+    if (depreciationRows.some((account) => /replaced by book depreciation/i.test(account.name))) {
+      const quickBooksRows = depreciationRows.filter((account) => /accumulated depreciation/i.test(account.name) && !/\(book\)/i.test(account.name));
+      const residual = sum(quickBooksRows);
+      const kept = depreciationRows.filter((account) => !quickBooksRows.includes(account));
+      const hasResidual = columns.some((column) => Math.abs(residual[column] || 0) >= 0.5);
+      buckets.set('depreciation', hasResidual
+        ? [...kept, { code: '', name: 'QuickBooks accumulated depreciation not offset by book depreciation', type: 'fixedasset', values: residual }]
+        : kept);
+    }
+    // Loan fees are presented as a reduction of the loan, so their Other Assets rows cancel.
+    const otherAssetRows = buckets.get('otherAssets') || [];
+    if (otherAssetRows.some((account) => /reclassified as a reduction of the loan/i.test(account.name))) {
+      const loanFeeRows = otherAssetRows.filter((account) => /loan\s+fee/i.test(account.name));
+      const residual = sum(loanFeeRows);
+      const kept = otherAssetRows.filter((account) => !loanFeeRows.includes(account));
+      const hasResidual = columns.some((column) => Math.abs(residual[column] || 0) >= 0.5);
+      buckets.set('otherAssets', hasResidual
+        ? [...kept, { code: '', name: 'Loan fees not offset by the loan reclassification', type: 'otherasset', values: residual }]
+        : kept);
+    }
+    const currentLiabilityRank = (account: Account) => {
+      const name = account.name.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const index = CURRENT_LIABILITY_ORDER.findIndex((entry) => name.includes(entry));
+      return index < 0 ? CURRENT_LIABILITY_ORDER.length : index;
+    };
+    buckets.set('currentLiabilities', [...(buckets.get('currentLiabilities') || [])].sort((a, b) => currentLiabilityRank(a) - currentLiabilityRank(b)));
     const inBuckets = (...keys: Bucket[]) => keys.flatMap((key) => buckets.get(key) || []);
 
     const output: Row[] = [];
@@ -234,8 +290,7 @@ export default function PropertyBalanceSheetTable({ lines, scope, columns, balan
   const indexedRows = rows.map((row, rowIndex) => ({ row, rowIndex }));
   const visibleRows = indexedRows.filter(({ row }) => {
     if (row.kind !== 'line') return true;
-    if (row.section && collapsedSections.has(row.section)) return false;
-    return !hideEmptyLines || columns.some((column) => Math.abs(row.values[column] || 0) >= 0.5);
+    return !(row.section && collapsedSections.has(row.section));
   });
   const selectedRow = selectedRowIndex === null ? null : rows[selectedRowIndex] || null;
   const cell: React.CSSProperties = { padding: '5px 10px', fontSize: 13, textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' };
@@ -252,10 +307,6 @@ export default function PropertyBalanceSheetTable({ lines, scope, columns, balan
           {consolidated && 'Consolidated as in Financial Reporting: BGAH’s books plus SLN’s property working capital, with the Due to/from SLN balance and SLN’s own equity eliminated. '}
           Click any line to see its trend.
         </span>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#475569' }}>
-          <input type="checkbox" checked={hideEmptyLines} onChange={(event) => setHideEmptyLines(event.target.checked)} />
-          Hide lines with no activity
-        </label>
       </div>
       <TopScrollContainer style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12 }}>
         <table style={{ width: 'max-content', borderCollapse: 'collapse', minWidth: 220 + columns.length * 84 }}>

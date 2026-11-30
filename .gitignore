@@ -30,6 +30,8 @@ staging_full.dump
 tmp/
 docs/*.xlsx
 docs/*.xlsm
+docs/*.docx
+docs/*.pdf
 docs/*.QBM
 docs/*.qbm
 docs/bamboohr-onboarding-cogent-scientific.md
