@@ -301,6 +301,33 @@ function normalizeDateRange(value: unknown): QbdPayloadSession["dateRange"] {
   };
 }
 
+/**
+ * Queuing a new batch replaces quickbooksDesktopBackfillJobs. Carry the last
+ * fully completed batch forward so reprocess has a source while the new batch
+ * is queued or running. Its pages stay archived by jobId.
+ */
+export function lastCompletedBackfillJobsForNewBatch(
+  metadata: Record<string, unknown>,
+): Record<string, unknown> | null {
+  const currentJobs = asRecord(metadata.quickbooksDesktopBackfillJobs);
+  const currentList = Object.values(currentJobs).map(asRecord);
+  if (currentList.length > 0 && currentList.every((job) => job.status === "completed")) {
+    return currentJobs;
+  }
+  const previous = asRecord(metadata.quickbooksDesktopLastCompletedBackfillJobs);
+  return Object.keys(previous).length > 0 ? previous : null;
+}
+
+/** Uses the last completed batch when the current batch has no completed jobs yet. */
+export function withLastCompletedBackfillJobsFallback(
+  metadata: Record<string, unknown>,
+): Record<string, unknown> {
+  if (getCompletedBackfillJobs(metadata).length > 0) return metadata;
+  const previous = asRecord(metadata.quickbooksDesktopLastCompletedBackfillJobs);
+  if (Object.keys(previous).length === 0) return metadata;
+  return { ...metadata, quickbooksDesktopBackfillJobs: previous };
+}
+
 function getCompletedBackfillJobs(metadata: unknown): CompletedBackfillJob[] {
   const jobs = asRecord(asRecord(metadata).quickbooksDesktopBackfillJobs);
   return Object.values(jobs)

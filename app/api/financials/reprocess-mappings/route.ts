@@ -3246,8 +3246,11 @@ export async function POST(request: NextRequest) {
           ? (metadata.quickbooksDesktopFinancialPayload as Record<string, unknown>)
           : null;
       if (!financialPayload) {
-        const { loadQuickBooksDesktopBackfillPayloads } = await import('@/lib/quickbooks-desktop/backfill-payloads');
-        financialPayload = (await loadQuickBooksDesktopBackfillPayloads(String(companyId), metadata))?.financialPayload || null;
+        const { loadQuickBooksDesktopBackfillPayloads, withLastCompletedBackfillJobsFallback } = await import('@/lib/quickbooks-desktop/backfill-payloads');
+        financialPayload = (await loadQuickBooksDesktopBackfillPayloads(
+          String(companyId),
+          withLastCompletedBackfillJobsFallback(metadata),
+        ))?.financialPayload || null;
       }
       if (!financialPayload && dailyOnly) {
         financialPayload = {};

@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import prisma from '@/lib/prisma';
 import { isQuickBooksDesktopFamily } from '@/lib/quickbooks-desktop/family';
+import { lastCompletedBackfillJobsForNewBatch } from '@/lib/quickbooks-desktop/backfill-payloads';
 import { APP_TIME_ZONE, formatEstDate, isEstBusinessDay, previousEstCalendarDate } from '@/lib/time/eastern';
 
 const QBD_AUTO_QUEUE_TIME_ZONE = APP_TIME_ZONE;
@@ -457,6 +458,7 @@ async function queueCompanyQbdFinancialJobs(params: {
         quickbooksDesktopQueuedDateRange: queuedDateRange,
         quickbooksDesktopBackfillBatchId: batchId,
         quickbooksDesktopBackfillJobs: backfillJobs,
+        quickbooksDesktopLastCompletedBackfillJobs: lastCompletedBackfillJobsForNewBatch(params.metadata),
         quickbooksDesktopBackfillResponses: {},
         quickbooksDesktopBackfillRequestNames: enabledRequests,
         quickbooksDesktopBackfillChunkByMonth: true,

@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import prisma from '@/lib/prisma';
 import { requireSiteAdminAuthorizedInforCompany } from '@/lib/infor-m3/route-guards';
 import { isQuickBooksDesktopFamily } from '@/lib/quickbooks-desktop/family';
+import { lastCompletedBackfillJobsForNewBatch } from '@/lib/quickbooks-desktop/backfill-payloads';
 import { isEstBusinessDay } from '@/lib/time/eastern';
 
 export const dynamic = 'force-dynamic';
@@ -408,6 +409,7 @@ export async function POST(request: NextRequest) {
           quickbooksDesktopQueuedDateRange: queuedDateRange,
           quickbooksDesktopBackfillBatchId: batchId,
           quickbooksDesktopBackfillJobs: backfillJobs,
+          quickbooksDesktopLastCompletedBackfillJobs: lastCompletedBackfillJobsForNewBatch(metadata),
           quickbooksDesktopBackfillResponses: {},
           quickbooksDesktopBackfillRequestNames: enabledRequests,
           quickbooksDesktopBackfillChunkByMonth: chunkByMonth,
