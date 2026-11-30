@@ -187,7 +187,11 @@ export function compileDetailQuery(spec: DetailSpec, dataset: CatalogDataset, co
   const table = requireTable(dataset);
   const columns = spec.columns.map((key) => requireField(dataset, key));
   const sort = spec.sort.length > 0 ? spec.sort : dataset.defaults.sort;
-  const orderBy = sort.map((item) => Prisma.sql`${fieldSql(requireField(dataset, item.field))} ${sortDirection(item.direction)}`);
+  const sortedKeys = new Set(sort.map((item) => item.field));
+  const orderBy = [
+    ...sort.map((item) => Prisma.sql`${fieldSql(requireField(dataset, item.field))} ${sortDirection(item.direction)}`),
+    ...columns.filter((column) => !sortedKeys.has(column.key)).map((column) => Prisma.sql`${fieldSql(column)} ASC`),
+  ];
   return Prisma.sql`
     SELECT ${Prisma.join(columns.map((column) => Prisma.sql`${fieldSql(column)} AS ${quoteIdentifier(column.key)}`), ', ')}
     FROM ${quoteIdentifier(table)}

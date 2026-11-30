@@ -70,10 +70,19 @@ function sameValue(a: unknown, b: unknown, path: string, diffs: string[]) {
   if ((a ?? null) !== (b ?? null)) diffs.push(`${path}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
 }
 
-function comparePayloads(legacy: Record<string, unknown>, engine: Record<string, unknown>): string[] {
+function canonicalRowOrder(rows: unknown): unknown {
+  if (!Array.isArray(rows)) return rows;
+  return [...rows].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+}
+
+// Detail tables sorted on non-unique columns return tied rows in arbitrary order, so compare them as sets.
+function comparePayloads(legacy: Record<string, unknown>, engine: Record<string, unknown>, unordered: boolean): string[] {
   const diffs: string[] = [];
   for (const key of ['rows', 'tableColumns', 'tableRows', 'fields']) {
-    sameValue(legacy[key] ?? [], engine[key] ?? [], key, diffs);
+    const left = legacy[key] ?? [];
+    const right = engine[key] ?? [];
+    if (unordered && key === 'tableRows') sameValue(canonicalRowOrder(left), canonicalRowOrder(right), key, diffs);
+    else sameValue(left, right, key, diffs);
   }
   return diffs;
 }
@@ -151,7 +160,7 @@ async function main() {
       continue;
     }
 
-    const diffs = comparePayloads(legacyBody, engineBody);
+    const diffs = comparePayloads(legacyBody, engineBody, spec.mode === 'detail');
     if (diffs.length === 0) {
       record(report.companyId, 'matched');
       console.log(`MATCHED       ${label}`);
