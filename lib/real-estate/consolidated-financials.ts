@@ -448,7 +448,7 @@ export function buildConsolidatedMonthlyRows(input: {
   const insuranceCash = new Map<string, number>();
   const contributedLandBasis = new Map<string, { field: string; accountType: string; amount: number }>();
   const loanFeeBasis = new Map<string, { field: string; accountType: string; amount: number }>();
-  const quickBooksAccumulated = new Map<string, Map<string, { accountType: string; amount: number }>>();
+  const quickBooksAccumulated = new Map<string, Map<string, { field: string; accountType: string; amount: number; amortization: boolean }>>();
   const depreciableBase = new Map<string, number>();
   const depreciableAccounts = new Map<string, Map<string, number>>();
   const loanFeeAccounts = new Set<string>();
@@ -520,8 +520,10 @@ export function buildConsolidatedMonthlyRows(input: {
       if (ACCUMULATED_ACCOUNT.test(line.accountName)) {
         if (bookDepreciationActive) {
           const byField = quickBooksAccumulated.get(month) || new Map();
-          const current = byField.get(field) || { accountType: line.accountType, amount: 0 };
-          byField.set(field, { accountType: line.accountType, amount: current.amount + amount });
+          const amortization = /amort/i.test(line.accountName);
+          const key = `${field}|${amortization ? 'amortization' : 'depreciation'}`;
+          const current = byField.get(key) || { field, accountType: line.accountType, amount: 0, amortization };
+          byField.set(key, { ...current, amount: current.amount + amount });
           quickBooksAccumulated.set(month, byField);
         }
       } else if (LOAN_FEE_ACCOUNT.test(line.accountName)) {
@@ -817,10 +819,13 @@ export function buildConsolidatedMonthlyRows(input: {
     cumulativeDepreciation += depreciation;
 
     let quickBooksAccumulatedRemoved = 0;
-    quickBooksAccumulated.get(month)?.forEach((value, field) => {
-      row[field] = Number(row[field] || 0) - value.amount;
+    quickBooksAccumulated.get(month)?.forEach((value) => {
+      row[value.field] = Number(row[value.field] || 0) - value.amount;
       quickBooksAccumulatedRemoved -= value.amount;
-      addBalanceLine('CONSOLIDATION', month, consolidationLine('QuickBooks accumulated depreciation replaced by book depreciation', value.accountType), -value.amount);
+      const label = value.amortization
+        ? 'QuickBooks loan fee amortization replaced by book amortization'
+        : 'QuickBooks accumulated depreciation replaced by book depreciation';
+      addBalanceLine('CONSOLIDATION', month, consolidationLine(label, value.accountType), -value.amount);
     });
     const quickBooksCapitalizedRemoved = quickBooksCapitalizedToDate.get(month) || 0;
     row.fixedAssets = Number(row.fixedAssets || 0) + cumulativeCapitalizedInterest - cumulativeDepreciation - quickBooksCapitalizedRemoved;

@@ -15,33 +15,34 @@ type Props = {
   consolidatedLines?: any[] | null;
 };
 
-type Group = { key: string; label: string; total: string; types: string[] };
-type Side = { label: string; total: string; groups: Group[] };
+const ASSET_TYPES = ['bank', 'accountsreceivable', 'othercurrentasset', 'fixedasset', 'otherasset'];
+const LIABILITY_TYPES = ['accountspayable', 'creditcard', 'othercurrentliability', 'longtermdebt', 'longtermliability'];
+const KNOWN_TYPES = new Set([...ASSET_TYPES, ...LIABILITY_TYPES, 'equity']);
 
-const SIDES: Side[] = [
-  {
-    label: 'ASSETS',
-    total: 'TOTAL ASSETS',
-    groups: [
-      { key: 'currentAssets', label: 'Current Assets', total: 'Total Current Assets', types: ['bank', 'accountsreceivable', 'othercurrentasset'] },
-      { key: 'fixedAssets', label: 'Fixed Assets', total: 'Total Fixed Assets', types: ['fixedasset'] },
-      { key: 'otherAssets', label: 'Other Assets', total: 'Total Other Assets', types: ['otherasset'] },
-    ],
-  },
-  {
-    label: 'LIABILITIES',
-    total: 'TOTAL LIABILITIES',
-    groups: [
-      { key: 'currentLiabilities', label: 'Current Liabilities', total: 'Total Current Liabilities', types: ['accountspayable', 'creditcard', 'othercurrentliability'] },
-      { key: 'longTermLiabilities', label: 'Long Term Liabilities', total: 'Total Long Term Liabilities', types: ['longtermdebt', 'longtermliability'] },
-    ],
-  },
-  {
-    label: 'EQUITY',
-    total: 'TOTAL EQUITY',
-    groups: [{ key: 'equity', label: 'Equity', total: 'Total Equity', types: ['equity'] }],
-  },
-];
+type Bucket =
+  | 'cash' | 'escrow' | 'tenantReceivable' | 'otherCurrentAssets' | 'propertyEquipment' | 'depreciation' | 'otherAssets'
+  | 'currentLiabilities' | 'longTermDebt' | 'otherLongTermLiabilities' | 'equity';
+
+/** Balance sheet section for an account; `sign` is -1 when a debit-balance account is presented on the asset side. */
+const placeAccount = (type: string, name: string): { bucket: Bucket; sign: 1 | -1 } | null => {
+  if (type === 'equity') return { bucket: 'equity', sign: 1 };
+  if (ASSET_TYPES.includes(type)) {
+    if (type === 'fixedasset') return { bucket: /depreciation/i.test(name) ? 'depreciation' : 'propertyEquipment', sign: 1 };
+    if (type === 'otherasset') return { bucket: 'otherAssets', sign: 1 };
+    if (/escrow|security deposit|prepaid real estate tax|r\/e tax|replacement reserve/i.test(name)) return { bucket: 'escrow', sign: 1 };
+    if (type === 'bank') return { bucket: 'cash', sign: 1 };
+    if (type === 'accountsreceivable' || /receivable/i.test(name)) return { bucket: 'tenantReceivable', sign: 1 };
+    return { bucket: 'otherCurrentAssets', sign: 1 };
+  }
+  if (LIABILITY_TYPES.includes(type)) {
+    if (/prepaid expense/i.test(name)) return { bucket: 'otherCurrentAssets', sign: -1 };
+    if (/accrued/i.test(name)) return { bucket: 'currentLiabilities', sign: 1 };
+    if (type === 'longtermdebt' || /\bloan\b|mortgage payable|note payable/i.test(name)) return { bucket: 'longTermDebt', sign: 1 };
+    if (['accountspayable', 'creditcard', 'othercurrentliability'].includes(type) || /payable|due to/i.test(name)) return { bucket: 'currentLiabilities', sign: 1 };
+    return { bucket: 'otherLongTermLiabilities', sign: 1 };
+  }
+  return null;
+};
 
 const normalizeType = (type: unknown) => String(type || '').toLowerCase().replace(/[^a-z]/g, '');
 const canonicalBalanceName = (name: unknown) => {
@@ -84,11 +85,13 @@ const statementNumber = (value: number | null | undefined) => {
 };
 
 type Row = {
-  kind: 'heading' | 'subheading' | 'section' | 'line' | 'total' | 'grand' | 'warning';
+  kind: 'heading' | 'subheading' | 'group' | 'section' | 'line' | 'total' | 'grand' | 'warning';
   label: string;
   values: Record<string, number>;
   /** Collapsible equity sub-section the row belongs to (or heads, for `section` rows). */
   section?: string;
+  /** Left padding override for rows nested inside a group. */
+  indent?: number;
 };
 
 const EQUITY_SECTIONS = [
@@ -125,44 +128,105 @@ export default function PropertyBalanceSheetTable({ lines, scope, columns, balan
       });
     });
     const sorted = [...accounts.values()].sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+    type Account = (typeof sorted)[number];
     const sum = (items: Array<{ values: Record<string, number> }>) =>
       Object.fromEntries(columns.map((column) => [column, items.reduce((total, item) => total + (item.values[column] || 0), 0)]));
+    const lineLabel = (account: Account) => (account.code ? `${account.code} · ${account.name}` : account.name);
+
+    const buckets = new Map<Bucket, Account[]>();
+    sorted.forEach((account) => {
+      const placement = placeAccount(account.type, account.name);
+      if (!placement) return;
+      const values = placement.sign === 1
+        ? account.values
+        : Object.fromEntries(Object.entries(account.values).map(([column, value]) => [column, -value]));
+      buckets.set(placement.bucket, [...(buckets.get(placement.bucket) || []), { ...account, values }]);
+    });
+    const inBuckets = (...keys: Bucket[]) => keys.flatMap((key) => buckets.get(key) || []);
 
     const output: Row[] = [];
-    const sideTotals: Record<string, Record<string, number>> = {};
-    SIDES.forEach((side) => {
-      output.push({ kind: 'heading', label: side.label, values: {} });
-      const sideAccounts: typeof sorted = [];
-      side.groups.forEach((group) => {
-        const groupAccounts = sorted.filter((account) => group.types.includes(account.type));
-        sideAccounts.push(...groupAccounts);
-        if (side.groups.length > 1) output.push({ kind: 'subheading', label: group.label, values: {} });
-        const lineLabel = (account: (typeof sorted)[number]) => (account.code ? `${account.code} · ${account.name}` : account.name);
-        let ungrouped = groupAccounts;
-        if (group.key === 'equity') {
-          EQUITY_SECTIONS.forEach((section) => {
-            const sectionAccounts = ungrouped.filter((account) => section.pattern.test(account.name));
-            if (!sectionAccounts.length) return;
-            ungrouped = ungrouped.filter((account) => !sectionAccounts.includes(account));
-            output.push({ kind: 'section', label: section.label, values: {}, section: section.key });
-            sectionAccounts.forEach((account) => output.push({ kind: 'line', label: lineLabel(account), values: account.values, section: section.key }));
-            output.push({ kind: 'total', label: section.total, values: sum(sectionAccounts) });
-          });
-        }
-        ungrouped.forEach((account) => output.push({ kind: 'line', label: lineLabel(account), values: account.values }));
-        if (side.groups.length > 1) output.push({ kind: 'total', label: group.total, values: sum(groupAccounts) });
-      });
-      sideTotals[side.label] = sum(sideAccounts);
-      output.push({ kind: 'grand', label: side.total, values: sideTotals[side.label] });
+    const pushLines = (items: Account[], indent?: number) =>
+      items.forEach((account) => output.push({ kind: 'line', label: lineLabel(account), values: account.values, indent }));
+    /** Lines for one bucket under an optional heading, closed by a total; skipped when the bucket is empty. */
+    const pushBlock = (bucket: Bucket, total: string, heading?: string) => {
+      const items = inBuckets(bucket);
+      if (!items.length) return;
+      if (heading) output.push({ kind: 'group', label: heading, values: {} });
+      pushLines(items, heading ? 32 : 20);
+      output.push({ kind: 'total', label: total, values: sum(items), indent: heading ? 24 : 14 });
+    };
+    const pushTotal = (label: string, keys: Bucket[]) => {
+      const items = inBuckets(...keys);
+      if (items.length) output.push({ kind: 'total', label, values: sum(items) });
+    };
+
+    output.push({ kind: 'heading', label: 'ASSETS', values: {} });
+    if (inBuckets('cash', 'escrow', 'tenantReceivable', 'otherCurrentAssets').length) {
+      output.push({ kind: 'subheading', label: 'Current Assets', values: {} });
+      pushBlock('cash', 'Total Cash', 'Cash');
+      pushBlock('escrow', 'Total Escrow Accounts', 'Escrow Accounts');
+      pushTotal('Total cash and cash equivalents', ['cash', 'escrow']);
+      pushBlock('tenantReceivable', 'Net Tenant Receivable');
+      pushBlock('otherCurrentAssets', 'Total Other Current Assets', 'Other Current Assets');
+      pushTotal('Total Current Assets', ['cash', 'escrow', 'tenantReceivable', 'otherCurrentAssets']);
+    }
+    if (inBuckets('propertyEquipment', 'depreciation').length) {
+      if (inBuckets('propertyEquipment').length) {
+        output.push({ kind: 'subheading', label: 'Property & Equipment', values: {} });
+        pushLines(inBuckets('propertyEquipment'));
+        pushTotal('Total Property & Equipment', ['propertyEquipment']);
+      }
+      if (inBuckets('depreciation').length) {
+        output.push({ kind: 'subheading', label: 'Depreciation', values: {} });
+        pushLines(inBuckets('depreciation'));
+        pushTotal('Total Depreciation', ['depreciation']);
+      }
+      pushTotal('Total Fixed Assets', ['propertyEquipment', 'depreciation']);
+    }
+    if (inBuckets('otherAssets').length) {
+      output.push({ kind: 'subheading', label: 'Other Assets', values: {} });
+      pushLines(inBuckets('otherAssets'));
+      pushTotal('Total Other Assets', ['otherAssets']);
+    }
+    const assetBuckets: Bucket[] = ['cash', 'escrow', 'tenantReceivable', 'otherCurrentAssets', 'propertyEquipment', 'depreciation', 'otherAssets'];
+    const totalAssets = sum(inBuckets(...assetBuckets));
+    output.push({ kind: 'grand', label: 'TOTAL ASSETS', values: totalAssets });
+
+    output.push({ kind: 'heading', label: 'LIABILITIES', values: {} });
+    ([
+      ['currentLiabilities', 'Current Liabilities', 'Total Current Liabilities'],
+      ['longTermDebt', 'Long Term Debt', 'Total Long Term Debt'],
+      ['otherLongTermLiabilities', 'Other Long Term Liabilities', 'Total Other Long Term Liabilities'],
+    ] as const).forEach(([bucket, label, total]) => {
+      if (!inBuckets(bucket).length) return;
+      output.push({ kind: 'subheading', label, values: {} });
+      pushLines(inBuckets(bucket));
+      pushTotal(total, [bucket]);
     });
-    const liabilitiesAndEquity = Object.fromEntries(columns.map((column) => [column, (sideTotals.LIABILITIES[column] || 0) + (sideTotals.EQUITY[column] || 0)]));
+    const totalLiabilities = sum(inBuckets('currentLiabilities', 'longTermDebt', 'otherLongTermLiabilities'));
+    output.push({ kind: 'grand', label: 'TOTAL LIABILITIES', values: totalLiabilities });
+
+    output.push({ kind: 'heading', label: 'EQUITY', values: {} });
+    let ungroupedEquity = inBuckets('equity');
+    EQUITY_SECTIONS.forEach((section) => {
+      const sectionAccounts = ungroupedEquity.filter((account) => section.pattern.test(account.name));
+      if (!sectionAccounts.length) return;
+      ungroupedEquity = ungroupedEquity.filter((account) => !sectionAccounts.includes(account));
+      output.push({ kind: 'section', label: section.label, values: {}, section: section.key });
+      sectionAccounts.forEach((account) => output.push({ kind: 'line', label: lineLabel(account), values: account.values, section: section.key }));
+      output.push({ kind: 'total', label: section.total, values: sum(sectionAccounts) });
+    });
+    pushLines(ungroupedEquity);
+    const totalEquity = sum(inBuckets('equity'));
+    output.push({ kind: 'grand', label: 'TOTAL EQUITY', values: totalEquity });
+
+    const liabilitiesAndEquity = Object.fromEntries(columns.map((column) => [column, (totalLiabilities[column] || 0) + (totalEquity[column] || 0)]));
     output.push({ kind: 'grand', label: 'TOTAL LIABILITIES & EQUITY', values: liabilitiesAndEquity });
-    const difference = Object.fromEntries(columns.map((column) => [column, (sideTotals.ASSETS[column] || 0) - liabilitiesAndEquity[column]]));
+    const difference = Object.fromEntries(columns.map((column) => [column, (totalAssets[column] || 0) - liabilitiesAndEquity[column]]));
     if (columns.some((column) => Math.abs(difference[column]) >= 1)) {
       output.push({ kind: 'warning', label: 'Out of balance (Assets − Liabilities & Equity)', values: difference });
     }
-    const knownTypes = new Set(SIDES.flatMap((side) => side.groups.flatMap((group) => group.types)));
-    return { rows: output, unclassified: sorted.filter((account) => !knownTypes.has(account.type)) };
+    return { rows: output, unclassified: sorted.filter((account) => !KNOWN_TYPES.has(account.type)) };
   }, [lines, consolidated, consolidatedLines, scope, columns, balanceMonthByColumn]);
 
   const [selectedRowIndex, setSelectedRowIndex] = useState<number | null>(null);
@@ -222,10 +286,11 @@ export default function PropertyBalanceSheetTable({ lines, scope, columns, balan
                   </tr>
                 );
               }
-              if (row.kind === 'heading' || row.kind === 'subheading') {
+              if (row.kind === 'heading' || row.kind === 'subheading' || row.kind === 'group') {
+                const padding = row.kind === 'heading' ? '14px 10px 4px' : row.kind === 'subheading' ? '8px 10px 2px 16px' : '6px 10px 2px 24px';
                 return (
                   <tr key={`${row.label}-${index}`}>
-                    <td colSpan={columns.length + 1} style={{ padding: row.kind === 'heading' ? '14px 10px 4px' : '8px 10px 2px 16px', fontSize: 12, fontWeight: row.kind === 'heading' ? 800 : 700, color: row.kind === 'heading' ? '#1e3a8a' : '#334155' }}>{row.label}</td>
+                    <td colSpan={columns.length + 1} style={{ padding, fontSize: 12, fontWeight: row.kind === 'heading' ? 800 : row.kind === 'subheading' ? 700 : 600, color: row.kind === 'heading' ? '#1e3a8a' : '#334155' }}>{row.label}</td>
                   </tr>
                 );
               }
@@ -235,7 +300,7 @@ export default function PropertyBalanceSheetTable({ lines, scope, columns, balan
               const isSelected = selectedRowIndex === index;
               return (
                 <tr key={`${row.label}-${index}`} style={{ background: isSelected ? '#dbeafe' : background }}>
-                  <td style={{ width: 220, maxWidth: 220, padding: '4px 8px', paddingLeft: row.kind === 'line' ? 20 : row.kind === 'total' ? 14 : 8, fontSize: 13, borderTop: emphasized ? '1px solid #cbd5e1' : undefined }}>
+                  <td style={{ width: 220, maxWidth: 220, padding: '4px 8px', paddingLeft: row.indent ?? (row.kind === 'line' ? 20 : row.kind === 'total' ? 14 : 8), fontSize: 13, borderTop: emphasized ? '1px solid #cbd5e1' : undefined }}>
                     <button
                       type="button"
                       title="Show trend"
