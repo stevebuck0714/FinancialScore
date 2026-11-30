@@ -54,7 +54,7 @@ export default function CombinedEntityFinancialStatements({ companyId, companyNa
     return commonMonths.slice(-36);
   }, [commonMonths, period]);
 
-  const columns = useMemo(() => Array.from(new Set(selectedMonths.map((month) => columnFor(month, display)))), [selectedMonths, display]);
+  const columns = useMemo(() => Array.from(new Set(selectedMonths.map((month) => columnFor(month, display)))).reverse(), [selectedMonths, display]);
   const monthToColumn = useCallback((month: string) => (selectedMonths.includes(month) ? columnFor(month, display) : null), [selectedMonths, display]);
 
   const kpis = useMemo(() => {

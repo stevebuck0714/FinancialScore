@@ -935,6 +935,8 @@ export default function LOBReportingTab({
           monthLabels.push(year);
         });
       }
+      monthlyLOBData = [...monthlyLOBData].reverse();
+      monthLabels = [...monthLabels].reverse();
     }
     
     // Calculate summary totals for the selected period (for summary cards)
@@ -3880,7 +3882,7 @@ export default function LOBReportingTab({
                     ))}
                     {statementDisplay !== 'annual' && (
                       <td style={{ textAlign: 'right', padding: '6px 8px', fontSize: '12px', color: '#64748b', background: '#e2e8f0' }}>
-                        {fmt(monthlyLOBData[monthlyLOBData.length - 1]?.cash || 0)}
+                        {fmt(monthlyLOBData[0]?.cash || 0)}
                       </td>
                     )}
                   </tr>
@@ -3895,7 +3897,7 @@ export default function LOBReportingTab({
                     ))}
                     {statementDisplay !== 'annual' && (
                       <td style={{ textAlign: 'right', padding: '6px 8px', fontSize: '12px', color: '#64748b', background: '#e2e8f0' }}>
-                        {fmt(monthlyLOBData[monthlyLOBData.length - 1]?.ar || 0)}
+                        {fmt(monthlyLOBData[0]?.ar || 0)}
                       </td>
                     )}
                   </tr>
@@ -3910,7 +3912,7 @@ export default function LOBReportingTab({
                     ))}
                     {statementDisplay !== 'annual' && (
                       <td style={{ textAlign: 'right', padding: '6px 8px', fontSize: '12px', color: '#64748b', background: '#e2e8f0' }}>
-                        {fmt(monthlyLOBData[monthlyLOBData.length - 1]?.inventory || 0)}
+                        {fmt(monthlyLOBData[0]?.inventory || 0)}
                       </td>
                     )}
                   </tr>
@@ -3925,7 +3927,7 @@ export default function LOBReportingTab({
                     ))}
                     {statementDisplay !== 'annual' && (
                       <td style={{ textAlign: 'right', padding: '6px 8px', fontSize: '12px', color: '#64748b', background: '#e2e8f0' }}>
-                        {fmt(monthlyLOBData[monthlyLOBData.length - 1]?.otherCA || 0)}
+                        {fmt(monthlyLOBData[0]?.otherCA || 0)}
                       </td>
                     )}
                   </tr>
@@ -3940,7 +3942,7 @@ export default function LOBReportingTab({
                     ))}
                     {statementDisplay !== 'annual' && (
                       <td style={{ textAlign: 'right', padding: '8px', fontWeight: '600', color: '#1e293b', background: '#e2e8f0', fontSize: '12px' }}>
-                        {fmt(monthlyLOBData[monthlyLOBData.length - 1]?.tca || 0)}
+                        {fmt(monthlyLOBData[0]?.tca || 0)}
                       </td>
                     )}
                   </tr>
@@ -3955,7 +3957,7 @@ export default function LOBReportingTab({
                     ))}
                     {statementDisplay !== 'annual' && (
                       <td style={{ textAlign: 'right', padding: '6px 8px', fontSize: '12px', color: '#64748b', background: '#e2e8f0' }}>
-                        {fmt(monthlyLOBData[monthlyLOBData.length - 1]?.fixedAssets || 0)}
+                        {fmt(monthlyLOBData[0]?.fixedAssets || 0)}
                       </td>
                     )}
                   </tr>
@@ -3970,7 +3972,7 @@ export default function LOBReportingTab({
                     ))}
                     {statementDisplay !== 'annual' && (
                       <td style={{ textAlign: 'right', padding: '6px 8px', fontSize: '12px', color: '#64748b', background: '#e2e8f0' }}>
-                        {fmt(monthlyLOBData[monthlyLOBData.length - 1]?.otherAssets || 0)}
+                        {fmt(monthlyLOBData[0]?.otherAssets || 0)}
                       </td>
                     )}
                   </tr>
@@ -3985,7 +3987,7 @@ export default function LOBReportingTab({
                     ))}
                     {statementDisplay !== 'annual' && (
                       <td style={{ textAlign: 'right', padding: '10px 8px', fontWeight: '700', color: '#1e293b', background: '#e2e8f0' }}>
-                        {fmt(monthlyLOBData[monthlyLOBData.length - 1]?.totalAssets || 0)}
+                        {fmt(monthlyLOBData[0]?.totalAssets || 0)}
                       </td>
                     )}
                   </tr>
@@ -4014,7 +4016,7 @@ export default function LOBReportingTab({
                     ))}
                     {statementDisplay !== 'annual' && (
                       <td style={{ textAlign: 'right', padding: '6px 8px', fontSize: '12px', color: '#64748b', background: '#e2e8f0' }}>
-                        {fmt(monthlyLOBData[monthlyLOBData.length - 1]?.ap || 0)}
+                        {fmt(monthlyLOBData[0]?.ap || 0)}
                       </td>
                     )}
                   </tr>
@@ -4029,7 +4031,7 @@ export default function LOBReportingTab({
                     ))}
                     {statementDisplay !== 'annual' && (
                       <td style={{ textAlign: 'right', padding: '6px 8px', fontSize: '12px', color: '#64748b', background: '#e2e8f0' }}>
-                        {fmt(monthlyLOBData[monthlyLOBData.length - 1]?.otherCL || 0)}
+                        {fmt(monthlyLOBData[0]?.otherCL || 0)}
                       </td>
                     )}
                   </tr>
@@ -4044,7 +4046,7 @@ export default function LOBReportingTab({
                     ))}
                     {statementDisplay !== 'annual' && (
                       <td style={{ textAlign: 'right', padding: '8px', fontWeight: '600', color: '#1e293b', background: '#e2e8f0', fontSize: '12px' }}>
-                        {fmt(monthlyLOBData[monthlyLOBData.length - 1]?.tcl || 0)}
+                        {fmt(monthlyLOBData[0]?.tcl || 0)}
                       </td>
                     )}
                   </tr>
@@ -4059,7 +4061,7 @@ export default function LOBReportingTab({
                     ))}
                     {statementDisplay !== 'annual' && (
                       <td style={{ textAlign: 'right', padding: '6px 8px', fontSize: '12px', color: '#64748b', background: '#e2e8f0' }}>
-                        {fmt(monthlyLOBData[monthlyLOBData.length - 1]?.ltd || 0)}
+                        {fmt(monthlyLOBData[0]?.ltd || 0)}
                       </td>
                     )}
                   </tr>
@@ -4074,7 +4076,7 @@ export default function LOBReportingTab({
                     ))}
                     {statementDisplay !== 'annual' && (
                       <td style={{ textAlign: 'right', padding: '10px 8px', fontWeight: '700', color: '#1e293b', background: '#e2e8f0' }}>
-                        {fmt(monthlyLOBData[monthlyLOBData.length - 1]?.totalLiab || 0)}
+                        {fmt(monthlyLOBData[0]?.totalLiab || 0)}
                       </td>
                     )}
                   </tr>
@@ -4096,7 +4098,7 @@ export default function LOBReportingTab({
                     ))}
                     {statementDisplay !== 'annual' && (
                       <td style={{ textAlign: 'right', padding: '6px 8px', fontSize: '12px', color: '#64748b', background: '#e2e8f0' }}>
-                        {fmt(monthlyLOBData[monthlyLOBData.length - 1]?.ownersCapital || 0)}
+                        {fmt(monthlyLOBData[0]?.ownersCapital || 0)}
                       </td>
                     )}
                   </tr>
@@ -4111,7 +4113,7 @@ export default function LOBReportingTab({
                     ))}
                     {statementDisplay !== 'annual' && (
                       <td style={{ textAlign: 'right', padding: '6px 8px', fontSize: '12px', color: '#64748b', background: '#e2e8f0' }}>
-                        {fmt(monthlyLOBData[monthlyLOBData.length - 1]?.ownersDraw || 0)}
+                        {fmt(monthlyLOBData[0]?.ownersDraw || 0)}
                       </td>
                     )}
                   </tr>
@@ -4126,7 +4128,7 @@ export default function LOBReportingTab({
                     ))}
                     {statementDisplay !== 'annual' && (
                       <td style={{ textAlign: 'right', padding: '6px 8px', fontSize: '12px', color: '#64748b', background: '#e2e8f0' }}>
-                        {fmt(monthlyLOBData[monthlyLOBData.length - 1]?.commonStock || 0)}
+                        {fmt(monthlyLOBData[0]?.commonStock || 0)}
                       </td>
                     )}
                   </tr>
@@ -4141,7 +4143,7 @@ export default function LOBReportingTab({
                     ))}
                     {statementDisplay !== 'annual' && (
                       <td style={{ textAlign: 'right', padding: '6px 8px', fontSize: '12px', color: '#64748b', background: '#e2e8f0' }}>
-                        {fmt(monthlyLOBData[monthlyLOBData.length - 1]?.preferredStock || 0)}
+                        {fmt(monthlyLOBData[0]?.preferredStock || 0)}
                       </td>
                     )}
                   </tr>
@@ -4156,7 +4158,7 @@ export default function LOBReportingTab({
                     ))}
                     {statementDisplay !== 'annual' && (
                       <td style={{ textAlign: 'right', padding: '6px 8px', fontSize: '12px', color: '#64748b', background: '#e2e8f0' }}>
-                        {fmt(monthlyLOBData[monthlyLOBData.length - 1]?.retainedEarnings || 0)}
+                        {fmt(monthlyLOBData[0]?.retainedEarnings || 0)}
                       </td>
                     )}
                   </tr>
@@ -4171,7 +4173,7 @@ export default function LOBReportingTab({
                     ))}
                     {statementDisplay !== 'annual' && (
                       <td style={{ textAlign: 'right', padding: '6px 8px', fontSize: '12px', color: '#64748b', background: '#e2e8f0' }}>
-                        {fmt(monthlyLOBData[monthlyLOBData.length - 1]?.additionalPaidInCapital || 0)}
+                        {fmt(monthlyLOBData[0]?.additionalPaidInCapital || 0)}
                       </td>
                     )}
                   </tr>
@@ -4186,7 +4188,7 @@ export default function LOBReportingTab({
                     ))}
                     {statementDisplay !== 'annual' && (
                       <td style={{ textAlign: 'right', padding: '6px 8px', fontSize: '12px', color: '#64748b', background: '#e2e8f0' }}>
-                        {fmt(monthlyLOBData[monthlyLOBData.length - 1]?.treasuryStock || 0)}
+                        {fmt(monthlyLOBData[0]?.treasuryStock || 0)}
                       </td>
                     )}
                   </tr>
@@ -4201,7 +4203,7 @@ export default function LOBReportingTab({
                     ))}
                     {statementDisplay !== 'annual' && (
                       <td style={{ textAlign: 'right', padding: '10px 8px', fontWeight: '700', color: '#1e293b', background: '#e2e8f0' }}>
-                        {fmt(monthlyLOBData[monthlyLOBData.length - 1]?.equity || 0)}
+                        {fmt(monthlyLOBData[0]?.equity || 0)}
                       </td>
                     )}
                   </tr>
@@ -4219,7 +4221,7 @@ export default function LOBReportingTab({
                     })}
                     {statementDisplay !== 'annual' && (
                       <td style={{ textAlign: 'right', padding: '12px 8px', fontWeight: '700', color: '#1e293b', background: '#e2e8f0' }}>
-                        {fmt((monthlyLOBData[monthlyLOBData.length - 1]?.totalLiab || 0) + (monthlyLOBData[monthlyLOBData.length - 1]?.equity || 0))}
+                        {fmt((monthlyLOBData[0]?.totalLiab || 0) + (monthlyLOBData[0]?.equity || 0))}
                       </td>
                     )}
                   </tr>

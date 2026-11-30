@@ -5,6 +5,7 @@
 import React, { useState } from 'react';
 import { useMasterData } from '@/lib/master-data-store';
 import { useCompanyMoneyFormatter } from '@/app/hooks/useCompanyMoneyFormatter';
+import { formatMonthShort } from '@/lib/date-utils';
 import PageCurrencyBadge from './PageCurrencyBadge';
 import type { MonthlyDataRow } from '../types';
 
@@ -202,6 +203,7 @@ export default function CashFlowTab({
     const monthValue = curr.monthDate || curr.month;
     return {
       month: formatMonth(monthValue),
+      label: formatMonthShort(monthValue) || formatMonth(monthValue),
       netIncome,
       depreciation,
       changeInWorkingCapital,
@@ -226,6 +228,7 @@ export default function CashFlowTab({
 
   const aggregateCashFlowRows = (rows: typeof cashFlowData, label: string) => ({
     month: label,
+    label,
     netIncome: rows.reduce((sum, d) => sum + d.netIncome, 0),
     depreciation: rows.reduce((sum, d) => sum + d.depreciation, 0),
     changeInWorkingCapital: rows.reduce((sum, d) => sum + d.changeInWorkingCapital, 0),
@@ -269,6 +272,7 @@ export default function CashFlowTab({
     });
     displayData = Object.entries(years).map(([label, rows]) => aggregateCashFlowRows(rows, label));
   }
+  displayData = [...displayData].reverse();
 
   // Summary metrics - always use last 12 months for consistency
   const last12MonthsData = monthly.slice(-12).map((curr, idx) => {
@@ -805,7 +809,7 @@ export default function CashFlowTab({
                 <th style={{ textAlign: 'left', padding: '10px', fontSize: '13px', fontWeight: '600', color: statementTextColor('#64748b'), position: 'sticky', left: 0, background: 'white', minWidth: '200px' }}>Cash Flow Item</th>
                 {displayData.map((cf, i) => (
                   <th key={i} style={{ textAlign: 'right', padding: '10px', fontSize: '11px', fontWeight: '600', color: statementTextColor('#64748b'), minWidth: '90px' }}>
-                    {cf.month}
+                    {cf.label}
                   </th>
                 ))}
               </tr>
@@ -953,7 +957,7 @@ export default function CashFlowTab({
                 <th style={{ textAlign: 'left', padding: '10px', fontSize: '13px', fontWeight: '600', color: '#64748b', position: 'sticky', left: 0, background: 'white', minWidth: '180px' }}>Metric</th>
                 {displayData.map((cf, i) => (
                   <th key={i} style={{ textAlign: 'right', padding: '10px', fontSize: '11px', fontWeight: '600', color: '#64748b', minWidth: '90px' }}>
-                    {cf.month}
+                    {cf.label}
                   </th>
                 ))}
               </tr>

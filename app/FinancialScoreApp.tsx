@@ -30361,7 +30361,7 @@ function FinancialScorePage() {
                 }
               };
               
-              const displayPeriods = groupMonthsByDisplay();
+              const displayPeriods = groupMonthsByDisplay().reverse();
 
               if (isAnnualIncomeStatementReport && displayPeriods.length === 0) {
                 return (
@@ -30380,7 +30380,7 @@ function FinancialScorePage() {
                 isAnnualIncomeStatementReport && displayPeriods.length > 0
                   ? displayPeriods.length === 1
                     ? `Fiscal Year ${displayPeriods[0].label}`
-                    : `Calendar Years ${displayPeriods[0].label} - ${displayPeriods[displayPeriods.length - 1].label}`
+                    : `Calendar Years ${displayPeriods[displayPeriods.length - 1].label} - ${displayPeriods[0].label}`
                   : periodLabel;
               
               // INCOME STATEMENT - Aggregate across period
