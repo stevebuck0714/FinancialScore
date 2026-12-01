@@ -66,6 +66,32 @@ export function currentIncomeStatementBenchmarkSpec(question: string): Visualiza
   };
 }
 
+/** A common, unambiguous top-customer trend request that should not depend on planner phrasing. */
+export function topCustomersRevenueTrendSpec(question: string): VisualizationSpec | null {
+  const normalized = question.toLowerCase();
+  const match = /\btop\s+(\d+)\s+customers?\b/.exec(normalized);
+  const months = /\b(?:last|past)\s+(\d+)\s+months?\b/.exec(normalized);
+  if (!match || !months || !/\b(monthly|by month|month by month)\b/.test(normalized) || !/\b(revenue|sales)\b/.test(normalized)) return null;
+  const limit = Math.min(Math.max(Number(match[1]), 1), 20);
+  const amount = Math.min(Math.max(Number(months[1]), 1), 120);
+  return {
+    specVersion: SPEC_VERSION,
+    title: `Top ${limit} Customers: Monthly Revenue`,
+    description: `Monthly revenue for the top ${limit} customers by total revenue over the latest ${amount} months.`,
+    question,
+    dataset: 'customer_sales',
+    mode: 'aggregate',
+    filters: [],
+    measures: [{ field: 'revenue', aggregation: 'sum' }],
+    dimensions: ['customerName'],
+    timeGrain: 'month',
+    dateRange: { type: 'relative', amount, unit: 'month', anchor: 'latest_data' },
+    visualization: { type: 'multi_line' },
+    sort: [],
+    limit,
+  };
+}
+
 export async function loadAskSuggestions(companyId: string): Promise<string[]> {
   return suggestedQuestions(await loadAvailableDatasetIds(companyId));
 }
@@ -81,8 +107,16 @@ export async function answerQuestion(request: AskRequest): Promise<AskAnswer> {
 
   const availableDatasetIds = await loadAvailableDatasetIds(request.companyId);
   const benchmarkSpec = currentIncomeStatementBenchmarkSpec(question);
-  const plan = benchmarkSpec
-    ? { status: 'ok' as const, spec: benchmarkSpec, summary: 'Latest available income statement benchmark comparison: every statement line, company versus industry, as a percentage of revenue.' }
+  const customerTrendSpec = topCustomersRevenueTrendSpec(question);
+  const directSpec = benchmarkSpec || customerTrendSpec;
+  const plan = directSpec
+    ? {
+        status: 'ok' as const,
+        spec: directSpec,
+        summary: benchmarkSpec
+          ? 'Latest available income statement benchmark comparison: every statement line, company versus industry, as a percentage of revenue.'
+          : `Monthly revenue trend for the top ${directSpec.limit} customers over the requested period.`,
+      }
     : await planVisualization({
         companyId: request.companyId,
         userId: request.userId,
@@ -98,11 +132,25 @@ export async function answerQuestion(request: AskRequest): Promise<AskAnswer> {
   const spec: VisualizationSpec = { ...plan.spec, question: conversation };
   const dataset = getCatalogDataset(spec.dataset)!;
   const result = await runSpec(request.companyId, spec);
+  const reportConfig = specToReportConfig(spec, dataset, conversation);
+  if (spec.mode === 'aggregate' && spec.timeGrain && spec.dimensions.length === 1) {
+    const dimension = spec.dimensions[0];
+    const measure = spec.measures[0];
+    const field = dataset.fields.find((item) => item.key === measure.field);
+    const series = Array.from(new Set(result.rows.map((row) => String(row[dimension] || 'Unassigned')))).map((name) => ({
+      field: name,
+      label: name,
+      format: measure.format || field?.format || 'number',
+      aggregation: measure.aggregation,
+      axis: 'left',
+    }));
+    reportConfig.series = series;
+  }
   return {
     status: 'ok',
     summary: plan.summary,
     spec,
-    reportConfig: specToReportConfig(spec, dataset, conversation),
+    reportConfig,
     preview: { ...toLegacyPreviewPayload(spec, dataset, result), dataAsOf: result.meta.dataAsOf },
     showYourWork: describeSpec(spec, dataset, result),
   };

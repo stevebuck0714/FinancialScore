@@ -376,9 +376,10 @@ async function main() {
   assert.ok(arSpec.ok);
   assert.deepEqual(checkPlannedSpec(arSpec.spec, arDataset, arAvailable), []);
   assert.ok(checkPlannedSpec(arSpec.spec, arDataset, new Set()).some((error) => error.startsWith('dataset:')), 'datasets without data are refused');
-  assert.ok(
-    checkPlannedSpec({ ...arSpec.spec, timeGrain: 'month' } as any, arDataset, arAvailable).some((error) => error.includes('not both')),
-    'dimension plus time grain is refused'
+  assert.deepEqual(
+    checkPlannedSpec({ ...arSpec.spec, timeGrain: 'month' } as any, arDataset, arAvailable),
+    [],
+    'an entity dimension plus a time grain supports top-N entity trends'
   );
   assert.ok(
     checkPlannedSpec({ ...arSpec.spec, visualization: { type: 'line' } } as any, arDataset, arAvailable).some((error) => error.includes('timeGrain')),

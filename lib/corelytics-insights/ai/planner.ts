@@ -34,7 +34,7 @@ const SYSTEM_PROMPT = [
   `- Use these key names exactly: {"specVersion":${SPEC_VERSION},"title":"...","dataset":"<catalog dataset id>","mode":"aggregate","measures":[{"field":"...","aggregation":"sum"}],"dimensions":["..."],"filters":[{"field":"...","operator":"contains","value":"..."}],"sort":[{"field":"...","direction":"desc"}],"limit":10,"visualization":{"type":"bar"}}`,
   '- Use only dataset ids and field keys exactly as given in the catalog.',
   '- mode "aggregate": measures [{field, aggregation, label?, format?, chartType?, axis?, stackGroup?}] (aggregation must be one of that field\'s aggregations), dimensions [at most one field key], timeGrain for trends, sort, limit.',
-  '- Use either one dimension (ranking or mix) or a timeGrain (trend), never both.',
+  '- For a "top N <entity> by <metric> over time" request, use one entity dimension plus a timeGrain. Set limit to N: the engine selects the top N entities over the whole requested period, then shows their monthly trend. Use multi_line for this result.',
   '- Rankings and "top N": one dimension, sort by the measure field descending, limit N (default 10).',
   '- mode "detail" for lists and line items: columns [field keys, at most 16], sort, limit (at most 500). Detail always uses visualization type "table".',
   `- ${FINANCIAL_DATASET_ID}: aggregate only, timeGrain "month", no dimensions, aggregation "sum", dateRange field "monthDate".`,
@@ -120,7 +120,6 @@ export function checkPlannedSpec(spec: VisualizationSpec, dataset: CatalogDatase
   const type = spec.visualization.type;
   if (spec.mode === 'detail' && type !== 'table') errors.push('visualization.type: detail specs must use "table"');
   if (spec.mode === 'aggregate') {
-    if (spec.dimensions.length > 0 && spec.timeGrain) errors.push('Use either a dimension or a timeGrain, not both');
     if ((type === 'line' || type === 'multi_line') && !spec.timeGrain) errors.push(`visualization.type: ${type} needs a timeGrain`);
     if (type === 'pie' && spec.dimensions.length === 0 && spec.measures.length < 2) {
       errors.push('visualization.type: pie needs a dimension or at least two measures');

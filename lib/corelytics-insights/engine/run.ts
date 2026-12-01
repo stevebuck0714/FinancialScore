@@ -28,6 +28,8 @@ import {
 import type { EngineColumn, EngineResult, EngineValue } from './types';
 
 export const CACHE_NAMESPACE = 'corelytics-insights';
+// Increment when engine semantics change, so prior result shapes cannot be reused.
+const CACHE_SCHEMA_VERSION = '3';
 const CACHE_TTL_SECONDS = 6 * 60 * 60;
 const STATEMENT_TIMEOUT_MS = 10_000;
 
@@ -360,7 +362,7 @@ async function dispatch(spec: VisualizationSpec, dataset: CatalogDataset, compan
 }
 
 export function specCacheKey(companyId: string, spec: VisualizationSpec, now: Date = new Date()): string {
-  return hashCacheParts([companyId, spec, formatEstDate(now)]);
+  return hashCacheParts([CACHE_SCHEMA_VERSION, companyId, spec, formatEstDate(now)]);
 }
 
 /**

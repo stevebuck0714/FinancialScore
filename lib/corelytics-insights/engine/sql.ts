@@ -211,6 +211,33 @@ export function compileAggregateQuery(spec: AggregateSpec, dataset: CatalogDatas
   const orderBy = sort.map((item) => Prisma.sql`${quoteIdentifier(item.field)} ${sortDirection(item.direction)}`);
 
   const where = [...baseWhereClauses(dataset, spec.filters, context), ...source.where, ...notNull];
+  // For a time series broken down by one entity, `limit` means "top N entities
+  // across the full requested period", not "first N month/entity rows".
+  if (dateField && dimensions.length === 1) {
+    const dimension = dimensions[0];
+    const topDimension = Prisma.sql`COALESCE(NULLIF(${fieldSql(dimension)}::text, ''), 'Unassigned')`;
+    const total = aggregateSql(measures[0].measure.aggregation, measures[0].field);
+    const topLimit = aggregateLimit(spec);
+    return Prisma.sql`
+      WITH "top_dimensions" AS (
+        SELECT ${topDimension} AS "dimension_value"
+        FROM ${source.from}
+        WHERE ${Prisma.join(where, ' AND ')}
+        GROUP BY 1
+        HAVING ${total} IS NOT NULL
+        ORDER BY ${total} DESC
+        LIMIT ${topLimit}
+      )
+      SELECT ${Prisma.join(selects, ', ')}
+      FROM ${source.from}
+      WHERE ${Prisma.join([
+        ...where,
+        Prisma.sql`${topDimension} IN (SELECT "dimension_value" FROM "top_dimensions")`,
+      ], ' AND ')}
+      GROUP BY ${Prisma.join(groupBy, ', ')}
+      ORDER BY ${quoteIdentifier(PERIOD_KEY)} ASC, ${quoteIdentifier(dimension.key)} ASC
+    `;
+  }
   return Prisma.sql`
     SELECT ${Prisma.join(selects, ', ')}
     FROM ${source.from}
