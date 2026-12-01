@@ -219,7 +219,14 @@ export default function CustomReportPreview({
                 ? [fmt(Number(value || 0), primarySeries?.format), String(name)]
                 : formatTooltipValue(value, name, props, values)
             )} />
-            {!compact && <Legend />}
+            {!compact && (
+              <Legend
+                layout="vertical"
+                align="right"
+                verticalAlign="middle"
+                wrapperStyle={{ maxWidth: '40%', maxHeight: '100%', overflowY: 'auto', paddingLeft: '16px', lineHeight: '22px' }}
+              />
+            )}
             <Pie
               data={values}
               dataKey="value"
