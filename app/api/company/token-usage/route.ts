@@ -2,12 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { requireAuth, validateCompanyAccess } from '@/lib/tenant-security';
 import { computeOverage, currentEstMonth, readAiUsagePricing } from '@/lib/ai-usage/summary';
-import { ensureAiUsageTable } from '@/lib/ai-usage/record';
+import { CUSTOMER_BILLABLE_FEATURES, ensureAiUsageTable } from '@/lib/ai-usage/record';
 import { APP_TIME_ZONE } from '@/lib/time/eastern';
 
 export const dynamic = 'force-dynamic';
 
-const ASK_FEATURES = ['ask_data', 'ask_document'];
+const BILLABLE_FEATURES: string[] = [...CUSTOMER_BILLABLE_FEATURES];
 
 export async function GET(request: NextRequest) {
   try {
@@ -37,7 +37,8 @@ export async function GET(request: NextRequest) {
         COALESCE(SUM("costUsd"), 0)::float8 AS "costUsd"
       FROM "AiUsageEvent"
       WHERE "companyId" = ${companyId}
-        AND "feature" IN ('ask_data', 'ask_document')
+        AND "billable"
+        AND "feature" = ANY(${BILLABLE_FEATURES}::text[])
         AND ("createdAt" AT TIME ZONE ${APP_TIME_ZONE}) >= ${`${month}-01`}::timestamp - INTERVAL '6 months'
       GROUP BY 1
       ORDER BY 1 DESC

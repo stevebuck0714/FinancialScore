@@ -1,8 +1,10 @@
 import prisma from '@/lib/prisma';
-import { AI_USAGE_FEATURES, ensureAiUsageTable } from '@/lib/ai-usage/record';
+import { AI_USAGE_FEATURES, CUSTOMER_BILLABLE_FEATURES, ensureAiUsageTable } from '@/lib/ai-usage/record';
 import { APP_TIME_ZONE, formatEstDate } from '@/lib/time/eastern';
 
 export const AI_USAGE_HISTORY_MONTHS = 7;
+
+const BILLABLE_FEATURES: string[] = [...CUSTOMER_BILLABLE_FEATURES];
 
 export type AiUsagePricing = { monthlyTokenAllowance: number; overagePricePer1MTokens: number };
 
@@ -93,10 +95,10 @@ export async function loadCurrentMonthAiUsageByCompany(): Promise<Array<MonthRow
       COALESCE(SUM("completionTokens"), 0)::float8 AS "completionTokens",
       COALESCE(SUM(COALESCE("inputCostUsd", CASE WHEN "totalTokens" > 0 THEN "costUsd" * "promptTokens" / "totalTokens" ELSE 0 END)), 0)::float8 AS "inputCostUsd",
       COALESCE(SUM(COALESCE("outputCostUsd", CASE WHEN "totalTokens" > 0 THEN "costUsd" * "completionTokens" / "totalTokens" ELSE 0 END)), 0)::float8 AS "outputCostUsd",
-      COALESCE(SUM(CASE WHEN "billable" AND "feature" NOT IN ('exec_briefing', 'financial_score_insights') THEN "totalTokens" ELSE 0 END), 0)::float8 AS "billableTokens",
+      COALESCE(SUM(CASE WHEN "billable" AND "feature" = ANY(${BILLABLE_FEATURES}::text[]) THEN "totalTokens" ELSE 0 END), 0)::float8 AS "billableTokens",
       COALESCE(SUM("totalTokens"), 0)::float8 AS "totalTokens",
       COALESCE(SUM("costUsd"), 0)::float8 AS "costUsd",
-      COALESCE(SUM(CASE WHEN "billable" AND "feature" NOT IN ('exec_briefing', 'financial_score_insights') THEN "costUsd" ELSE 0 END), 0)::float8 AS "billableCostUsd"
+      COALESCE(SUM(CASE WHEN "billable" AND "feature" = ANY(${BILLABLE_FEATURES}::text[]) THEN "costUsd" ELSE 0 END), 0)::float8 AS "billableCostUsd"
     FROM "AiUsageEvent"
     WHERE "companyId" IS NOT NULL
       AND to_char("createdAt" AT TIME ZONE ${APP_TIME_ZONE}, 'YYYY-MM') = ${month}
@@ -119,10 +121,10 @@ export async function loadCompanyAiUsage(companyId: string, pricing: AiUsagePric
         COALESCE(SUM("completionTokens"), 0)::float8 AS "completionTokens",
         COALESCE(SUM(COALESCE("inputCostUsd", CASE WHEN "totalTokens" > 0 THEN "costUsd" * "promptTokens" / "totalTokens" ELSE 0 END)), 0)::float8 AS "inputCostUsd",
         COALESCE(SUM(COALESCE("outputCostUsd", CASE WHEN "totalTokens" > 0 THEN "costUsd" * "completionTokens" / "totalTokens" ELSE 0 END)), 0)::float8 AS "outputCostUsd",
-        COALESCE(SUM(CASE WHEN "billable" AND "feature" NOT IN ('exec_briefing', 'financial_score_insights') THEN "totalTokens" ELSE 0 END), 0)::float8 AS "billableTokens",
+        COALESCE(SUM(CASE WHEN "billable" AND "feature" = ANY(${BILLABLE_FEATURES}::text[]) THEN "totalTokens" ELSE 0 END), 0)::float8 AS "billableTokens",
         COALESCE(SUM("totalTokens"), 0)::float8 AS "totalTokens",
         COALESCE(SUM("costUsd"), 0)::float8 AS "costUsd",
-        COALESCE(SUM(CASE WHEN "billable" AND "feature" NOT IN ('exec_briefing', 'financial_score_insights') THEN "costUsd" ELSE 0 END), 0)::float8 AS "billableCostUsd"
+        COALESCE(SUM(CASE WHEN "billable" AND "feature" = ANY(${BILLABLE_FEATURES}::text[]) THEN "costUsd" ELSE 0 END), 0)::float8 AS "billableCostUsd"
       FROM "AiUsageEvent"
       WHERE "companyId" = ${companyId}
         AND ("createdAt" AT TIME ZONE ${APP_TIME_ZONE}) >= ${`${firstMonth}-01`}::timestamp
@@ -130,16 +132,16 @@ export async function loadCompanyAiUsage(companyId: string, pricing: AiUsagePric
     `,
     prisma.$queryRaw<Array<Omit<AiUsageFeatureRow, 'label'>>>`
       SELECT "feature", "model",
-        BOOL_OR("billable" AND "feature" NOT IN ('exec_briefing', 'financial_score_insights')) AS billable,
+        BOOL_OR("billable" AND "feature" = ANY(${BILLABLE_FEATURES}::text[])) AS billable,
         COUNT(*)::int AS interactions,
         COALESCE(SUM("promptTokens"), 0)::float8 AS "promptTokens",
         COALESCE(SUM("completionTokens"), 0)::float8 AS "completionTokens",
         COALESCE(SUM(COALESCE("inputCostUsd", CASE WHEN "totalTokens" > 0 THEN "costUsd" * "promptTokens" / "totalTokens" ELSE 0 END)), 0)::float8 AS "inputCostUsd",
         COALESCE(SUM(COALESCE("outputCostUsd", CASE WHEN "totalTokens" > 0 THEN "costUsd" * "completionTokens" / "totalTokens" ELSE 0 END)), 0)::float8 AS "outputCostUsd",
-        COALESCE(SUM(CASE WHEN "billable" AND "feature" NOT IN ('exec_briefing', 'financial_score_insights') THEN "totalTokens" ELSE 0 END), 0)::float8 AS "billableTokens",
+        COALESCE(SUM(CASE WHEN "billable" AND "feature" = ANY(${BILLABLE_FEATURES}::text[]) THEN "totalTokens" ELSE 0 END), 0)::float8 AS "billableTokens",
         COALESCE(SUM("totalTokens"), 0)::float8 AS "totalTokens",
         COALESCE(SUM("costUsd"), 0)::float8 AS "costUsd",
-        COALESCE(SUM(CASE WHEN "billable" AND "feature" NOT IN ('exec_briefing', 'financial_score_insights') THEN "costUsd" ELSE 0 END), 0)::float8 AS "billableCostUsd"
+        COALESCE(SUM(CASE WHEN "billable" AND "feature" = ANY(${BILLABLE_FEATURES}::text[]) THEN "costUsd" ELSE 0 END), 0)::float8 AS "billableCostUsd"
       FROM "AiUsageEvent"
       WHERE "companyId" = ${companyId}
         AND to_char("createdAt" AT TIME ZONE ${APP_TIME_ZONE}, 'YYYY-MM') = ${current}

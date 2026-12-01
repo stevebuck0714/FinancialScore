@@ -44,7 +44,7 @@ export default function TokenUsageTab({ selectedCompanyId }: { selectedCompanyId
   return (
     <div style={{ background: 'white', borderRadius: '12px', padding: '20px', marginBottom: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)' }}>
       <h2 style={{ fontSize: '22px', fontWeight: 800, color: '#0f172a', margin: '0 0 6px' }}>Token Usage</h2>
-      <p style={{ margin: '0 0 16px', fontSize: '13px', color: '#64748b' }}>Ask Corelytics usage only. Scheduled and other non-billable AI functions are excluded.</p>
+      <p style={{ margin: '0 0 16px', fontSize: '13px', color: '#64748b' }}>Ask Corelytics, Search Documents, Corelytics Insights and Web Research usage. Scheduled and other non-billable AI functions are excluded.</p>
       {error && <div style={{ color: '#b91c1c', fontSize: '13px' }}>{error}</div>}
       {!usage && !error && <div style={{ color: '#64748b', fontSize: '13px' }}>Loading usage…</div>}
       {usage && (

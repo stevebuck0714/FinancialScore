@@ -20,8 +20,11 @@ export const AI_USAGE_FEATURES = {
 
 export type AiUsageFeature = keyof typeof AI_USAGE_FEATURES;
 
-/** System-generated or included usage: tracked for cost, never counted toward a customer's allowance. */
-const NON_BILLABLE_FEATURES = new Set<AiUsageFeature>(['financial_score_insights', 'exec_briefing', 'industry_brief', 'business_valuation', 'system_check']);
+/**
+ * Features that count toward a customer's token allowance. Everything else is tracked for cost only.
+ * Site Admin and the customer's Token Usage tab both read this list so their totals always match.
+ */
+export const CUSTOMER_BILLABLE_FEATURES: AiUsageFeature[] = ['ask_data', 'ask_document', 'custom_reports', 'web_research'];
 
 export type AiUsageTag = {
   feature: AiUsageFeature;
@@ -222,7 +225,7 @@ export async function recordAiUsage(params: {
   if (counts.requests === 0) return;
   try {
     const billable =
-      Boolean(tag.companyId) && !NON_BILLABLE_FEATURES.has(tag.feature) && tag.billable !== false && outcome === 'ok';
+      Boolean(tag.companyId) && CUSTOMER_BILLABLE_FEATURES.includes(tag.feature) && tag.billable !== false && outcome === 'ok';
     const estimated = estimateCostBreakdownUsd(model, counts);
     const costUsd = counts.reportedCostUsd ?? estimated?.totalCostUsd ?? null;
     const costSource = counts.reportedCostUsd !== null ? 'reported' : estimated !== null ? 'price_table' : null;
