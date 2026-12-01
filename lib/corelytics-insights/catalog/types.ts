@@ -32,6 +32,7 @@ export type CatalogField = {
 export type CatalogDatasetKind =
   | 'table'
   | 'financial'
+  | 'benchmark_comparison'
   | 'bamboohr_roster'
   | 'bamboohr_departments'
   | 'bamboohr_hiring';

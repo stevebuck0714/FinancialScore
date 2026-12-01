@@ -3,6 +3,7 @@ import prisma from '@/lib/prisma';
 import { hashCacheParts, readDerivedApiCache, writeDerivedApiCache } from '@/lib/derived-api-cache';
 import { formatEstDate } from '@/lib/time/eastern';
 import { benchmarkValuesByMonth, isBenchmarkField } from '@/lib/benchmarks/insights-fields';
+import { loadCompanyBenchmarkContext } from '@/lib/benchmarks/company-benchmarks';
 import { shiftMonth } from '@/lib/business-valuation/fiscal-years';
 import {
   buildDatasetDimensionChartPreview,
@@ -10,7 +11,7 @@ import {
   buildValues,
   loadMonthlyFinancialContextRows,
 } from '@/lib/custom-reports/legacy-preview';
-import { getCatalogField, type CatalogDataset, type CatalogField } from '../catalog';
+import { getCatalogField, INCOME_STATEMENT_BENCHMARK_DATASET_ID, type CatalogDataset, type CatalogField } from '../catalog';
 import type { AggregateSpec, DetailSpec, VisualizationSpec } from '../spec/schema';
 import { validateSpec } from '../spec/validate';
 import { estTodayAnchor, resolveFixedWindow, resolveRelativeWindow, toYmd, type DateWindow } from './dates';
@@ -305,8 +306,54 @@ async function runFinancialSpec(spec: AggregateSpec, dataset: CatalogDataset, co
   };
 }
 
+function assessment(company: number | null, industry: number | null, higherIsBetter: boolean | null): string {
+  if (company === null || industry === null) return 'No industry comparison available';
+  if (higherIsBetter === null) return 'Review in context';
+  const difference = company - industry;
+  if (Math.abs(difference) < 0.01) return 'In line with industry';
+  const favorable = higherIsBetter ? difference > 0 : difference < 0;
+  return favorable ? 'Favorable to industry' : 'Unfavorable to industry';
+}
+
+/** One readable row per income-statement metric, rather than an unreadable 14-series chart. */
+async function runIncomeStatementBenchmarkSpec(dataset: CatalogDataset, companyId: string): Promise<EngineResult> {
+  const [company, sourceRows] = await Promise.all([
+    prisma.company.findUnique({ where: { id: companyId }, select: { industrySector: true } }),
+    loadMonthlyFinancialContextRows(companyId),
+  ]);
+  const context = await loadCompanyBenchmarkContext(company?.industrySector ?? null, sourceRows);
+  const comparisons = (context?.comparisons || []).filter((comparison) => comparison.group === 'INCOME');
+  const rows = comparisons.map((comparison) => ({
+    line: comparison.label,
+    company: comparison.company === null ? null : comparison.company / 100,
+    industry: comparison.industry === null ? null : comparison.industry / 100,
+    difference: comparison.difference === null ? null : comparison.difference / 100,
+    assessment: assessment(comparison.company, comparison.industry, comparison.higherIsBetter),
+  }));
+  return {
+    columns: [
+      { key: 'line', label: 'Income statement line', role: 'dimension', type: 'text' },
+      { key: 'company', label: 'Company % of revenue', role: 'measure', type: 'percent', format: 'percent' },
+      { key: 'industry', label: 'Industry % of revenue', role: 'measure', type: 'percent', format: 'percent' },
+      { key: 'difference', label: 'Difference', role: 'measure', type: 'percent', format: 'percent' },
+      { key: 'assessment', label: 'Assessment', role: 'dimension', type: 'text' },
+    ],
+    rows,
+    meta: {
+      datasetId: dataset.id,
+      mode: 'detail',
+      resolvedDateRange: context ? { start: `${context.asOfMonth}-01`, end: `${context.asOfMonth}-01` } : null,
+      snapshotFrequency: null,
+      rowCount: rows.length,
+      dataAsOf: null,
+      warnings: context ? [] : ['No financial data is available for this benchmark comparison.'],
+    },
+  };
+}
+
 async function dispatch(spec: VisualizationSpec, dataset: CatalogDataset, companyId: string): Promise<EngineResult> {
   if (dataset.kind === 'financial') return runFinancialSpec(spec as AggregateSpec, dataset, companyId);
+  if (dataset.id === INCOME_STATEMENT_BENCHMARK_DATASET_ID) return runIncomeStatementBenchmarkSpec(dataset, companyId);
   if (usesLegacyBambooHr(dataset)) return runLegacyBambooHrSpec(spec as DetailSpec, dataset, companyId);
   if (usesLegacyProductDimension(spec, dataset)) return runLegacyProductSpec(spec as AggregateSpec, dataset, companyId);
   return runTableSpec(spec, dataset, companyId);

@@ -13,6 +13,7 @@ import type {
 export * from './types';
 
 export const FINANCIAL_DATASET_ID = 'financial_metrics';
+export const INCOME_STATEMENT_BENCHMARK_DATASET_ID = 'income_statement_benchmarks';
 
 /**
  * Fields that identify or describe a person, contact details, compensation, or
@@ -209,7 +210,31 @@ function buildFinancialDataset(): CatalogDataset {
   };
 }
 
-const catalog: CatalogDataset[] = [buildFinancialDataset(), ...reportDatasets.map(toCatalogDataset)];
+function buildIncomeStatementBenchmarkDataset(): CatalogDataset {
+  return {
+    id: INCOME_STATEMENT_BENCHMARK_DATASET_ID,
+    label: 'Current Income Statement Benchmarks',
+    description: 'The latest available income-statement benchmark comparison: company percentage of revenue, industry five-year percentage, variance, and assessment for every income-statement line.',
+    synonyms: ['income statement benchmark', 'p&l benchmark', 'industry comparison', 'common size'],
+    kind: 'benchmark_comparison',
+    fields: [
+      { key: 'line', label: 'Income statement line', type: 'text', role: 'dimension', synonyms: ['metric', 'line item'], sensitivity: 'normal', aggregations: [] },
+      { key: 'company', label: 'Company % of revenue', type: 'percent', role: 'measure', synonyms: ['company', 'your value'], sensitivity: 'normal', aggregations: [] },
+      { key: 'industry', label: 'Industry % of revenue', type: 'percent', role: 'measure', synonyms: ['industry', 'benchmark'], sensitivity: 'normal', aggregations: [] },
+      { key: 'difference', label: 'Difference', type: 'percent', role: 'measure', synonyms: ['variance', 'difference'], sensitivity: 'normal', aggregations: [] },
+      { key: 'assessment', label: 'Assessment', type: 'text', role: 'dimension', synonyms: ['assessment'], sensitivity: 'normal', aggregations: [] },
+    ],
+    entityFilters: [],
+    defaults: { columns: ['line', 'company', 'industry', 'difference', 'assessment'], sort: [], limit: 20, maxLimit: 20 },
+    supportsAggregate: false,
+    supportsDetail: true,
+    // This is a fixed, deterministic layout for the Ask request, not a general AI dataset.
+    listed: false,
+    freshness: { kind: 'financial' },
+  };
+}
+
+const catalog: CatalogDataset[] = [buildFinancialDataset(), buildIncomeStatementBenchmarkDataset(), ...reportDatasets.map(toCatalogDataset)];
 const catalogById = new Map(catalog.map((dataset) => [dataset.id, dataset]));
 
 export function getCatalog(): CatalogDataset[] {
