@@ -1,0 +1,44 @@
+import { createHash } from 'crypto';
+import type { VisualizationSpec } from './schema';
+import { validateSpec } from './validate';
+
+export const INSIGHT_SPEC_KEY = 'insightSpec';
+export const INSIGHT_SPEC_SOURCE_KEY = 'insightSpecSource';
+
+/** Keys that do not change the data a report returns. */
+const FINGERPRINT_IGNORED_KEYS = new Set([INSIGHT_SPEC_KEY, INSIGHT_SPEC_SOURCE_KEY, 'title', 'description']);
+
+function stableStringify(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const entries = Object.keys(value as Record<string, unknown>)
+      .filter((key) => (value as Record<string, unknown>)[key] !== undefined)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${stableStringify((value as Record<string, unknown>)[key])}`);
+    return `{${entries.join(',')}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+/** Identifies the Custom Reports config a saved spec was converted from. */
+export function legacyConfigFingerprint(config: Record<string, unknown>): string {
+  const relevant = Object.fromEntries(
+    Object.entries(config || {}).filter(([key]) => !FINGERPRINT_IGNORED_KEYS.has(key))
+  );
+  return createHash('sha256').update(stableStringify(relevant)).digest('hex');
+}
+
+/**
+ * Returns the stored spec only while the report config is unchanged since conversion,
+ * so edits made in Custom Reports fall back to the legacy preview until re-converted.
+ */
+export function savedInsightSpec(config: unknown): VisualizationSpec | null {
+  if (!config || typeof config !== 'object') return null;
+  const record = config as Record<string, unknown>;
+  const stored = record[INSIGHT_SPEC_KEY];
+  const source = record[INSIGHT_SPEC_SOURCE_KEY];
+  if (!stored || typeof source !== 'string') return null;
+  if (source !== legacyConfigFingerprint(record)) return null;
+  const validation = validateSpec(stored);
+  return validation.ok ? validation.spec : null;
+}

@@ -3,6 +3,7 @@ import prisma from '@/lib/prisma';
 import { auditForbiddenAccess } from '@/lib/audit-logger';
 import { requireAuth, validateCompanyAccess } from '@/lib/tenant-security';
 import { buildLegacyPreview } from '@/lib/custom-reports/legacy-preview';
+import { buildSavedSpecPreview, legacyConfigDataAsOf } from '@/lib/corelytics-insights/engine/saved-preview';
 import { presentCompanyJson } from '@/lib/currency/api-response';
 
 export async function POST(request: NextRequest) {
@@ -30,11 +31,17 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Custom Reports are disabled for this company.' }, { status: 403 });
     }
 
+    const savedSpecBody = await buildSavedSpecPreview(companyId, config);
+    if (savedSpecBody) {
+      return NextResponse.json(await presentCompanyJson(request, companyId, savedSpecBody));
+    }
+
     const result = await buildLegacyPreview(companyId, config, company);
     if (result.status !== 200) {
       return NextResponse.json(result.body, { status: result.status });
     }
-    return NextResponse.json(await presentCompanyJson(request, companyId, result.body));
+    const dataAsOf = await legacyConfigDataAsOf(companyId, config);
+    return NextResponse.json(await presentCompanyJson(request, companyId, { ...result.body, dataAsOf }));
   } catch (error: any) {
     const message = String(error?.message || 'Failed to build report preview');
     const status = message.toLowerCase().includes('unauthorized') ? 401 : 500;

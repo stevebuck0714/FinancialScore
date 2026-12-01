@@ -30,6 +30,7 @@ async function main() {
   const { toLegacyPreviewPayload } = await import('../lib/corelytics-insights/engine/legacy-payload');
   const { convertLegacyConfig } = await import('../lib/corelytics-insights/spec/from-legacy');
   const { resolveDatasetDateRange } = await import('../lib/custom-reports/legacy-preview');
+  const { legacyConfigFingerprint, savedInsightSpec } = await import('../lib/corelytics-insights/spec/saved');
 
   const schema = readFileSync(path.join(process.cwd(), 'prisma', 'schema.prisma'), 'utf8');
   const models = parsePrismaModels(schema);
@@ -349,6 +350,21 @@ async function main() {
     assert.deepEqual(payload.fields, ['revenue']);
     assert.equal(payload.dataset.limit, 5);
   }
+
+  // Saved specs are used only while the report config is unchanged since conversion.
+  const savedConfig: Record<string, any> = { title: 'Orders', chartType: 'table', dataset: 'customer_orders', columns: ['orderId'], filters: [] };
+  const savedSpec = ordersDetail.ok ? ordersDetail.spec : null;
+  const withSpec = { ...savedConfig, insightSpec: savedSpec, insightSpecSource: legacyConfigFingerprint(savedConfig) };
+  assert.ok(savedInsightSpec(withSpec), 'unchanged config uses its saved spec');
+  assert.ok(savedInsightSpec({ ...withSpec, title: 'Renamed', description: 'New text' }), 'renaming keeps the saved spec');
+  assert.equal(savedInsightSpec({ ...withSpec, columns: ['orderId', 'orderDate'] }), null, 'editing the report falls back to legacy');
+  assert.equal(savedInsightSpec({ ...withSpec, insightSpecSource: undefined }), null, 'specs without a source fingerprint are ignored');
+  assert.equal(savedInsightSpec({ ...withSpec, insightSpec: { dataset: 'nope' } }), null, 'invalid saved specs are ignored');
+  assert.equal(
+    legacyConfigFingerprint({ b: 1, a: { d: 2, c: 3 } }),
+    legacyConfigFingerprint({ a: { c: 3, d: 2 }, b: 1 }),
+    'fingerprint does not depend on key order'
+  );
 
   console.log('Corelytics Insights tests passed.');
 }

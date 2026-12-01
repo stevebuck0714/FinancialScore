@@ -18,6 +18,7 @@ import {
 import { useCompanyMoneyFormatter } from '@/app/hooks/useCompanyMoneyFormatter';
 import { formatMoney, formatMoneyCompact } from '@/lib/format/currency';
 import PageCurrencyBadge from '../PageCurrencyBadge';
+import { formatEstDateTime } from '@/lib/time/eastern';
 
 type ReportType = 'line' | 'multi_line' | 'bar' | 'grouped_bar' | 'stacked_bar' | 'combo' | 'table' | 'pie';
 
@@ -421,6 +422,7 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
   const [previewRows, setPreviewRows] = useState<any[]>([]);
   const [previewTableRows, setPreviewTableRows] = useState<any[]>([]);
   const [previewTableColumns, setPreviewTableColumns] = useState<any[]>([]);
+  const [previewDataAsOf, setPreviewDataAsOf] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState('');
   const [savedReports, setSavedReports] = useState<SavedCustomReport[]>([]);
   const [savedReportsError, setSavedReportsError] = useState('');
@@ -468,6 +470,7 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
     setPreviewRows([]);
     setPreviewTableRows([]);
     setPreviewTableColumns([]);
+    setPreviewDataAsOf(null);
     try {
       const response = await fetch('/api/custom-reports/preview', {
         method: 'POST',
@@ -484,6 +487,7 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
       setPreviewRows(Array.isArray(data?.rows) ? data.rows : []);
       setPreviewTableRows(Array.isArray(data?.tableRows) ? data.tableRows : []);
       setPreviewTableColumns(Array.isArray(data?.tableColumns) ? data.tableColumns : []);
+      setPreviewDataAsOf(typeof data?.dataAsOf === 'string' ? data.dataAsOf : null);
       if (data?.previewError) {
         setPreviewError(String(data.previewError));
       }
@@ -1083,7 +1087,7 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '10px', marginBottom: '16px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: '10px', marginBottom: '16px' }}>
                 <div style={{ padding: '10px 12px', borderRadius: '10px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
                   <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 800, textTransform: 'uppercase' }}>Date Range</div>
                   <div style={{ fontSize: '13px', color: '#1e293b', fontWeight: 700, marginTop: '4px' }}>
@@ -1106,6 +1110,12 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
                   <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 800, textTransform: 'uppercase' }}>Report Type</div>
                   <div style={{ fontSize: '13px', color: '#1e293b', fontWeight: 700, marginTop: '4px', textTransform: 'capitalize' }}>
                     {String(generatedConfig.chartType || 'report').replace('_', ' ')}
+                  </div>
+                </div>
+                <div style={{ padding: '10px 12px', borderRadius: '10px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                  <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 800, textTransform: 'uppercase' }}>Data As Of</div>
+                  <div style={{ fontSize: '13px', color: '#1e293b', fontWeight: 700, marginTop: '4px' }}>
+                    {formatEstDateTime(previewDataAsOf) || 'Not available'}
                   </div>
                 </div>
               </div>

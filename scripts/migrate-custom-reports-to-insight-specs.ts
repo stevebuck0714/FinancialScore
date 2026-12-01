@@ -12,6 +12,8 @@
  *                                                                         converted AND matched; never touches others
  *   ... --parity --apply --accept-deduplicated                            also save detail reports whose only change is
  *                                                                         dropping repeated snapshot rows
+ *   ... --parity --apply --accept=<reportId>[,<reportId>]                 also save these reviewed reports even though
+ *                                                                         their output differs
  *
  * Without --apply the script only reads. The engine cache is bypassed.
  */
@@ -22,6 +24,7 @@ import { buildLegacyPreview } from '../lib/custom-reports/legacy-preview';
 import { resolveCompanyIndustrySectorCategory } from '../lib/industry-sector-resolver';
 import { getCatalogDataset } from '../lib/corelytics-insights/catalog';
 import { convertLegacyConfig } from '../lib/corelytics-insights/spec/from-legacy';
+import { INSIGHT_SPEC_KEY, INSIGHT_SPEC_SOURCE_KEY, legacyConfigFingerprint } from '../lib/corelytics-insights/spec/saved';
 import type { VisualizationSpec } from '../lib/corelytics-insights/spec/schema';
 import { runSpec } from '../lib/corelytics-insights/engine/run';
 import { toLegacyPreviewPayload } from '../lib/corelytics-insights/engine/legacy-payload';
@@ -43,6 +46,12 @@ const runParity = args.has('--parity');
 const includeDelegated = args.has('--include-delegated');
 const apply = args.has('--apply');
 const acceptDeduplicated = args.has('--accept-deduplicated');
+const acceptedReportIds = new Set(
+  (process.argv.slice(2).find((arg) => arg.startsWith('--accept='))?.split('=')[1] || '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter(Boolean)
+);
 
 const NUMBER_TOLERANCE = 1e-6;
 
@@ -123,7 +132,7 @@ async function main() {
     counts.set(outcome, (counts.get(outcome) || 0) + 1);
     byCompany.set(companyId, counts);
   };
-  const toApply: Array<{ id: string; spec: VisualizationSpec }> = [];
+  const toApply: Array<{ id: string; spec: VisualizationSpec; source: string }> = [];
 
   for (const report of reports) {
     const company = companyById.get(report.companyId) || null;
@@ -177,16 +186,20 @@ async function main() {
     if (diffs.length === 0) {
       record(report.companyId, 'matched');
       console.log(`MATCHED       ${label}`);
-      toApply.push({ id: report.id, spec });
+      toApply.push({ id: report.id, spec, source: legacyConfigFingerprint(config) });
     } else if (spec.mode === 'detail' && dataset.snapshot && isSnapshotDeduplication(legacyBody, engineBody)) {
       record(report.companyId, 'deduplicated');
       const legacyCount = (legacyBody.tableRows as unknown[]).length;
       const engineCount = (engineBody.tableRows as unknown[]).length;
       console.log(`DEDUPLICATED  ${label}: ${legacyCount} rows -> ${engineCount} (repeated snapshot rows removed)`);
-      if (acceptDeduplicated) toApply.push({ id: report.id, spec });
+      if (acceptDeduplicated) toApply.push({ id: report.id, spec, source: legacyConfigFingerprint(config) });
     } else {
       record(report.companyId, 'mismatched');
       console.log(`MISMATCHED    ${label}\n    ${diffs.join('\n    ')}`);
+      if (acceptedReportIds.has(report.id)) {
+        console.log('    accepted after review; will be saved with --apply');
+        toApply.push({ id: report.id, spec, source: legacyConfigFingerprint(config) });
+      }
     }
   }
 
@@ -205,7 +218,10 @@ async function main() {
   for (const item of toApply) {
     await prisma.$executeRaw(Prisma.sql`
       UPDATE "CustomReport"
-      SET config = jsonb_set(config, '{insightSpec}', ${JSON.stringify(item.spec)}::jsonb, true)
+      SET config = config || jsonb_build_object(
+        ${INSIGHT_SPEC_KEY}::text, ${JSON.stringify(item.spec)}::jsonb,
+        ${INSIGHT_SPEC_SOURCE_KEY}::text, ${item.source}::text
+      )
       WHERE id = ${item.id}
     `);
   }
