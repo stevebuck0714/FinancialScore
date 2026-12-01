@@ -45,6 +45,7 @@ export default function TrendAnalysisView({
   const money = useCompanyMoneyFormatter(selectedCompanyId);
   const [trendAnalysisTab, setTrendAnalysisTab] = useState<'item-trends' | 'expense-analysis' | 'cogs-analysis'>('item-trends');
   const [selectedCogsItems, setSelectedCogsItems] = useState<string[]>([]);
+  const [loadedCogsItemsCompanyId, setLoadedCogsItemsCompanyId] = useState<string | null>(null);
   const normalizeMonthLabel = (primaryMonthValue: unknown, fallbackMonthValue?: unknown): string => {
     const formatDate = (value: unknown): string | null => {
       if (!value) return null;
@@ -141,6 +142,27 @@ export default function TrendAnalysisView({
     return accounts;
   }, [completedMonthly, industrySectorCategory]);
 
+  // Keep COGS graph choices consistent with Item Trends: they autosave per
+  // company and are restored when the user returns to this page.
+  React.useEffect(() => {
+    if (!selectedCompanyId || typeof window === 'undefined') {
+      return;
+    }
+
+    const storageKey = `trendAnalysisCogsItems_${selectedCompanyId}`;
+    try {
+      const savedItems = localStorage.getItem(storageKey);
+      const parsedItems = savedItems ? JSON.parse(savedItems) : null;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- hydrate a per-company browser preference
+      setSelectedCogsItems(Array.isArray(parsedItems) ? parsedItems : []);
+    } catch (err) {
+      console.error('Error loading COGS trend selections:', err);
+      setSelectedCogsItems([]);
+    } finally {
+      setLoadedCogsItemsCompanyId(selectedCompanyId);
+    }
+  }, [selectedCompanyId]);
+
   React.useEffect(() => {
     setSelectedCogsItems((prev) => {
       const available = cogsAccounts.map((account) => account.key);
@@ -149,6 +171,18 @@ export default function TrendAnalysisView({
       return kept.length > 0 ? kept : available;
     });
   }, [cogsAccounts]);
+
+  React.useEffect(() => {
+    if (!selectedCompanyId || loadedCogsItemsCompanyId !== selectedCompanyId || typeof window === 'undefined') {
+      return;
+    }
+
+    try {
+      localStorage.setItem(`trendAnalysisCogsItems_${selectedCompanyId}`, JSON.stringify(selectedCogsItems));
+    } catch (err) {
+      console.error('Error autosaving COGS trend selections:', err);
+    }
+  }, [loadedCogsItemsCompanyId, selectedCompanyId, selectedCogsItems]);
 
   const hasLoadedFinancialData = (m: any): boolean => {
     const keys = [

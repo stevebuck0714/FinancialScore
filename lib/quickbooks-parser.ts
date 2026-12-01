@@ -463,6 +463,18 @@ export function createMonthlyRecords(
             return acc;
           }, {} as Record<string, number>)
         : {};
+    // Sector-specific COGS targets (for example,
+    // `cogs_raw_materials_and_components`) are not MonthlyFinancial scalar
+    // columns. Preserve them in the COGS breakdown JSON so Data Review and
+    // Trends can render the mapped categories after canonical persistence.
+    const sectorCogsBreakdown = Object.entries(mappedFieldTotals).reduce(
+      (acc, [field, value]) => {
+        if (!field.startsWith('cogs_')) return acc;
+        acc[field] = Number(value || 0);
+        return acc;
+      },
+      {} as Record<string, number>,
+    );
 
     const record: ParsedFinancialData = {
       monthDate,
@@ -488,7 +500,9 @@ export function createMonthlyRecords(
       // Add LOB breakdowns if available
       revenueBreakdown: lobData?.revenueBreakdown || null,
       expenseBreakdown: lobData?.expenseBreakdown || null,
-      cogsBreakdown: lobData?.cogsBreakdown || null,
+      cogsBreakdown: Object.keys(sectorCogsBreakdown).length > 0
+        ? sectorCogsBreakdown
+        : lobData?.cogsBreakdown || null,
       lobBreakdowns: lobData ? roundAllBreakdowns(lobData.breakdowns) : null,
       ...mappedFieldTotals,
     };
