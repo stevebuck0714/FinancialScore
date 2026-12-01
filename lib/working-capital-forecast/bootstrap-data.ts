@@ -307,7 +307,7 @@ async function loadHistoricalApPaymentProfile(companyId: string) {
 
 async function loadHistoricalArCollectionProfile(companyId: string) {
   try {
-    const [openInvoices, paymentRows, matchedPayments] = await Promise.all([
+    const [openInvoices, paymentRows, matchedPayments, salesRows] = await Promise.all([
       prisma.$queryRawUnsafe<Array<{
         invoiceNo: string; customerId: string | null; customerName: string; invoiceDate: Date | null; dueDate: Date | null; amountDueHome: number;
       }>>(
@@ -346,7 +346,20 @@ async function loadHistoricalArCollectionProfile(companyId: string) {
            AND NULLIF(TRIM(COALESCE(p."invoiceNo", '')), '') IS NOT NULL`,
         companyId,
       ),
+      prisma.$queryRawUnsafe<Array<{ revenue: number; firstDate: Date | null; lastDate: Date | null }>>(
+        `SELECT COALESCE(SUM("revenue"), 0)::float8 AS revenue,
+           MIN("snapshotDate") AS "firstDate", MAX("snapshotDate") AS "lastDate"
+         FROM "DailyFinancialSnapshot"
+         WHERE "companyId" = $1 AND frequency = 'daily'
+           AND "snapshotDate" >= CURRENT_DATE - INTERVAL '91 days'`,
+        companyId,
+      ),
     ]);
+    const salesRow = salesRows[0];
+    const salesSpanDays = salesRow?.firstDate && salesRow?.lastDate
+      ? Math.round((new Date(salesRow.lastDate).getTime() - new Date(salesRow.firstDate).getTime()) / 86_400_000) + 1
+      : 0;
+    const trailingDailySales = salesSpanDays >= 28 ? Math.max(0, Number(salesRow?.revenue || 0)) / salesSpanDays : 0;
     const weeklyCollectionAmount = paymentRows.reduce(
       (sum, row) => sum + Math.max(0, Number(row.paidAmountHome || 0)),
       0,
@@ -364,6 +377,7 @@ async function loadHistoricalArCollectionProfile(companyId: string) {
       paymentDaysAfterDueSamples: daysAfterDue,
       matchedPaymentCount: daysAfterDue.length,
       weeklyCollectionAmount: Math.round(weeklyCollectionAmount),
+      trailingDailySales: Math.round(trailingDailySales),
       openInvoices,
     };
   } catch {

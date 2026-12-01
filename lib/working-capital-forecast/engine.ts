@@ -71,6 +71,8 @@ export type HistoricalArCollectionProfile = {
   paymentDaysAfterDueSamples?: number[];
   matchedPaymentCount: number;
   weeklyCollectionAmount: number;
+  /** Average daily sales over the last 91 days, used to anchor collection time to DSO. */
+  trailingDailySales?: number;
   openInvoices: Array<{
     invoiceNo: string;
     customerId?: string | null;
@@ -1236,15 +1238,50 @@ export function projectWorkingCapitalForecast(params: ForecastProjectionInput): 
   const openingArInvoiceReceipts = Array.from({ length: weeks }, () => 0);
   const paymentDaysAfterDue = Number(historicalArCollectionProfile?.paymentDaysAfterDue || 0);
   const termsLagAmountByWeek = Array.from({ length: FORECAST_WEEKS + 1 }, () => 0);
-  let termsAmount = 0;
-  // Each historical payment's days after due. When there are enough, an
-  // invoice is collected across that spread instead of on one median date.
-  const daysAfterDueSamples = (historicalArCollectionProfile?.paymentDaysAfterDueSamples || [])
-    .map(Number)
-    .filter((value) => Number.isFinite(value));
-  const useDaysAfterDueSpread = daysAfterDueSamples.length >= 20;
   const dayMs = 86_400_000;
   const weekIndexForDate = (date: Date) => weekStarts.findIndex((weekStart) => date <= addDays(weekStart, 6));
+  const termsMix: Array<{ termsDays: number; weight: number }> = [];
+  historicalArInvoices.forEach((invoice) => {
+    if (!invoice.invoiceDate || !invoice.dueDate) return;
+    const termsDays = (new Date(invoice.dueDate).getTime() - new Date(invoice.invoiceDate).getTime()) / dayMs;
+    if (!(termsDays >= 0 && termsDays <= 120)) return;
+    // Longer-terms invoices stay open longer, so an open-invoice list
+    // overrepresents them; dividing by the lag restores the sales mix.
+    const amount = Math.max(0, Number(invoice.amountDueHome || 0));
+    termsMix.push({ termsDays, weight: amount / Math.max(7, termsDays + paymentDaysAfterDue) });
+  });
+  const termsAmount = termsMix.reduce((sum, entry) => sum + entry.weight, 0);
+  // Each historical payment's days after due. When there are enough, an
+  // invoice is collected across that spread instead of on one median date.
+  const rawDaysAfterDueSamples = (historicalArCollectionProfile?.paymentDaysAfterDueSamples || [])
+    .map(Number)
+    .filter((value) => Number.isFinite(value));
+  const useDaysAfterDueSpread = rawDaysAfterDueSamples.length >= 20;
+  // Matched payments miss invoices paid before any open-invoice snapshot saw
+  // them, which skews that history late. Shift it so the average sale takes
+  // as long to collect as the current AR balance implies (AR / daily sales).
+  const trailingDailyCreditSales =
+    Math.max(0, Number(historicalArCollectionProfile?.trailingDailySales || 0)) * (isAccrualBasis ? creditSalesRate : 1);
+  const targetCollectionDays = trailingDailyCreditSales > 0 ? startingAr / trailingDailyCreditSales : 0;
+  const meanTermsDays = termsAmount > 0
+    ? termsMix.reduce((sum, entry) => sum + entry.termsDays * entry.weight, 0) / termsAmount
+    : 0;
+  const meanDaysAfterDue = useDaysAfterDueSpread
+    ? rawDaysAfterDueSamples.reduce((sum, value) => sum + value, 0) / rawDaysAfterDueSamples.length
+    : 0;
+  const daysAfterDueShift =
+    useDaysAfterDueSpread && termsAmount > 0 && targetCollectionDays >= 7 && targetCollectionDays <= 120
+      ? clampNumber(targetCollectionDays - meanTermsDays - meanDaysAfterDue, -45, 45)
+      : 0;
+  const daysAfterDueSamples = rawDaysAfterDueSamples.map((value) => value + daysAfterDueShift);
+  termsMix.forEach(({ termsDays, weight }) => {
+    const lagSamples = useDaysAfterDueSpread ? daysAfterDueSamples : [paymentDaysAfterDue];
+    lagSamples.forEach((daysAfterDue) => {
+      const lagWeeks = Math.max(0, Math.round((termsDays + daysAfterDue) / 7));
+      // Lags past the horizon stay in ending AR.
+      if (lagWeeks <= FORECAST_WEEKS) termsLagAmountByWeek[lagWeeks] += weight / lagSamples.length;
+    });
+  });
   if (historicalArInvoices.length > 0) {
     const invoiceTotal = historicalArInvoices.reduce((sum, invoice) => sum + Math.max(0, Number(invoice.amountDueHome || 0)), 0);
     const scale = invoiceTotal > 0 ? Math.max(0, Number(startingBalances.ar || 0)) / invoiceTotal : 0;
@@ -1253,21 +1290,6 @@ export function projectWorkingCapitalForecast(params: ForecastProjectionInput): 
       const amount = Math.max(0, Number(invoice.amountDueHome || 0));
       const invoiceDate = invoice.invoiceDate ? new Date(invoice.invoiceDate) : null;
       const dueDate = invoice.dueDate ? new Date(invoice.dueDate) : invoiceDate || weekStarts[0];
-      if (invoiceDate && invoice.dueDate && !Number.isNaN(invoiceDate.getTime()) && !Number.isNaN(dueDate.getTime())) {
-        const termsDays = (dueDate.getTime() - invoiceDate.getTime()) / dayMs;
-        if (termsDays >= 0 && termsDays <= 120) {
-          // Longer-terms invoices stay open longer, so an open-invoice list
-          // overrepresents them; dividing by the lag restores the sales mix.
-          const salesWeight = amount / Math.max(7, termsDays + paymentDaysAfterDue);
-          termsAmount += salesWeight;
-          const lagSamples = useDaysAfterDueSpread ? daysAfterDueSamples : [paymentDaysAfterDue];
-          lagSamples.forEach((daysAfterDue) => {
-            const lagWeeks = Math.max(0, Math.round((termsDays + daysAfterDue) / 7));
-            // Lags past the horizon stay in ending AR.
-            if (lagWeeks <= FORECAST_WEEKS) termsLagAmountByWeek[lagWeeks] += salesWeight / lagSamples.length;
-          });
-        }
-      }
       if (useDaysAfterDueSpread && !Number.isNaN(dueDate.getTime())) {
         // Only the part of the history still possible for this invoice:
         // payments that would already have happened are ruled out.
