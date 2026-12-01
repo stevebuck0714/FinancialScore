@@ -341,6 +341,12 @@ function isLikelyEquityMapping(mapping: {
   accountClassification?: string | null;
 }): boolean {
   const classification = stripManualClassificationPrefix(mapping.accountClassification).toLowerCase();
+  // A recognized source Revenue type is authoritative. Some charts use the
+  // 3000 range for revenue, so the account-number heuristic must not erase a
+  // valid revenue target for accounts such as Essi Acoustical's 3010 Walls.
+  if (getClassificationFamily(mapping.accountClassification) === "revenue") {
+    return false;
+  }
   const accountName = String(mapping.accountName || "").toLowerCase();
   const code = extractNormalizedAccountCode(mapping.accountCode, mapping.accountName);
   const isEquityCode = Number.isFinite(code) && (code as number) >= 3000 && (code as number) < 4000;
