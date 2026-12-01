@@ -219,6 +219,7 @@ export function getPlannerCatalog(availableDatasetIds?: Set<string>) {
       dateField: dataset.dateField,
       supportsAggregate: dataset.supportsAggregate,
       supportsDetail: dataset.supportsDetail,
+      entityFields: dataset.entityFilters.map((filter) => ({ field: filter.field, entityType: filter.entityType })),
       fields: dataset.fields
         .filter((field) => field.sensitivity === 'normal')
         .map((field) => ({

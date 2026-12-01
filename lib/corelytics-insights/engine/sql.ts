@@ -125,7 +125,7 @@ function snapshotScopeClauses(dataset: CatalogDataset, context: CompileContext):
 type QuerySource = { from: Prisma.Sql; where: Prisma.Sql[] };
 
 /** Restricts snapshot tables so each record is counted once. */
-function querySource(dataset: CatalogDataset, filters: SpecFilter[], context: CompileContext, mode: 'aggregate' | 'detail'): QuerySource {
+function querySource(dataset: CatalogDataset, filters: SpecFilter[], context: CompileContext, overTime: boolean): QuerySource {
   const table = quoteIdentifier(requireTable(dataset));
   const snapshot = dataset.snapshot;
   if (!snapshot) return { from: table, where: [] };
@@ -146,7 +146,7 @@ function querySource(dataset: CatalogDataset, filters: SpecFilter[], context: Co
   }
 
   const historyRequested = Boolean(context.window) || filters.some((filter) => filter.field === snapshot.field);
-  if (mode !== 'detail' || historyRequested) return { from: table, where: [] };
+  if (overTime || historyRequested) return { from: table, where: [] };
   return {
     from: table,
     where: [Prisma.sql`${snapshotColumn} = (SELECT MAX(${snapshotColumn}) FROM ${table} WHERE ${scope})`],
@@ -177,7 +177,7 @@ function sortDirection(direction: 'asc' | 'desc'): Prisma.Sql {
 }
 
 export function compileAggregateQuery(spec: AggregateSpec, dataset: CatalogDataset, context: CompileContext): Prisma.Sql {
-  const source = querySource(dataset, spec.filters, context, 'aggregate');
+  const source = querySource(dataset, spec.filters, context, Boolean(spec.timeGrain));
   const measures = spec.measures.map((measure) => ({ measure, field: requireField(dataset, measure.field) }));
   const dimensions = spec.dimensions.map((key) => requireField(dataset, key));
   const dateField = spec.timeGrain ? requireField(dataset, dataset.dateField || '') : null;
@@ -223,7 +223,7 @@ export function compileAggregateQuery(spec: AggregateSpec, dataset: CatalogDatas
 }
 
 export function compileDetailQuery(spec: DetailSpec, dataset: CatalogDataset, context: CompileContext): Prisma.Sql {
-  const source = querySource(dataset, spec.filters, context, 'detail');
+  const source = querySource(dataset, spec.filters, context, false);
   const columns = spec.columns.map((key) => requireField(dataset, key));
   const sort = spec.sort.length > 0 ? spec.sort : dataset.defaults.sort;
   const sortedKeys = new Set(sort.map((item) => item.field));

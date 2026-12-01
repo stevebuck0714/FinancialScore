@@ -31,6 +31,8 @@ async function main() {
   const { convertLegacyConfig } = await import('../lib/corelytics-insights/spec/from-legacy');
   const { resolveDatasetDateRange } = await import('../lib/custom-reports/legacy-preview');
   const { legacyConfigFingerprint, savedInsightSpec } = await import('../lib/corelytics-insights/spec/saved');
+  const { checkPlannedSpec, extractPlannedSpec, normalizePlannedSpec } = await import('../lib/corelytics-insights/ai/planner');
+  const { specToReportConfig, describeSpec } = await import('../lib/corelytics-insights/spec/display');
 
   const schema = readFileSync(path.join(process.cwd(), 'prisma', 'schema.prisma'), 'utf8');
   const models = parsePrismaModels(schema);
@@ -365,6 +367,85 @@ async function main() {
     legacyConfigFingerprint({ a: { c: 3, d: 2 }, b: 1 }),
     'fingerprint does not depend on key order'
   );
+
+  // Ask: planned specs are checked against what the company has and what the page can draw.
+  const arAvailable = new Set(['customer_open_invoices', 'customer_orders', 'cash_accounts']);
+  const arSpec = validateSpec(baseAggregate);
+  assert.ok(arSpec.ok);
+  assert.deepEqual(checkPlannedSpec(arSpec.spec, arDataset, arAvailable), []);
+  assert.ok(checkPlannedSpec(arSpec.spec, arDataset, new Set()).some((error) => error.startsWith('dataset:')), 'datasets without data are refused');
+  assert.ok(
+    checkPlannedSpec({ ...arSpec.spec, timeGrain: 'month' } as any, arDataset, arAvailable).some((error) => error.includes('not both')),
+    'dimension plus time grain is refused'
+  );
+  assert.ok(
+    checkPlannedSpec({ ...arSpec.spec, visualization: { type: 'line' } } as any, arDataset, arAvailable).some((error) => error.includes('timeGrain')),
+    'line charts need a time grain'
+  );
+  assert.ok(ordersDetail.ok);
+  assert.ok(
+    checkPlannedSpec({ ...ordersDetail.spec, visualization: { type: 'bar' } } as any, ordersDataset, arAvailable).length > 0,
+    'detail specs must be tables'
+  );
+  const cashDataset = getCatalogDataset('cash_accounts')!;
+  assert.ok(
+    checkPlannedSpec({ ...ordersDetail.spec, dataset: 'cash_accounts', columns: ['accountNumber'], sort: [] } as any, cashDataset, arAvailable)
+      .some((error) => error.startsWith('accountNumber')),
+    'sensitive fields are refused'
+  );
+
+  // Point-in-time totals use the latest snapshot; trends keep every snapshot date.
+  const arContext = { companyId: 'company-123', window: null, windowField: null, frequency: 'daily' };
+  assert.ok(compileAggregateQuery(arSpec.spec as any, arDataset, arContext).text.includes('SELECT MAX('), 'rankings on open invoices use the latest snapshot');
+  const arTrend = validateSpec({ ...baseAggregate, dimensions: [], timeGrain: 'month', visualization: { type: 'line' } });
+  assert.ok(arTrend.ok);
+  assert.ok(!compileAggregateQuery(arTrend.spec as any, arDataset, arContext).text.includes('SELECT MAX('), 'trends keep history');
+
+  // Ask: loose planner replies are normalized before validation.
+  assert.deepEqual(
+    normalizePlannedSpec(extractPlannedSpec({ status: 'ok', summary: 's', datasetId: 'x', sort: [{ field: 'a', order: 'DESC' }] })),
+    { dataset: 'x', sort: [{ field: 'a', direction: 'desc' }] }
+  );
+  assert.equal(extractPlannedSpec({ status: 'ok', summary: 'no spec' }), null);
+  assert.equal(
+    normalizePlannedSpec({ dataset: FINANCIAL_DATASET_ID, mode: 'aggregate', dimensions: [], visualization: { type: 'line' } }).timeGrain,
+    'month',
+    'financial trends without a grain default to monthly'
+  );
+  assert.deepEqual(
+    normalizePlannedSpec({ dataset: FINANCIAL_DATASET_ID, mode: 'aggregate', timeGrain: 'month', sort: [{ field: 'monthDate', direction: 'desc' }] }).sort,
+    [],
+    'trends keep chronological order'
+  );
+  assert.equal(
+    normalizePlannedSpec({ dataset: 'customer_sales', mode: 'aggregate', dimensions: ['customerName'], visualization: { type: 'bar' } }).timeGrain,
+    undefined,
+    'rankings stay ungrouped by time'
+  );
+
+  // Ask: saved configs carry a spec the preview route will trust.
+  const askConfig = specToReportConfig(arSpec.spec, arDataset, 'Who owes us 90+ days?');
+  assert.deepEqual(savedInsightSpec(askConfig), arSpec.spec, 'saved Ask reports preview through the engine');
+  assert.ok(savedInsightSpec({ ...askConfig, title: 'Renamed' }), 'renaming an Ask report keeps the engine');
+  assert.equal(askConfig.dataset, 'customer_open_invoices');
+  assert.equal(askConfig.dataSource, 'operational');
+
+  // Ask: show-your-work dates are calendar dates, never shifted a day by time zones.
+  const work = describeSpec(arSpec.spec, arDataset, {
+    columns: [],
+    rows: [],
+    meta: {
+      datasetId: 'customer_open_invoices',
+      mode: 'aggregate',
+      resolvedDateRange: { start: '2026-01-01', end: '2026-03-31' },
+      snapshotFrequency: 'daily',
+      rowCount: 0,
+      dataAsOf: null,
+      warnings: [],
+    },
+  });
+  assert.equal(work.dateRange, 'Jan 1, 2026 – Mar 31, 2026');
+  assert.equal(work.groupedBy, arDataset.fields.find((field) => field.key === 'customerName')?.label);
 
   console.log('Corelytics Insights tests passed.');
 }

@@ -6,6 +6,7 @@ import PageCurrencyBadge from '../PageCurrencyBadge';
 import { formatEstDateTime } from '@/lib/time/eastern';
 import CustomReportPreview, { formatDate } from './CustomReportPreview';
 import InsightsLibrary, { type SavedCustomReport } from './InsightsLibrary';
+import InsightsAsk, { type InsightsAskHandle } from './InsightsAsk';
 
 type ReportType = 'line' | 'multi_line' | 'bar' | 'grouped_bar' | 'stacked_bar' | 'combo' | 'table' | 'pie';
 
@@ -45,36 +46,6 @@ function slugify(value: string) {
     .slice(0, 80) || 'custom-report';
 }
 
-function getReportRequest(config: any): string {
-  return String(
-    config?.sourcePrompt ||
-    config?.aiReportRequest ||
-    config?.userPrompt ||
-    config?.prompt ||
-    ''
-  ).trim();
-}
-
-function withReportRequest(config: any, request: string) {
-  const trimmedRequest = request.trim();
-  if (!config || !trimmedRequest) return config;
-  return {
-    ...config,
-    sourcePrompt: trimmedRequest,
-    aiReportRequest: trimmedRequest,
-  };
-}
-
-function shouldShowReportDescription(value: unknown): boolean {
-  const description = String(value || '').trim();
-  if (!description) return false;
-  const normalized = description.toLowerCase();
-  return !(
-    normalized.includes('filtered and bounded by the report request') ||
-    normalized.includes('product sales, quantity sold, revenue, cogs, and gross margin by item/sku')
-  );
-}
-
 async function readJsonResponse(response: Response, fallbackMessage: string) {
   const text = await response.text();
   if (!text) return {};
@@ -95,10 +66,10 @@ async function readJsonResponse(response: Response, fallbackMessage: string) {
 export default function CustomReportsView({ selectedCompanyId }: CustomReportsViewProps) {
   const money = useCompanyMoneyFormatter(selectedCompanyId);
   const reportOutputRef = useRef<HTMLDivElement | null>(null);
-  const [selectedReportType, setSelectedReportType] = useState<ReportType>('line');
-  const [prompt, setPrompt] = useState('');
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [generationError, setGenerationError] = useState('');
+  const askRef = useRef<InsightsAskHandle | null>(null);
+  const [selectedReportType, setSelectedReportType] = useState<ReportType | null>(null);
+  const [askSessionKey, setAskSessionKey] = useState(0);
+  const [editingReport, setEditingReport] = useState<SavedCustomReport | null>(null);
   const [generatedConfig, setGeneratedConfig] = useState<any | null>(null);
   const [previewRows, setPreviewRows] = useState<any[]>([]);
   const [previewTableRows, setPreviewTableRows] = useState<any[]>([]);
@@ -108,7 +79,6 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
   const [savedReports, setSavedReports] = useState<SavedCustomReport[]>([]);
   const [savedReportsError, setSavedReportsError] = useState('');
   const [isLoadingSavedReports, setIsLoadingSavedReports] = useState(false);
-  const [isSavingReport, setIsSavingReport] = useState(false);
   const [selectedSavedReportId, setSelectedSavedReportId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'builder' | 'saved' | 'view'>('builder');
   const selectedSavedReport = selectedSavedReportId
@@ -137,7 +107,8 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
 
   useEffect(() => {
     setGeneratedConfig(null);
-    setPrompt('');
+    setEditingReport(null);
+    setAskSessionKey((key) => key + 1);
     setPreviewRows([]);
     setPreviewTableRows([]);
     setPreviewTableColumns([]);
@@ -177,80 +148,9 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
     }
   };
 
-  const generateReportConfig = async () => {
-    const trimmedPrompt = prompt.trim();
-    if (!trimmedPrompt) {
-      setGenerationError('Describe the report you want to create first.');
-      return;
-    }
-
-    setIsGenerating(true);
-    setGenerationError('');
-    try {
-      const response = await fetch('/api/custom-reports/generate-config', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          companyId: selectedCompanyId,
-          reportType: selectedReportType,
-          prompt: trimmedPrompt,
-        }),
-      });
-      const data = await readJsonResponse(response, 'Failed to generate report config');
-      if (!response.ok) {
-        throw new Error(data?.error || 'Failed to generate report config');
-      }
-      const reportConfig = data?.reportConfig
-        ? withReportRequest(data.reportConfig, trimmedPrompt)
-        : null;
-      setGeneratedConfig(reportConfig);
-      if (reportConfig) {
-        await loadPreview(reportConfig);
-      }
-    } catch (error: any) {
-      setGenerationError(error?.message || 'Failed to generate report config');
-    } finally {
-      setIsGenerating(false);
-    }
-  };
-
-  const saveGeneratedReport = async () => {
-    if (!generatedConfig) return;
-    const reportConfigToSave = withReportRequest(generatedConfig, prompt);
-    setIsSavingReport(true);
-    setGenerationError('');
-    try {
-      const method = selectedSavedReportId ? 'PATCH' : 'POST';
-      const response = await fetch('/api/custom-reports', {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          companyId: selectedCompanyId,
-          reportId: selectedSavedReportId || undefined,
-          reportConfig: reportConfigToSave,
-        }),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data?.error || 'Failed to save report');
-      }
-      const savedConfig = data?.report?.config || reportConfigToSave;
-      setGeneratedConfig(savedConfig);
-      setSelectedSavedReportId(data?.report?.id || selectedSavedReportId || null);
-      await loadSavedReports();
-      await loadPreview(savedConfig);
-      setActiveTab('view');
-    } catch (error: any) {
-      setGenerationError(error?.message || 'Failed to save report');
-    } finally {
-      setIsSavingReport(false);
-    }
-  };
-
   const openSavedReport = async (report: SavedCustomReport) => {
     const config = report.config || {};
     setGeneratedConfig(config);
-    setPrompt(getReportRequest(config));
     setSelectedSavedReportId(report.id);
     setActiveTab('view');
     const chartType = String(config?.chartType || report.chartType || '').replace('-', '_') as ReportType;
@@ -260,16 +160,31 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
     await loadPreview(config);
   };
 
-  const startNewReportBuilder = () => {
-    setPrompt('');
-    setGenerationError('');
-    setGeneratedConfig(null);
-    setPreviewRows([]);
-    setPreviewTableRows([]);
-    setPreviewTableColumns([]);
-    setPreviewError('');
-    setSelectedSavedReportId(null);
+  const startAskSession = (report: SavedCustomReport | null) => {
+    setEditingReport(report);
+    setAskSessionKey((key) => key + 1);
+    if (!report) {
+      setGeneratedConfig(null);
+      setPreviewRows([]);
+      setPreviewTableRows([]);
+      setPreviewTableColumns([]);
+      setPreviewError('');
+      setSelectedSavedReportId(null);
+      setSelectedReportType(null);
+    }
     setActiveTab('builder');
+  };
+
+  const handleAskSaved = async (report: SavedCustomReport) => {
+    setEditingReport(null);
+    setAskSessionKey((key) => key + 1);
+    await loadSavedReports();
+    await openSavedReport(report);
+  };
+
+  const selectReportType = (type: (typeof reportTypes)[number]) => {
+    setSelectedReportType(type.id);
+    if (activeTab === 'builder') askRef.current?.refineChartType(type.label);
   };
 
   const duplicateSavedReport = async (report: SavedCustomReport) => {
@@ -471,7 +386,7 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
           <div className="custom-report-no-print" style={{ display: 'flex', gap: '8px', marginBottom: '16px', borderBottom: '1px solid #e2e8f0' }}>
             <button
               type="button"
-              onClick={startNewReportBuilder}
+              onClick={() => startAskSession(null)}
               style={{
                 padding: '0 4px 10px',
                 border: 'none',
@@ -483,7 +398,7 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
                 cursor: 'pointer',
               }}
             >
-              Report Builder
+              Ask
             </button>
             <button
               type="button"
@@ -522,122 +437,18 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
           </div>
 
           {activeTab === 'builder' && (
-            <>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                AI report request
-              </label>
-              <textarea
-                value={prompt}
-                onChange={(event) => setPrompt(event.target.value)}
-                placeholder="Example: Build a line chart for revenue, gross profit, and cash over the last 12 months."
-                rows={3}
-                style={{
-                  width: '100%',
-                  boxSizing: 'border-box',
-                  border: '1px solid #cbd5e1',
-                  borderRadius: '10px',
-                  padding: '12px',
-                  fontSize: '13px',
-                  color: '#1e293b',
-                  minHeight: '82px',
-                  resize: 'vertical',
-                }}
-              />
-              <div style={{ display: 'flex', gap: '10px', marginTop: '12px', flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  onClick={generateReportConfig}
-                  disabled={isGenerating}
-                  style={{
-                    padding: '10px 14px',
-                    border: 'none',
-                    borderRadius: '8px',
-                    background: isGenerating ? '#94a3b8' : '#1F70C1',
-                    color: 'white',
-                    fontSize: '13px',
-                    fontWeight: 700,
-                    cursor: isGenerating ? 'not-allowed' : 'pointer',
-                  }}
-                >
-                  {isGenerating ? 'Generating...' : 'Generate Report'}
-                </button>
-                <span style={{ alignSelf: 'center', fontSize: '12px', color: '#64748b' }}>
-                  AI generation will create a validated report config before data is queried.
-                </span>
-              </div>
-              {generationError && (
-                <div style={{ marginTop: '12px', padding: '10px 12px', borderRadius: '8px', background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', fontSize: '13px', fontWeight: 700 }}>
-                  {generationError}
-                </div>
-              )}
-              {generatedConfig && (
-                <div style={{ marginTop: '18px', border: '1px solid #cbd5e1', borderRadius: '12px', overflow: 'hidden' }}>
-                  <div style={{ padding: '12px 14px', background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
-                      <div style={{ minWidth: '260px', flex: '1 1 360px' }}>
-                        <label style={{ display: 'block', fontSize: '11px', color: '#64748b', fontWeight: 800, textTransform: 'uppercase', marginBottom: '4px' }}>
-                          Report Name
-                        </label>
-                        <input
-                          type="text"
-                          value={generatedConfig.title || ''}
-                          onChange={(event) => setGeneratedConfig((prev: any) => prev ? { ...prev, title: event.target.value } : prev)}
-                          placeholder="Report name"
-                          style={{
-                            width: '100%',
-                            border: '1px solid #cbd5e1',
-                            borderRadius: '8px',
-                            padding: '8px 10px',
-                            fontSize: '15px',
-                            fontWeight: 800,
-                            color: '#1e293b',
-                            background: '#fff',
-                          }}
-                        />
-                        <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px' }}>
-                          Type: {String(generatedConfig.chartType || '').replace('_', ' ')} | Source: {generatedConfig.dataSource || 'monthlyFinancial'}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={saveGeneratedReport}
-                        disabled={isSavingReport}
-                        style={{
-                          padding: '8px 12px',
-                          borderRadius: '8px',
-                          border: '1px solid #1F70C1',
-                          background: isSavingReport ? '#dbeafe' : '#eff6ff',
-                          color: '#1F70C1',
-                          fontSize: '12px',
-                          fontWeight: 800,
-                          cursor: isSavingReport ? 'not-allowed' : 'pointer',
-                        }}
-                      >
-                        {isSavingReport ? 'Saving...' : selectedSavedReportId ? 'Update Saved Report' : 'Save Report'}
-                      </button>
-                    </div>
-                  </div>
-                  <div style={{ padding: '14px' }}>
-                    {shouldShowReportDescription(generatedConfig.description) && (
-                      <div style={{ fontSize: '13px', color: '#475569', marginBottom: '12px' }}>{generatedConfig.description}</div>
-                    )}
-                    {Array.isArray(generatedConfig.notes) && generatedConfig.notes.length > 0 && (
-                      <div style={{ marginTop: '12px', fontSize: '12px', color: '#64748b' }}>
-                        {generatedConfig.notes.join(' ')}
-                      </div>
-                    )}
-                    {previewError && (
-                      <div style={{ marginTop: '12px', padding: '10px 12px', borderRadius: '8px', background: '#fff7ed', border: '1px solid #fed7aa', color: '#9a3412', fontSize: '13px', fontWeight: 700 }}>
-                        {previewError}
-                      </div>
-                    )}
-                    {!previewError && (
-                      <CustomReportPreview config={generatedConfig} rows={previewRows} tableRows={previewTableRows} tableColumns={previewTableColumns} currency={money.currency} locale={money.locale} />
-                    )}
-                  </div>
-                </div>
-              )}
-            </>
+            <InsightsAsk
+              key={askSessionKey}
+              ref={askRef}
+              companyId={selectedCompanyId}
+              currency={money.currency}
+              locale={money.locale}
+              savedReports={savedReports}
+              editingReport={editingReport}
+              preferredChartType={selectedReportType}
+              onSaved={handleAskSaved}
+              onOpenReport={openSavedReport}
+            />
           )}
 
           {activeTab === 'saved' && (
@@ -661,10 +472,7 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
               <div className="custom-report-no-print" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end', marginBottom: '14px' }}>
                 <button
                   type="button"
-                  onClick={() => {
-                    setPrompt(getReportRequest(generatedConfig));
-                    setActiveTab('builder');
-                  }}
+                  onClick={() => startAskSession(selectedSavedReport)}
                   style={{ border: '1px solid #cbd5e1', borderRadius: '8px', background: '#fff', color: '#475569', padding: '8px 10px', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
                 >
                   Edit
@@ -775,7 +583,7 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
                   <button
                     key={type.id}
                     type="button"
-                    onClick={() => setSelectedReportType(type.id)}
+                    onClick={() => selectReportType(type)}
                     style={{
                       textAlign: 'left',
                       padding: '10px',

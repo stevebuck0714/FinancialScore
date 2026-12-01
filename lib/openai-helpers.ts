@@ -98,10 +98,11 @@ async function createResponsesTextViaFetch(params: {
   maxTokens?: number;
   timeoutMs?: number;
   usageCounts?: AiUsageCounts;
+  promptCaching?: boolean;
 }): Promise<{ text: string; finishReason?: string | null }> {
   const apiKey = getApiKey();
   const baseUrl = getApiBaseUrl();
-  const providerOptions = getAiProviderOptions();
+  const providerOptions = getAiProviderOptions({ promptCaching: params.promptCaching });
   const resolvedModel = resolveModelName(params.model);
   const timeoutMs = Math.max(1000, Math.min(180000, Math.floor(Number(params.timeoutMs || getOpenAiTimeoutMs()))));
 
@@ -313,6 +314,8 @@ type CreateModelTextParams = {
   timeoutMs?: number;
   /** Who/what to attribute token usage to. Untagged calls are recorded as non-billable "other". */
   usage?: AiUsageTag;
+  /** Ask the gateway to cache the system messages; keep them identical across calls for hits. */
+  promptCaching?: boolean;
 };
 
 export async function createModelText(
@@ -364,6 +367,7 @@ async function createModelTextWithUsage(
       maxTokens,
       timeoutMs,
       usageCounts,
+      promptCaching: params.promptCaching,
     });
     return { text: r.text, finishReason: r.finishReason ?? null, api: 'responses' };
   } catch (e: unknown) {
@@ -372,7 +376,7 @@ async function createModelTextWithUsage(
     // Otherwise, try chat completions.
   }
 
-  const chatProviderOptions = getAiProviderOptions();
+  const chatProviderOptions = getAiProviderOptions({ promptCaching: params.promptCaching });
   const chatRequest = {
       model: resolveModelName(model),
       messages,
