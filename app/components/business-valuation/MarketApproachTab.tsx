@@ -36,8 +36,8 @@ const smallButton = { ...button, padding: '3px 8px', fontSize: '11px' };
 const textarea = { ...input, height: 'auto', resize: 'vertical' as const, fontFamily: 'inherit' };
 const ratio = (value: number | null | undefined) => (value === null || value === undefined || !Number.isFinite(value) ? '—' : value.toFixed(2));
 const right = { ...td, textAlign: 'right' as const };
-const headCell = { whiteSpace: 'normal' as const, verticalAlign: 'bottom' as const, lineHeight: 1.2 };
-const headTop = { borderBottom: 0, paddingBottom: 0 };
+const saleRow = { display: 'grid', gap: '0 8px', alignItems: 'end' } as const;
+const resultValue = { height: '24px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', fontSize: '12px' } as const;
 
 export default function MarketApproachTab({ engagement, snapshot, locked, saving, run }: Props) {
   const saved: MarketApproach = engagement.marketApproach;
@@ -197,82 +197,82 @@ export default function MarketApproachTab({ engagement, snapshot, locked, saving
           </div>
         ) : (
           <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed', minWidth: '1270px' }}>
-              <colgroup>
-                {[40, 110, 105, 105, 110, 100, 100, 80, 105, 115, 80, 80, 80, 60].map((width, index) => (
-                  <col key={index} style={{ width: `${width}px` }} />
-                ))}
-              </colgroup>
-              <thead>
-                <tr>
-                  <th rowSpan={2} style={{ ...th, ...headCell, textAlign: 'center' }}>Use</th>
-                  <th style={{ ...th, ...headCell, ...headTop }}>Sale date</th>
-                  <th colSpan={4} style={{ ...th, ...headCell, ...headTop }}>Description</th>
-                  <th style={{ ...th, ...headCell, ...headTop }}>NAICS</th>
-                  <th colSpan={2} style={{ ...th, ...headCell, ...headTop }}>Location</th>
-                  <th style={{ ...th, ...headCell, ...headTop }}>Asset or stock</th>
-                  <th style={{ ...th, ...headCell, ...headTop, textAlign: 'right' }}>Down payment</th>
-                  <th style={{ ...th, ...headCell, ...headTop, textAlign: 'right' }}>Seller financed</th>
-                  <th colSpan={2} style={{ ...th, ...headCell, ...headTop }}>Reason excluded</th>
-                </tr>
-                <tr>
-                  <th style={{ ...th, ...headCell, textAlign: 'right' }}>Revenue</th>
-                  <th style={{ ...th, ...headCell, textAlign: 'right' }}>SDE</th>
-                  <th style={{ ...th, ...headCell, textAlign: 'right' }}>EBITDA</th>
-                  <th style={{ ...th, ...headCell, textAlign: 'right' }}>Sale price</th>
-                  <th style={{ ...th, ...headCell }} title="Whether this sale's price included inventory. Per setting follows the checkbox above.">Inventory in price</th>
-                  <th style={{ ...th, ...headCell, textAlign: 'right' }}>Inventory</th>
-                  <th style={{ ...th, ...headCell, textAlign: 'center' }} title="The sale price included real estate">Real estate in price</th>
-                  <th style={{ ...th, ...headCell, textAlign: 'right' }}>Real estate value</th>
-                  <th style={{ ...th, ...headCell, textAlign: 'right' }} title="Sale price with inventory put on the same basis as the other sales and real estate removed; the multiples use it">Adjusted price</th>
-                  <th style={{ ...th, ...headCell, textAlign: 'right' }}>P/SDE</th>
-                  <th style={{ ...th, ...headCell, textAlign: 'right' }}>P/EBITDA</th>
-                  <th style={{ ...th, ...headCell, textAlign: 'right' }}>P/Rev</th>
-                  <th style={{ ...th, ...headCell }}></th>
-                </tr>
-              </thead>
+            <div style={{ minWidth: '1360px' }}>
               {comparables.map((row, index) => {
                 const normalized = preview.comparables[index];
                 const adjusted = normalized ? adjustedPrice(normalized, preview.priceExcludesInventory) : null;
                 const unpriced = !(Number(normalized?.price) > 0);
-                const shade = row.included ? (index % 2 === 1 ? '#f8fafc' : undefined) : '#f1f5f9';
-                const rowStyle = { background: shade, color: row.included ? undefined : '#94a3b8' };
-                const top = { ...td, borderBottom: 0, paddingTop: '6px' };
-                const bottom = { ...td, borderBottom: '1px solid #cbd5e1', paddingBottom: '6px' };
-                const bottomRight = { ...bottom, textAlign: 'right' as const };
+                const shade = row.included ? (index % 2 === 1 ? '#f8fafc' : '#fff') : '#f1f5f9';
                 return (
-                  <tbody key={row.id}>
-                    <tr style={rowStyle}>
-                      <td rowSpan={2} style={{ ...td, borderBottom: '1px solid #cbd5e1', textAlign: 'center', verticalAlign: 'middle' }}>
-                        <input type="checkbox" disabled={locked} checked={row.included} onChange={(event) => updateComparable(index, { included: event.target.checked })} style={{ margin: 0 }} />
-                      </td>
-                      <td style={top}><input type="text" disabled={locked} placeholder="YYYY-MM-DD" value={row.saleDate ?? ''} onChange={(event) => updateComparable(index, { saleDate: event.target.value })} style={input} /></td>
-                      <td colSpan={4} style={top}><input type="text" disabled={locked} value={row.description} onChange={(event) => updateComparable(index, { description: event.target.value })} style={input} /></td>
-                      <td style={top}><input type="text" disabled={locked} value={row.industryCode ?? ''} onChange={(event) => updateComparable(index, { industryCode: event.target.value })} style={input} /></td>
-                      <td colSpan={2} style={top}><input type="text" disabled={locked} value={row.location ?? ''} onChange={(event) => updateComparable(index, { location: event.target.value })} style={input} /></td>
-                      <td style={top}>
+                  <div
+                    key={row.id}
+                    style={{ display: 'grid', gridTemplateColumns: '36px minmax(0, 1fr)', gap: '0 8px', padding: '6px 6px 8px', background: shade, color: row.included ? undefined : '#94a3b8', borderTop: index === 0 ? '1px solid #e2e8f0' : undefined, borderBottom: '1px solid #e2e8f0' }}
+                  >
+                    <label style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', gridRow: 'span 2' }}>
+                      <span style={fieldLabel}>Use</span>
+                      <input type="checkbox" disabled={locked} checked={row.included} onChange={(event) => updateComparable(index, { included: event.target.checked })} style={{ margin: '4px 0 0' }} />
+                    </label>
+                    <div style={{ ...saleRow, gridTemplateColumns: '110px minmax(320px, 1fr) 90px 170px 110px 90px 90px 230px' }}>
+                      <label>
+                        <span style={fieldLabel}>Sale date</span>
+                        <input type="text" disabled={locked} placeholder="YYYY-MM-DD" value={row.saleDate ?? ''} onChange={(event) => updateComparable(index, { saleDate: event.target.value })} style={input} />
+                      </label>
+                      <label>
+                        <span style={fieldLabel}>Description</span>
+                        <input type="text" disabled={locked} value={row.description} onChange={(event) => updateComparable(index, { description: event.target.value })} style={input} />
+                      </label>
+                      <label>
+                        <span style={fieldLabel}>NAICS</span>
+                        <input type="text" disabled={locked} value={row.industryCode ?? ''} onChange={(event) => updateComparable(index, { industryCode: event.target.value })} style={input} />
+                      </label>
+                      <label>
+                        <span style={fieldLabel}>Location</span>
+                        <input type="text" disabled={locked} value={row.location ?? ''} onChange={(event) => updateComparable(index, { location: event.target.value })} style={input} />
+                      </label>
+                      <label>
+                        <span style={fieldLabel}>Asset or stock</span>
                         <select disabled={locked} value={row.saleStructure ?? ''} onChange={(event) => updateComparable(index, { saleStructure: event.target.value || null })} style={input}>
                           <option value="">—</option>
                           <option value="ASSET">Asset</option>
                           <option value="STOCK">Stock</option>
                         </select>
-                      </td>
-                      <td style={top}><NumberInput kind="percent" disabled={locked} value={row.downPaymentPct ?? ''} onChange={(next) => updateComparable(index, { downPaymentPct: next })} /></td>
-                      <td style={top}><NumberInput kind="percent" disabled={locked} value={row.sellerFinancedPct ?? ''} onChange={(next) => updateComparable(index, { sellerFinancedPct: next })} /></td>
-                      <td colSpan={2} style={top}>
-                        {!row.included && (
+                      </label>
+                      <label>
+                        <span style={fieldLabel}>Down payment</span>
+                        <NumberInput kind="percent" disabled={locked} value={row.downPaymentPct ?? ''} onChange={(next) => updateComparable(index, { downPaymentPct: next })} />
+                      </label>
+                      <label>
+                        <span style={fieldLabel}>Seller financed</span>
+                        <NumberInput kind="percent" disabled={locked} value={row.sellerFinancedPct ?? ''} onChange={(next) => updateComparable(index, { sellerFinancedPct: next })} />
+                      </label>
+                      {row.included ? (
+                        <div />
+                      ) : (
+                        <label>
+                          <span style={fieldLabel}>Reason excluded</span>
                           <input type="text" disabled={locked} placeholder="Why it is not comparable" value={row.exclusionReason ?? ''} onChange={(event) => updateComparable(index, { exclusionReason: event.target.value })} style={input} />
-                        )}
-                      </td>
-                    </tr>
-                    <tr style={rowStyle}>
-                      <td style={bottom}><NumberInput disabled={locked} value={row.revenue ?? ''} onChange={(next) => updateComparable(index, { revenue: next })} /></td>
-                      <td style={bottom}><NumberInput disabled={locked} value={row.sde ?? ''} onChange={(next) => updateComparable(index, { sde: next })} /></td>
-                      <td style={bottom}><NumberInput disabled={locked} value={row.ebitda ?? ''} onChange={(next) => updateComparable(index, { ebitda: next })} /></td>
-                      <td style={bottom}>
+                        </label>
+                      )}
+                    </div>
+                    <div style={{ ...saleRow, marginTop: '6px', gridTemplateColumns: '110px 110px 110px 110px 110px 105px 80px 115px 110px 70px 75px 70px minmax(60px, 1fr)' }}>
+                      <label>
+                        <span style={fieldLabel}>Revenue</span>
+                        <NumberInput disabled={locked} value={row.revenue ?? ''} onChange={(next) => updateComparable(index, { revenue: next })} />
+                      </label>
+                      <label>
+                        <span style={fieldLabel}>SDE</span>
+                        <NumberInput disabled={locked} value={row.sde ?? ''} onChange={(next) => updateComparable(index, { sde: next })} />
+                      </label>
+                      <label>
+                        <span style={fieldLabel}>EBITDA</span>
+                        <NumberInput disabled={locked} value={row.ebitda ?? ''} onChange={(next) => updateComparable(index, { ebitda: next })} />
+                      </label>
+                      <label>
+                        <span style={fieldLabel}>Sale price</span>
                         <NumberInput disabled={locked} value={row.price || ''} onChange={(next) => updateComparable(index, { price: next })} style={unpriced ? { borderColor: '#f59e0b' } : undefined} />
-                      </td>
-                      <td style={bottom}>
+                      </label>
+                      <label title="Whether this sale's price included inventory. Per setting follows the checkbox above.">
+                        <span style={fieldLabel}>Inventory in price</span>
                         <select
                           disabled={locked}
                           value={row.inventoryInPrice === null || row.inventoryInPrice === undefined ? '' : row.inventoryInPrice ? 'yes' : 'no'}
@@ -283,37 +283,55 @@ export default function MarketApproachTab({ engagement, snapshot, locked, saving
                           <option value="yes">Yes</option>
                           <option value="no">No</option>
                         </select>
-                      </td>
-                      <td style={bottom}><NumberInput disabled={locked} value={row.inventoryAmount ?? ''} onChange={(next) => updateComparable(index, { inventoryAmount: next })} /></td>
-                      <td style={{ ...bottom, textAlign: 'center' }}>
-                        <input type="checkbox" disabled={locked} checked={Boolean(row.realEstateInPrice)} onChange={(event) => updateComparable(index, { realEstateInPrice: event.target.checked })} style={{ margin: 0 }} />
-                      </td>
-                      <td style={bottom}><NumberInput disabled={locked || !row.realEstateInPrice} value={row.realEstateValue ?? ''} onChange={(next) => updateComparable(index, { realEstateValue: next })} /></td>
-                      <td
-                        style={{ ...bottomRight, fontWeight: adjusted && adjusted.price !== normalized?.price ? 600 : 400, color: unpriced || adjusted?.problem ? '#b45309' : undefined }}
-                        title={unpriced ? 'Enter the sale price; the tab cannot be saved without it' : adjusted?.problem ? 'Not used in the multiples; see the warnings below' : undefined}
-                      >
-                        {unpriced ? 'Needs price' : adjusted?.price !== null && adjusted?.price !== undefined ? money(adjusted.price) : adjusted?.problem ? 'Needs amount' : '—'}
-                      </td>
-                      <td style={bottomRight}>{ratio(normalized ? comparableMultiple(normalized, 'sde', preview.priceExcludesInventory) : null)}</td>
-                      <td style={bottomRight}>{ratio(normalized ? comparableMultiple(normalized, 'ebitda', preview.priceExcludesInventory) : null)}</td>
-                      <td style={bottomRight}>{ratio(normalized ? comparableMultiple(normalized, 'revenue', preview.priceExcludesInventory) : null)}</td>
-                      <td style={bottomRight}>
+                      </label>
+                      <label>
+                        <span style={fieldLabel}>Inventory</span>
+                        <NumberInput disabled={locked} value={row.inventoryAmount ?? ''} onChange={(next) => updateComparable(index, { inventoryAmount: next })} />
+                      </label>
+                      <label title="The sale price included real estate">
+                        <span style={{ ...fieldLabel, whiteSpace: 'nowrap' }}>Real estate in price</span>
+                        <span style={{ display: 'flex', height: '24px', alignItems: 'center', justifyContent: 'center' }}>
+                          <input type="checkbox" disabled={locked} checked={Boolean(row.realEstateInPrice)} onChange={(event) => updateComparable(index, { realEstateInPrice: event.target.checked })} style={{ margin: 0 }} />
+                        </span>
+                      </label>
+                      <label>
+                        <span style={fieldLabel}>Real estate value</span>
+                        <NumberInput disabled={locked || !row.realEstateInPrice} value={row.realEstateValue ?? ''} onChange={(next) => updateComparable(index, { realEstateValue: next })} />
+                      </label>
+                      <div title={unpriced ? 'Enter the sale price; the tab cannot be saved without it' : adjusted?.problem ? 'Not used in the multiples; see the warnings below' : 'Sale price with inventory put on the same basis as the other sales and real estate removed; the multiples use it'}>
+                        <span style={{ ...fieldLabel, textAlign: 'right' }}>Adjusted price</span>
+                        <div style={{ ...resultValue, fontWeight: adjusted && adjusted.price !== normalized?.price ? 600 : 400, color: unpriced || adjusted?.problem ? '#b45309' : undefined }}>
+                          {unpriced ? 'Needs price' : adjusted?.price !== null && adjusted?.price !== undefined ? money(adjusted.price) : adjusted?.problem ? 'Needs amount' : '—'}
+                        </div>
+                      </div>
+                      <div>
+                        <span style={{ ...fieldLabel, textAlign: 'right' }}>P/SDE</span>
+                        <div style={resultValue}>{ratio(normalized ? comparableMultiple(normalized, 'sde', preview.priceExcludesInventory) : null)}</div>
+                      </div>
+                      <div>
+                        <span style={{ ...fieldLabel, textAlign: 'right' }}>P/EBITDA</span>
+                        <div style={resultValue}>{ratio(normalized ? comparableMultiple(normalized, 'ebitda', preview.priceExcludesInventory) : null)}</div>
+                      </div>
+                      <div>
+                        <span style={{ ...fieldLabel, textAlign: 'right' }}>P/Rev</span>
+                        <div style={resultValue}>{ratio(normalized ? comparableMultiple(normalized, 'revenue', preview.priceExcludesInventory) : null)}</div>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'flex-end' }}>
                         {!locked && (
                           <button
                             type="button"
                             onClick={() => setComparables(comparables.filter((_, i) => i !== index))}
-                            style={{ border: 0, background: 'transparent', color: '#b91c1c', cursor: 'pointer', fontSize: '12px', fontWeight: 600 }}
+                            style={{ border: 0, background: 'transparent', color: '#b91c1c', cursor: 'pointer', fontSize: '12px', fontWeight: 600, height: '24px' }}
                           >
                             Remove
                           </button>
                         )}
-                      </td>
-                    </tr>
-                  </tbody>
+                      </div>
+                    </div>
+                  </div>
                 );
               })}
-            </table>
+            </div>
           </div>
         )}
       </div>
