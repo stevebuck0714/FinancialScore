@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { formatEstDateTime } from '@/lib/time/eastern';
 import CustomReportPreview from './CustomReportPreview';
 import type { SavedCustomReport } from './InsightsLibrary';
+import InsightsExplanation, { type InsightExplanation } from './InsightsExplanation';
 
 type ShowYourWork = {
   dataset: string;
@@ -23,8 +24,9 @@ type AskAnswer = {
   summary: string;
   spec: any;
   reportConfig: any;
-  preview: { rows?: any[]; tableRows?: any[]; tableColumns?: any[] };
+  preview: { rows?: any[]; tableRows?: any[]; tableColumns?: any[]; dataAsOf?: string | null };
   showYourWork: ShowYourWork;
+  explanation?: InsightExplanation;
 };
 
 type ThreadItem =
@@ -240,7 +242,11 @@ export default function InsightsAsk({
 
   const save = async () => {
     if (!latestAnswer || isSaving) return;
-    const reportConfig = { ...latestAnswer.reportConfig, title: titleDraft.trim() || latestAnswer.reportConfig.title };
+    const reportConfig = {
+      ...latestAnswer.reportConfig,
+      title: titleDraft.trim() || latestAnswer.reportConfig.title,
+      ...(latestAnswer.explanation ? { insightExplanation: latestAnswer.explanation } : {}),
+    };
     const dataKey = specDataKey(latestAnswer.spec);
     const duplicate = savedReports.find((report) => (
       report.id !== editTarget?.id && dataKey && specDataKey(report.config?.insightSpec) === dataKey
@@ -376,6 +382,15 @@ export default function InsightsAsk({
               <div style={{ padding: '14px' }}>
                 <div style={{ fontSize: '13px', color: '#475569' }}>{answer.summary}</div>
                 <CustomReportPreview config={answer.reportConfig} rows={preview.rows || []} tableRows={preview.tableRows || []} tableColumns={preview.tableColumns || []} currency={currency} locale={locale} />
+                <InsightsExplanation
+                  companyId={companyId}
+                  spec={answer.spec}
+                  explanation={answer.explanation || null}
+                  dataAsOf={preview.dataAsOf || null}
+                  onExplained={(explanation) => setThread((prev) => prev.map((entry) => (
+                    entry.id === item.id && entry.role === 'answer' ? { ...entry, answer: { ...entry.answer, explanation } } : entry
+                  )))}
+                />
                 <ShowYourWorkPanel work={answer.showYourWork} />
               </div>
             </div>

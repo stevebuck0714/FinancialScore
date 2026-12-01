@@ -33,6 +33,8 @@ async function main() {
   const { legacyConfigFingerprint, savedInsightSpec } = await import('../lib/corelytics-insights/spec/saved');
   const { checkPlannedSpec, extractPlannedSpec, normalizePlannedSpec } = await import('../lib/corelytics-insights/ai/planner');
   const { specToReportConfig, describeSpec } = await import('../lib/corelytics-insights/spec/display');
+  const { buildExplainInput, computeFacts, deterministicSummary } = await import('../lib/corelytics-insights/explain/facts');
+  const { unverifiedNumbers } = await import('../lib/corelytics-insights/explain/verify');
 
   const schema = readFileSync(path.join(process.cwd(), 'prisma', 'schema.prisma'), 'utf8');
   const models = parsePrismaModels(schema);
@@ -446,6 +448,93 @@ async function main() {
   });
   assert.equal(work.dateRange, 'Jan 1, 2026 – Mar 31, 2026');
   assert.equal(work.groupedBy, arDataset.fields.find((field) => field.key === 'customerName')?.label);
+
+  // Explain: facts are computed from the chart payload and formatted for verification.
+  const trendFacts = computeFacts({
+    kind: 'trend',
+    measures: [
+      { key: 'revenue', label: 'Revenue', format: 'currency' },
+      { key: 'grossMargin', label: 'Gross Margin', format: 'percent' },
+    ],
+    periods: [
+      { label: 'Jan 26', values: { revenue: 100000, grossMargin: 0.3 } },
+      { label: 'Feb 26', values: { revenue: 150000, grossMargin: 0.32 } },
+      { label: 'Mar 26', values: { revenue: 120000, grossMargin: 0.35 } },
+    ],
+  }, 'USD');
+  assert.ok(trendFacts.includes('Total Revenue across these periods was $370,000.'), 'trend total');
+  assert.ok(trendFacts.includes('Revenue in Mar 26 was down 20.0% from $150,000 in Feb 26.'), 'period-over-period change');
+  assert.ok(trendFacts.includes('Gross Margin averaged 32.3% across these periods.'), 'percent measures average instead of sum');
+  assert.ok(trendFacts.some((fact) => fact.includes('up 5.0 percentage points')), 'percent changes are in points');
+
+  const emptyTailFacts = computeFacts({
+    kind: 'trend',
+    measures: [{ key: 'revenue', label: 'Revenue', format: 'currency' }],
+    periods: [
+      { label: 'Jan 26', values: { revenue: 100000 } },
+      { label: 'Feb 26', values: { revenue: 110000 } },
+      { label: 'Mar 26', values: { revenue: 0 } },
+    ],
+  }, 'USD');
+  assert.ok(emptyTailFacts.includes('Mar 26 shows no amounts yet.'), 'empty trailing periods are called out');
+  assert.ok(emptyTailFacts.includes('Revenue in Feb 26 was up 10.0% from $100,000 in Jan 26.'), 'changes compare the last periods with data');
+  assert.ok(!emptyTailFacts.some((fact) => fact.includes('100.0%')), 'no false collapse to zero');
+
+  const rankingFacts = computeFacts({
+    kind: 'ranking',
+    measures: [{ key: 'amountDueHome', label: 'Amount Due', format: 'currency' }],
+    dimensionLabel: 'Customer',
+    items: [
+      { label: 'Acme', values: { amountDueHome: 50000 } },
+      { label: 'Beta', values: { amountDueHome: 30000 } },
+      { label: 'Gamma', values: { amountDueHome: 15000 } },
+      { label: 'Delta', values: { amountDueHome: 5000 } },
+    ],
+    limitReached: true,
+  }, 'USD');
+  assert.ok(rankingFacts.includes('The chart ranks the 4 customer values shown.'), 'limited rankings say they are partial');
+  assert.ok(rankingFacts.includes('Acme had the highest Amount Due at $50,000, 50.0% of that total.'), 'top share');
+  assert.ok(rankingFacts.includes('The top 3 together were $95,000, 95.0% of the total shown.'), 'top 3 share');
+  assert.equal(deterministicSummary(rankingFacts), rankingFacts.slice(0, 4).join(' '));
+
+  const detailFacts = computeFacts({
+    kind: 'detail',
+    measures: [{ key: 'contractValue', label: 'Contract Value', format: 'currency' }],
+    labelColumn: 'Order',
+    rows: [{ label: 'SO-1', values: { contractValue: 2000 } }, { label: 'SO-2', values: { contractValue: 8000 } }],
+    limitReached: false,
+  }, 'USD');
+  assert.deepEqual(detailFacts, [
+    'The table has 2 rows.',
+    'Contract Value totals $10,000 across the rows shown.',
+    'The largest Contract Value is $8,000 (Order: SO-2).',
+  ]);
+
+  // Explain: facts read the presented chart payload, not raw engine rows.
+  const rankingInput = buildExplainInput(arSpec.spec, {
+    columns: [
+      { key: 'customerName', label: 'Customer', role: 'dimension', type: 'text' },
+      { key: 'days90plus', label: '90+ Days', role: 'measure', type: 'currency', format: 'currency' },
+    ],
+    rows: [{ customerName: 'Acme', days90plus: 100 }],
+    meta: { datasetId: 'customer_open_invoices', mode: 'aggregate', resolvedDateRange: null, snapshotFrequency: null, rowCount: 1, dataAsOf: null, warnings: [] },
+  }, { tableRows: [{ name: 'Acme', values: { days90plus: 92 } }] }, false);
+  assert.equal(rankingInput?.kind, 'ranking');
+  assert.equal(rankingInput?.kind === 'ranking' ? rankingInput.items[0].values.days90plus : null, 92, 'converted payload values win');
+
+  // Explain: every number in the AI text must restate or round a fact.
+  const factList = ['Total Revenue across these periods was $1,923,456.', 'Revenue in Mar 26 was up 8.3% from $150,000 in Feb 26.'];
+  assert.deepEqual(unverifiedNumbers('Revenue totaled $1.9M, up 8% in March 2026.', factList), [], 'rounding and years are allowed');
+  assert.deepEqual(unverifiedNumbers('Revenue totaled $1,923,456 across 3 months.', factList), [], 'exact copies and small counts are allowed');
+  assert.deepEqual(unverifiedNumbers('Revenue totaled $2.4M, up 12%.', factList), ['$2.4M', '12%'], 'invented numbers are caught');
+  assert.deepEqual(unverifiedNumbers('Revenue was $150 thousand in February.', factList), [], 'word suffixes parse');
+  assert.deepEqual(unverifiedNumbers('Margin rose 8.3 points.', factList).length, 0, 'points compare as percentages');
+
+  // Explain: storing an explanation keeps the report on its saved spec.
+  assert.ok(
+    savedInsightSpec({ ...askConfig, insightExplanation: { text: 'x', source: 'ai', generatedAt: '2026-11-30T00:00:00.000Z', dataAsOf: null } }),
+    'explanations do not change the spec fingerprint'
+  );
 
   console.log('Corelytics Insights tests passed.');
 }

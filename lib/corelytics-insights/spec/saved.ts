@@ -4,9 +4,10 @@ import { validateSpec } from './validate';
 
 export const INSIGHT_SPEC_KEY = 'insightSpec';
 export const INSIGHT_SPEC_SOURCE_KEY = 'insightSpecSource';
+export const INSIGHT_EXPLANATION_KEY = 'insightExplanation';
 
 /** Keys that do not change the data a report returns. */
-const FINGERPRINT_IGNORED_KEYS = new Set([INSIGHT_SPEC_KEY, INSIGHT_SPEC_SOURCE_KEY, 'title', 'description']);
+const FINGERPRINT_IGNORED_KEYS = new Set([INSIGHT_SPEC_KEY, INSIGHT_SPEC_SOURCE_KEY, INSIGHT_EXPLANATION_KEY, 'title', 'description']);
 
 function stableStringify(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;

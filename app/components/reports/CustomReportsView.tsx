@@ -9,6 +9,7 @@ import InsightsLibrary, { type SavedCustomReport } from './InsightsLibrary';
 import InsightsAsk from './InsightsAsk';
 import InsightsDashboards from './InsightsDashboards';
 import PinToDashboard from './PinToDashboard';
+import InsightsExplanation, { isInsightExplanation } from './InsightsExplanation';
 import { fetchDashboards, type DashboardSummary } from './dashboardsApi';
 
 interface CustomReportsViewProps {
@@ -610,6 +611,23 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
                   <CustomReportPreview config={generatedConfig} rows={previewRows} tableRows={previewTableRows} tableColumns={previewTableColumns} currency={money.currency} locale={money.locale} />
                 )}
               </div>
+
+              {selectedSavedReport && generatedConfig.insightSpec && (
+                <InsightsExplanation
+                  key={selectedSavedReport.id}
+                  companyId={selectedCompanyId}
+                  reportId={selectedSavedReport.id}
+                  explanation={isInsightExplanation(generatedConfig.insightExplanation) ? generatedConfig.insightExplanation : null}
+                  dataAsOf={previewDataAsOf}
+                  onExplained={(explanation) => {
+                    const reportId = selectedSavedReport.id;
+                    setGeneratedConfig((config: any) => ({ ...(config || {}), insightExplanation: explanation }));
+                    setSavedReports((reports) => reports.map((report) => (
+                      report.id === reportId ? { ...report, config: { ...(report.config || {}), insightExplanation: explanation } } : report
+                    )));
+                  }}
+                />
+              )}
 
               {Array.isArray(generatedConfig.notes) && generatedConfig.notes.length > 0 && (
                 <div style={{ marginTop: '14px', padding: '12px 14px', borderRadius: '10px', background: '#f8fafc', color: '#475569', fontSize: '12px', lineHeight: 1.5 }}>

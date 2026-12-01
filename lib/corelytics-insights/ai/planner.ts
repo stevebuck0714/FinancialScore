@@ -4,6 +4,7 @@ import { formatEstDate } from '@/lib/time/eastern';
 import { FINANCIAL_DATASET_ID, getCatalogDataset, getCatalogField, getPlannerCatalog, type CatalogDataset } from '../catalog';
 import { SPEC_VERSION, type VisualizationSpec } from '../spec/schema';
 import { validateSpec } from '../spec/validate';
+import { insightsModel } from './model';
 
 export type PlannerInput = {
   companyId: string;
@@ -22,10 +23,6 @@ export type PlannerResult =
 
 const MAX_REPAIR_ATTEMPTS = 1;
 const MAX_HISTORY_MESSAGES = 6;
-
-function plannerModel(): string {
-  return process.env.OPENAI_MODEL_CUSTOM_REPORTS || process.env.OPENAI_MODEL_ASK || process.env.OPENAI_MODEL || 'gpt-4o';
-}
 
 const SYSTEM_PROMPT = [
   'You design one chart or table for a business analytics app. You never see the data, only the catalog of datasets and fields.',
@@ -142,7 +139,7 @@ async function callPlanner(input: PlannerInput, repair: { attempt: unknown; erro
   };
   const result = await createModelText({
     openai: getOpenAiClient(),
-    model: plannerModel(),
+    model: insightsModel(),
     temperature: 0.1,
     maxTokens: 1400,
     promptCaching: true,
