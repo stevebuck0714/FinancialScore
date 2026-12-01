@@ -327,6 +327,8 @@ model InsightDashboard {
   companyId       String
   createdByUserId String?
   name            String
+  // Applies to every widget: small | medium | wide.
+  size            String   @default("medium")
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -337,13 +339,12 @@ model InsightDashboard {
   @@index([companyId, updatedAt(sort: Desc)])
 }
 
-// A saved report pinned to a dashboard, by reference. size: small | medium | wide.
+// A saved report pinned to a dashboard, by reference.
 model InsightDashboardWidget {
   id          String   @id @default(cuid())
   dashboardId String
   reportId    String
   position    Int
-  size        String   @default("medium")
   createdAt   DateTime @default(now())
 
   dashboard InsightDashboard @relation(fields: [dashboardId], references: [id], onDelete: Cascade)

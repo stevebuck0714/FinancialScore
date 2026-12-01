@@ -17,9 +17,10 @@ export class DashboardInputError extends Error {
 export type DashboardSummary = {
   id: string;
   name: string;
+  size: WidgetSize;
   createdAt: string;
   updatedAt: string;
-  widgets: Array<{ reportId: string; size: WidgetSize; position: number }>;
+  widgets: Array<{ reportId: string; position: number }>;
 };
 
 function cleanName(value: unknown): string {
@@ -49,17 +50,19 @@ export async function listDashboards(companyId: string): Promise<DashboardSummar
     select: {
       id: true,
       name: true,
+      size: true,
       createdAt: true,
       updatedAt: true,
-      widgets: { orderBy: { position: 'asc' }, select: { reportId: true, size: true, position: true } },
+      widgets: { orderBy: { position: 'asc' }, select: { reportId: true, position: true } },
     },
   });
   return rows.map((row) => ({
     id: row.id,
     name: row.name,
+    size: normalizeWidgetSize(row.size),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
-    widgets: row.widgets.map((widget) => ({ ...widget, size: normalizeWidgetSize(widget.size) })),
+    widgets: row.widgets,
   }));
 }
 
@@ -74,6 +77,12 @@ export async function createDashboard(companyId: string, userId: string | null, 
 export async function renameDashboard(companyId: string, dashboardId: unknown, name: unknown): Promise<void> {
   const dashboard = await requireDashboard(companyId, dashboardId);
   await prisma.insightDashboard.update({ where: { id: dashboard.id }, data: { name: cleanName(name) } });
+}
+
+export async function resizeDashboard(companyId: string, dashboardId: unknown, size: unknown): Promise<void> {
+  const dashboard = await requireDashboard(companyId, dashboardId);
+  if (!WIDGET_SIZES.includes(size as WidgetSize)) throw new DashboardInputError('Unknown dashboard size.');
+  await prisma.insightDashboard.update({ where: { id: dashboard.id }, data: { size: size as WidgetSize } });
 }
 
 export async function deleteDashboard(companyId: string, dashboardId: unknown): Promise<void> {
@@ -111,11 +120,11 @@ export async function unpinReport(companyId: string, dashboardId: unknown, repor
   ]);
 }
 
-/** Saves widget order and sizes. The list must contain exactly the reports already pinned. */
+/** Saves widget order. The list must contain exactly the reports already pinned. */
 export async function saveLayout(companyId: string, dashboardId: unknown, layout: unknown): Promise<void> {
   const dashboard = await requireDashboard(companyId, dashboardId);
   if (!Array.isArray(layout)) throw new DashboardInputError('Layout must be a list of widgets.');
-  const next = layout.map((item: any) => ({ reportId: String(item?.reportId || ''), size: normalizeWidgetSize(item?.size) }));
+  const next = layout.map((item: any) => ({ reportId: String(item?.reportId || '') }));
   const existing = await prisma.insightDashboardWidget.findMany({
     where: { dashboardId: dashboard.id },
     select: { id: true, reportId: true },
@@ -129,7 +138,7 @@ export async function saveLayout(companyId: string, dashboardId: unknown, layout
   await prisma.$transaction([
     ...next.map((item, position) => prisma.insightDashboardWidget.update({
       where: { id: widgetIdByReport.get(item.reportId)! },
-      data: { position, size: item.size },
+      data: { position },
     })),
     prisma.insightDashboard.update({ where: { id: dashboard.id }, data: { updatedAt: new Date() } }),
   ]);

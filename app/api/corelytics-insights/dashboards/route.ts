@@ -8,6 +8,7 @@ import {
   listDashboards,
   pinReport,
   renameDashboard,
+  resizeDashboard,
   saveLayout,
   unpinReport,
 } from '@/lib/corelytics-insights/dashboards';
@@ -71,6 +72,9 @@ export async function PATCH(request: NextRequest) {
         break;
       case 'unpin':
         await unpinReport(companyId, body.dashboardId, body.reportId);
+        break;
+      case 'resize':
+        await resizeDashboard(companyId, body.dashboardId, body.size);
         break;
       case 'layout':
         await saveLayout(companyId, body.dashboardId, body.widgets);

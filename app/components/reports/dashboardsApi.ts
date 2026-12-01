@@ -37,7 +37,8 @@ export function updateDashboard(
   change:
     | { action: 'rename'; name: string }
     | { action: 'pin' | 'unpin'; reportId: string }
-    | { action: 'layout'; widgets: Array<{ reportId: string; size: WidgetSize }> }
+    | { action: 'resize'; size: WidgetSize }
+    | { action: 'layout'; widgets: Array<{ reportId: string }> }
 ) {
   return send('PATCH', BASE, { companyId, dashboardId, ...change });
 }

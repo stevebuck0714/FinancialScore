@@ -15,6 +15,7 @@ import {
 } from './dashboardsApi';
 
 const SIZE_SPAN: Record<WidgetSize, number> = { small: 2, medium: 3, wide: 6 };
+const SIZE_HEIGHT: Record<WidgetSize, number> = { small: 300, medium: 380, wide: 420 };
 
 const controlStyle: React.CSSProperties = {
   border: '1px solid #cbd5e1',
@@ -70,7 +71,6 @@ function DashboardWidget({
   isLast,
   disabled,
   onOpen,
-  onResize,
   onMove,
   onRemove,
 }: {
@@ -83,7 +83,6 @@ function DashboardWidget({
   isLast: boolean;
   disabled: boolean;
   onOpen: () => void;
-  onResize: (size: WidgetSize) => void;
   onMove: (offset: -1 | 1) => void;
   onRemove: () => void;
 }) {
@@ -106,15 +105,6 @@ function DashboardWidget({
           Data as of {preview.status === 'loading' ? '…' : (formatEstDateTime(preview.dataAsOf) || 'Not available')}
         </div>
         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center', paddingTop: '4px' }}>
-          <select
-            aria-label="Widget size"
-            value={size}
-            disabled={disabled}
-            onChange={(event) => onResize(event.target.value as WidgetSize)}
-            style={{ ...controlStyle, padding: '4px 6px', fontSize: '11px' }}
-          >
-            {WIDGET_SIZE_OPTIONS.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
-          </select>
           <button type="button" disabled={disabled || isFirst} onClick={() => onMove(-1)} style={{ ...smallButtonStyle, opacity: isFirst ? 0.5 : 1 }}>
             Move Earlier
           </button>
@@ -129,7 +119,7 @@ function DashboardWidget({
           </button>
         </div>
       </div>
-      <div ref={containerRef} style={{ height: '420px', overflow: 'auto', padding: '0 12px 12px' }}>
+      <div ref={containerRef} style={{ height: `${SIZE_HEIGHT[size]}px`, overflow: 'auto', padding: '0 12px 12px' }}>
         {preview.status === 'loading' && (
           <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94a3b8', fontSize: '12px' }}>Loading...</div>
         )}
@@ -222,9 +212,18 @@ export default function InsightsDashboards({
     const previous = dashboards;
     onDashboardsChange(dashboards.map((item) => (item.id === dashboard.id ? { ...item, widgets } : item)));
     void run(
-      () => updateDashboard(companyId, dashboard.id, { action: 'layout', widgets: widgets.map(({ reportId, size }) => ({ reportId, size })) }),
+      () => updateDashboard(companyId, dashboard.id, { action: 'layout', widgets: widgets.map(({ reportId }) => ({ reportId })) }),
       'Failed to save the dashboard layout'
     ).then((result) => {
+      if (!result) onDashboardsChange(previous);
+    });
+  };
+
+  const resizeDashboard = (size: WidgetSize) => {
+    if (!dashboard || size === dashboard.size) return;
+    const previous = dashboards;
+    onDashboardsChange(dashboards.map((item) => (item.id === dashboard.id ? { ...item, size } : item)));
+    void run(() => updateDashboard(companyId, dashboard.id, { action: 'resize', size }), 'Failed to save the chart size').then((result) => {
       if (!result) onDashboardsChange(previous);
     });
   };
@@ -236,11 +235,6 @@ export default function InsightsDashboards({
     if (target < 0 || target >= widgets.length) return;
     [widgets[index], widgets[target]] = [widgets[target], widgets[index]];
     saveLayout(widgets.map((widget, position) => ({ ...widget, position })));
-  };
-
-  const resizeWidget = (index: number, size: WidgetSize) => {
-    if (!dashboard) return;
-    saveLayout(dashboard.widgets.map((widget, position) => (position === index ? { ...widget, size } : widget)));
   };
 
   const removeWidget = (reportId: string) => {
@@ -268,6 +262,17 @@ export default function InsightsDashboards({
             <span style={controlLabelStyle}>Dashboard</span>
             <select value={dashboard.id} onChange={(event) => onSelectDashboard(event.target.value)} style={{ ...controlStyle, width: '100%' }}>
               {dashboards.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </label>
+          <label style={{ minWidth: '140px' }}>
+            <span style={controlLabelStyle}>Chart Size</span>
+            <select
+              value={dashboard.size}
+              disabled={isSaving}
+              onChange={(event) => resizeDashboard(event.target.value as WidgetSize)}
+              style={{ ...controlStyle, width: '100%' }}
+            >
+              {WIDGET_SIZE_OPTIONS.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
             </select>
           </label>
           <button type="button" onClick={rename} disabled={isSaving} style={headerButtonStyle}>
@@ -304,7 +309,7 @@ export default function InsightsDashboards({
             const report = reportsById.get(widget.reportId);
             if (!report) {
               return (
-                <div key={widget.reportId} style={{ gridColumn: `span ${SIZE_SPAN[widget.size]}`, border: '1px dashed #cbd5e1', borderRadius: '12px', padding: '14px', color: '#64748b', fontSize: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                <div key={widget.reportId} style={{ gridColumn: `span ${SIZE_SPAN[dashboard.size]}`, border: '1px dashed #cbd5e1', borderRadius: '12px', padding: '14px', color: '#64748b', fontSize: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
                   This report is not in the loaded Library list.
                   <button type="button" onClick={() => removeWidget(widget.reportId)} style={{ ...smallButtonStyle, border: '1px solid #fecaca', color: '#b91c1c' }}>
                     Remove
@@ -319,12 +324,11 @@ export default function InsightsDashboards({
                 companyId={companyId}
                 currency={currency}
                 locale={locale}
-                size={widget.size}
+                size={dashboard.size}
                 isFirst={index === 0}
                 isLast={index === dashboard.widgets.length - 1}
                 disabled={isSaving}
                 onOpen={() => onOpenReport(report)}
-                onResize={(size) => resizeWidget(index, size)}
                 onMove={(offset) => moveWidget(index, offset)}
                 onRemove={() => removeWidget(widget.reportId)}
               />
