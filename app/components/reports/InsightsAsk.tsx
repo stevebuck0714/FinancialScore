@@ -295,14 +295,14 @@ export default function InsightsAsk({
             Ask a question in plain language. Corelytics picks the data, builds the chart, and shows how every number was calculated.
           </div>
           {suggestions.length > 0 && (
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'nowrap', overflowX: 'auto' }}>
               {suggestions.map((suggestion) => (
                 <button
                   key={suggestion}
                   type="button"
                   onClick={() => void ask(suggestion)}
                   disabled={isAsking}
-                  style={{ border: '1px solid #cbd5e1', borderRadius: '999px', background: '#f8fafc', color: '#334155', padding: '6px 12px', fontSize: '12px', fontWeight: 700, cursor: isAsking ? 'not-allowed' : 'pointer' }}
+                  style={{ flexShrink: 0, whiteSpace: 'nowrap', border: '1px solid #cbd5e1', borderRadius: '999px', background: '#f8fafc', color: '#334155', padding: '6px 12px', fontSize: '12px', fontWeight: 700, cursor: isAsking ? 'not-allowed' : 'pointer' }}
                 >
                   {suggestion}
                 </button>

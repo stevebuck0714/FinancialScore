@@ -10,7 +10,7 @@ const SUGGESTIONS_BY_DATASET: Array<{ datasetId: string; question: string }> = [
   { datasetId: 'workforce_departments', question: 'Employees by department' },
 ];
 
-const MAX_SUGGESTIONS = 6;
+const MAX_SUGGESTIONS = 5;
 
 /** Starter questions for the datasets this company has data in. */
 export function suggestedQuestions(availableDatasetIds: Set<string>): string[] {
