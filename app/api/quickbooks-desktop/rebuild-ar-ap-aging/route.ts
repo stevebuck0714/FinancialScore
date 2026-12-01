@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { requireSiteAdminAuthorizedInforCompany } from '@/lib/infor-m3/route-guards';
 import { isQuickBooksDesktopFamily } from '@/lib/quickbooks-desktop/family';
-import { saveQuickBooksDesktopDetailOpenSnapshots } from '@/lib/quickbooks-desktop/operational-sync';
+import { loadStoredQbdRecords, saveQuickBooksDesktopDetailOpenSnapshots } from '@/lib/quickbooks-desktop/operational-sync';
 import type { QbDesktopOperationalPayload } from '@/lib/quickbooks-desktop/operational-sync';
 
 export const dynamic = 'force-dynamic';
@@ -35,19 +35,6 @@ function countApplied(records: Record<string, unknown>[]): number {
   return records.reduce((sum, record) => sum + asArray(record.AppliedToTxnRet).length, 0);
 }
 
-async function loadQbdRecords(companyId: string, requestName: string, endDate: string): Promise<Record<string, unknown>[]> {
-  const rows = await prisma.$queryRaw<Array<{ record: unknown }>>`
-    SELECT record || jsonb_build_object('__qbdFetchedAt', "createdAt") AS record
-    FROM "QuickBooksDesktopBackfillPage"
-    CROSS JOIN LATERAL jsonb_array_elements("payload"::jsonb) AS record
-    WHERE "companyId" = ${companyId}
-      AND "requestName" = ${requestName}
-      AND NULLIF(record->>'TxnDate', '')::date <= ${endDate}::date
-    ORDER BY "createdAt" ASC, "pageNumber" ASC
-  `;
-  return rows.map((row) => asRecord(row.record)).filter((row) => Object.keys(row).length > 0);
-}
-
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json().catch(() => ({}));
@@ -76,11 +63,11 @@ export async function POST(request: NextRequest) {
       billPaymentChecks,
       billPaymentCreditCards,
     ] = await Promise.all([
-      loadQbdRecords(companyId, 'InvoiceQuery', endDate),
-      loadQbdRecords(companyId, 'BillQuery', endDate),
-      loadQbdRecords(companyId, 'ReceivePaymentQuery', endDate),
-      loadQbdRecords(companyId, 'BillPaymentCheckQuery', endDate),
-      loadQbdRecords(companyId, 'BillPaymentCreditCardQuery', endDate),
+      loadStoredQbdRecords(companyId, 'InvoiceQuery', endDate),
+      loadStoredQbdRecords(companyId, 'BillQuery', endDate),
+      loadStoredQbdRecords(companyId, 'ReceivePaymentQuery', endDate),
+      loadStoredQbdRecords(companyId, 'BillPaymentCheckQuery', endDate),
+      loadStoredQbdRecords(companyId, 'BillPaymentCreditCardQuery', endDate),
     ]);
 
     if (!invoices.length && !bills.length) {

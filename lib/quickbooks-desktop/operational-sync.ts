@@ -1068,6 +1068,74 @@ export async function saveQuickBooksDesktopDetailOpenSnapshots(
   return recordsCreated;
 }
 
+export async function loadStoredQbdRecords(
+  companyId: string,
+  requestName: string,
+  endDate: string,
+): Promise<Array<Record<string, unknown>>> {
+  const rows = await prisma.$queryRaw<Array<{ record: unknown }>>`
+    SELECT record || jsonb_build_object('__qbdFetchedAt', "createdAt") AS record
+    FROM "QuickBooksDesktopBackfillPage"
+    CROSS JOIN LATERAL jsonb_array_elements("payload"::jsonb) AS record
+    WHERE "companyId" = ${companyId}
+      AND "requestName" = ${requestName}
+      AND NULLIF(record->>'TxnDate', '')::date <= ${endDate}::date
+    ORDER BY "createdAt" ASC, "pageNumber" ASC
+  `;
+  return rows
+    .map((row) => (row.record && typeof row.record === "object" && !Array.isArray(row.record) ? row.record : {}))
+    .filter((row) => Object.keys(row).length > 0) as Array<Record<string, unknown>>;
+}
+
+/**
+ * Every saved QBD invoice, bill, and payment through `endDate`. Open AR/AP
+ * snapshots must be built from this full ledger: a single pull only returns
+ * transactions dated or modified inside its window.
+ */
+export async function loadStoredQuickBooksDesktopLedgerPayload(
+  companyId: string,
+  startDate: string,
+  endDate: string,
+): Promise<QbDesktopOperationalPayload> {
+  const [invoices, bills, receivePayments, billPaymentChecks, billPaymentCreditCards] = await Promise.all([
+    loadStoredQbdRecords(companyId, "InvoiceQuery", endDate),
+    loadStoredQbdRecords(companyId, "BillQuery", endDate),
+    loadStoredQbdRecords(companyId, "ReceivePaymentQuery", endDate),
+    loadStoredQbdRecords(companyId, "BillPaymentCheckQuery", endDate),
+    loadStoredQbdRecords(companyId, "BillPaymentCreditCardQuery", endDate),
+  ]);
+  return {
+    asOfDate: endDate,
+    __qbdSourceDateRange: { startDate, endDate },
+    __qbdInvoices: invoices,
+    __qbdBills: bills,
+    __qbdReceivePayments: receivePayments,
+    __qbdBillPayments: [...billPaymentChecks, ...billPaymentCreditCards],
+  };
+}
+
+const toDateKey = (value: unknown): string =>
+  String(value || "").match(/^\d{4}-\d{2}-\d{2}/)?.[0] || "";
+
+async function withStoredQbdLedger(
+  companyId: string,
+  payload: QbDesktopOperationalPayload,
+): Promise<QbDesktopOperationalPayload> {
+  const range = payload.__qbdSourceDateRange || {};
+  const startDate = toDateKey(range.startDate);
+  const endDate = toDateKey(range.endDate || payload.asOfDate);
+  if (!startDate || !endDate) return payload;
+  const stored = await loadStoredQuickBooksDesktopLedgerPayload(companyId, startDate, endDate);
+  // Stored records go last so their __qbdFetchedAt version wins the dedupe.
+  return {
+    ...payload,
+    __qbdInvoices: [...(payload.__qbdInvoices || []), ...(stored.__qbdInvoices || [])],
+    __qbdBills: [...(payload.__qbdBills || []), ...(stored.__qbdBills || [])],
+    __qbdReceivePayments: [...(payload.__qbdReceivePayments || []), ...(stored.__qbdReceivePayments || [])],
+    __qbdBillPayments: [...(payload.__qbdBillPayments || []), ...(stored.__qbdBillPayments || [])],
+  };
+}
+
 export async function syncQuickBooksDesktopOperationalPayload(
   companyId: string,
   frequency: Frequency,
@@ -1159,7 +1227,7 @@ export async function syncQuickBooksDesktopOperationalPayload(
       recordsCreated += await saveQuickBooksDesktopDetailOpenSnapshots(
         companyId,
         frequency,
-        payload,
+        await withStoredQbdLedger(companyId, payload),
       );
     } else {
       recordsCreated += await saveAROpenInvoices(

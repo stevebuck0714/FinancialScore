@@ -1250,10 +1250,15 @@ export function projectWorkingCapitalForecast(params: ForecastProjectionInput): 
   }
   const scheduledOpeningArTotal = openingArInvoiceReceipts.reduce((sum, value) => sum + value, 0);
   const largestScheduledOpeningArWeek = Math.max(0, ...openingArInvoiceReceipts);
+  const openInvoiceTotal = historicalArInvoices.reduce((sum, invoice) => sum + Math.max(0, Number(invoice.amountDueHome || 0)), 0);
+  // An open-invoice list far smaller than AR is a partial snapshot. Scaling a
+  // few invoices up to the full balance turns their due dates into false spikes.
+  const openInvoicesCoverAr = openInvoiceTotal >= Math.max(0, Number(startingBalances.ar || 0)) * 0.5;
   // Some imports stamp nearly every invoice with the same due date. That is
   // not a usable receipt calendar (and creates a single-week cash spike), so
   // use the historical-sales cohort schedule instead.
   const useHistoricalArInvoiceSchedule =
+    openInvoicesCoverAr &&
     scheduledOpeningArTotal > 0 &&
     largestScheduledOpeningArWeek / scheduledOpeningArTotal < 0.6;
   const useHistoricalArSeededCadence =
