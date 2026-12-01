@@ -7,7 +7,7 @@ export const AI_USAGE_FEATURES = {
   ask_document: 'Ask Corelytics (documents)',
   period_review: 'Period Review',
   financial_score_insights: 'Corelytics Score insights',
-  custom_reports: 'Custom Reports',
+  custom_reports: 'Corelytics Insights',
   exec_briefing: 'Executive Briefing',
   market_context: 'Market Context',
   web_research: 'Web Research',

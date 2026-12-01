@@ -69,7 +69,7 @@ const AFFILIATE_ADD_ON_OPTIONS = [
   { key: 'dataRoom', label: 'Data Room' },
   { key: 'valuation', label: 'Valuation' },
   { key: 'digitalPresence', label: 'Digital Presence' },
-  { key: 'customReports', label: 'Custom Reports' },
+  { key: 'customReports', label: 'Corelytics Insights' },
 ];
 
 const CONSULTANT_CATEGORY_OPTIONS = [
@@ -2488,7 +2488,7 @@ export default function SiteAdminDashboard(props: any) {
       });
       const data = await response.json();
       if (!response.ok) {
-        throw new Error(data?.error || 'Failed to update Custom Reports setting');
+        throw new Error(data?.error || 'Failed to update Corelytics Insights setting');
       }
 
       setCompanies((prev: any[]) =>
@@ -2497,9 +2497,9 @@ export default function SiteAdminDashboard(props: any) {
           : prev
       );
 
-      alert(enabled ? 'Custom Reports enabled for this company.' : 'Custom Reports disabled for this company.');
+      alert(enabled ? 'Corelytics Insights enabled for this company.' : 'Corelytics Insights disabled for this company.');
     } catch (error: any) {
-      alert(error?.message || 'Failed to update Custom Reports setting');
+      alert(error?.message || 'Failed to update Corelytics Insights setting');
     } finally {
       setSavingCustomReportsCompanyId(null);
     }
@@ -10516,7 +10516,7 @@ export default function SiteAdminDashboard(props: any) {
                                               )}
                                             </div>
                                             <div style={{ display: 'grid', gridTemplateColumns: '150px minmax(0, 1fr) auto', alignItems: 'center', gap: '10px', padding: '10px', background: '#ecfeff', borderRadius: '6px', border: '1px solid #a5f3fc' }}>
-                                              <h6 style={{ fontSize: '14px', fontWeight: '700', color: '#155e75', margin: 0 }}>Custom Reports</h6>
+                                              <h6 style={{ fontSize: '14px', fontWeight: '700', color: '#155e75', margin: 0 }}>Corelytics Insights</h6>
                                               <div style={{ fontSize: '11px', color: '#475569' }}>
                                                 Status: {getCustomReportsEnabledByAdmin(company) ? 'Enabled' : 'Disabled'}
                                               </div>
@@ -10536,7 +10536,7 @@ export default function SiteAdminDashboard(props: any) {
                                                   gridRow: '1',
                                                 }}
                                               >
-                                                {getCustomReportsEnabledByAdmin(company) ? 'Disable Custom Reports' : 'Enable Custom Reports'}
+                                                {getCustomReportsEnabledByAdmin(company) ? 'Disable Corelytics Insights' : 'Enable Corelytics Insights'}
                                               </button>
                                             </div>
                                             <div style={{ display: 'grid', gridTemplateColumns: '150px minmax(0, 1fr) auto', alignItems: 'center', gap: '10px', padding: '10px', background: '#f0fdf4', borderRadius: '6px', border: '1px solid #86efac' }}>
@@ -14331,7 +14331,7 @@ export default function SiteAdminDashboard(props: any) {
                                     )}
                                   </div>
                                   <div style={{ display: 'grid', gridTemplateColumns: '150px minmax(0, 1fr) auto', alignItems: 'center', gap: '10px', padding: '10px', background: '#ecfeff', borderRadius: '6px', border: '1px solid #a5f3fc' }}>
-                                    <h4 style={{ fontSize: '14px', fontWeight: '600', color: '#155e75', margin: 0 }}>Custom Reports</h4>
+                                    <h4 style={{ fontSize: '14px', fontWeight: '600', color: '#155e75', margin: 0 }}>Corelytics Insights</h4>
                                     <div style={{ fontSize: '11px', color: '#475569' }}>
                                       Status: {getCustomReportsEnabledByAdmin(businessCompany) ? 'Enabled' : 'Disabled'}
                                     </div>
@@ -14351,7 +14351,7 @@ export default function SiteAdminDashboard(props: any) {
                                         gridRow: '1',
                                       }}
                                     >
-                                      {getCustomReportsEnabledByAdmin(businessCompany) ? 'Disable Custom Reports' : 'Enable Custom Reports'}
+                                      {getCustomReportsEnabledByAdmin(businessCompany) ? 'Disable Corelytics Insights' : 'Enable Corelytics Insights'}
                                     </button>
                                   </div>
                                   <div style={{ display: 'grid', gridTemplateColumns: '150px minmax(0, 1fr) auto', alignItems: 'center', gap: '10px', padding: '10px', background: '#f0fdf4', borderRadius: '6px', border: '1px solid #86efac' }}>

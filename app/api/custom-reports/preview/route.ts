@@ -28,12 +28,22 @@ export async function POST(request: NextRequest) {
     });
     const customReports = (company?.userDefinedAllocations as any)?.customReports || {};
     if (customReports.enabledByAdmin !== true) {
-      return NextResponse.json({ error: 'Custom Reports are disabled for this company.' }, { status: 403 });
+      return NextResponse.json({ error: 'Corelytics Insights is disabled for this company.' }, { status: 403 });
     }
 
     const savedSpecBody = await buildSavedSpecPreview(companyId, config);
     if (savedSpecBody) {
       return NextResponse.json(await presentCompanyJson(request, companyId, savedSpecBody));
+    }
+
+    if (body?.previewMode === 'thumbnail') {
+      return NextResponse.json({
+        rows: [],
+        tableColumns: [],
+        tableRows: [],
+        thumbnailUnavailable: true,
+        dataAsOf: await legacyConfigDataAsOf(companyId, config),
+      });
     }
 
     const result = await buildLegacyPreview(companyId, config, company);

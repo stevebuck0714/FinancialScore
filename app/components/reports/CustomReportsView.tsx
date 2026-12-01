@@ -1,24 +1,11 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Bar,
-  CartesianGrid,
-  Cell,
-  ComposedChart,
-  Legend,
-  Line,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import { useCompanyMoneyFormatter } from '@/app/hooks/useCompanyMoneyFormatter';
-import { formatMoney, formatMoneyCompact } from '@/lib/format/currency';
 import PageCurrencyBadge from '../PageCurrencyBadge';
 import { formatEstDateTime } from '@/lib/time/eastern';
+import CustomReportPreview, { formatDate } from './CustomReportPreview';
+import InsightsLibrary, { type SavedCustomReport } from './InsightsLibrary';
 
 type ReportType = 'line' | 'multi_line' | 'bar' | 'grouped_bar' | 'stacked_bar' | 'combo' | 'table' | 'pie';
 
@@ -27,21 +14,6 @@ interface CustomReportsViewProps {
   companyName?: string;
   industrySectorCategory?: string | null;
 }
-
-type SavedCustomReport = {
-  id: string;
-  title: string;
-  description?: string | null;
-  chartType?: string | null;
-  dataSource?: string | null;
-  config: any;
-  createdAt?: string;
-  updatedAt?: string;
-  createdBy?: {
-    name?: string | null;
-    email?: string | null;
-  } | null;
-};
 
 const reportTypes: Array<{ id: ReportType; label: string; description: string }> = [
   { id: 'line', label: 'Line Chart', description: 'Trend metrics over time.' },
@@ -53,33 +25,6 @@ const reportTypes: Array<{ id: ReportType; label: string; description: string }>
   { id: 'table', label: 'Table', description: 'Detailed rows for review and export.' },
   { id: 'pie', label: 'Pie Chart', description: 'Show proportional mix for one period.' },
 ];
-
-const seriesColors = ['#1F70C1', '#16a34a', '#f97316', '#7c3aed', '#dc2626', '#0891b2'];
-
-function formatValue(value: number, format?: string, currency: string = 'USD', locale?: string) {
-  if (format === 'percent') return `${(value * 100).toFixed(1)}%`;
-  if (format === 'unitCurrency') {
-    return formatMoney(Number(value || 0), { currency, locale, decimals: 2 });
-  }
-  if (format === 'currency') {
-    return formatMoneyCompact(Number(value || 0), { currency, locale });
-  }
-  return Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 1 });
-}
-
-function formatDate(value?: string) {
-  if (!value) return 'Not available';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'Not available';
-  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(date.getUTCDate()).padStart(2, '0');
-  const year = date.getUTCFullYear();
-  return `${month}/${day}/${year}`;
-}
-
-function createdByLabel(report: SavedCustomReport) {
-  return report.createdBy?.name || report.createdBy?.email || 'Unknown';
-}
 
 function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -145,270 +90,6 @@ async function readJsonResponse(response: Response, fallbackMessage: string) {
       .slice(0, 240);
     throw new Error(readableText || fallbackMessage);
   }
-}
-
-function getSeriesValue(row: any, field: string) {
-  return Number(row?.values?.[field] ?? 0);
-}
-
-function buildChartRows(rows: any[], series: any[]) {
-  return rows.map((row) => {
-    const chartRow: Record<string, any> = {
-      month: row.month,
-      monthDate: row.monthDate,
-    };
-    series.forEach((item: any) => {
-      chartRow[item.field] = getSeriesValue(row, item.field);
-    });
-    return chartRow;
-  });
-}
-
-function formatTooltipValue(
-  value: unknown,
-  name: unknown,
-  props: any,
-  series: any[],
-  currency: string = 'USD',
-  locale?: string
-) {
-  const field = props?.dataKey ? String(props.dataKey) : '';
-  const meta = series.find((item: any) => item.field === field);
-  return [formatValue(Number(value || 0), meta?.format, currency, locale), meta?.label || String(name || field)];
-}
-
-function CustomReportPreview({
-  config,
-  rows,
-  tableRows = [],
-  tableColumns = [],
-  currency = 'USD',
-  locale,
-}: {
-  config: any;
-  rows: any[];
-  tableRows?: any[];
-  tableColumns?: any[];
-  currency?: string;
-  locale?: string;
-}) {
-  const fmt = (value: number, format?: string) => formatValue(value, format, currency, locale);
-  const series = Array.isArray(config?.series) ? config.series : [];
-  const chartType = String(config?.chartType || 'line');
-  const hasRows = (chartType === 'table' && tableRows.length > 0) || (rows.length > 0 && series.length > 0);
-  const isDimensionRows = rows.length > 0 && rows.some((row) => row?.name || row?.dimension);
-  const primarySeries = series[0];
-  const dimensionChartRows = isDimensionRows
-    ? rows.map((row, index) => ({
-        name: String(row?.name || row?.dimension || `Item ${index + 1}`),
-        value: Number(row?.value ?? row?.values?.[primarySeries?.field] ?? 0),
-      }))
-    : [];
-
-  if (!hasRows) {
-    return (
-      <div style={{ marginTop: '18px', padding: '18px', border: '1px dashed #cbd5e1', borderRadius: '12px', color: '#64748b', fontSize: '13px' }}>
-        No preview data is available for this report yet.
-      </div>
-    );
-  }
-
-  if (chartType === 'table') {
-    if (tableRows.length > 0 && tableColumns.length > 0) {
-      return (
-        <div style={{ marginTop: '18px', overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '12px' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
-            <thead>
-              <tr style={{ background: '#f8fafc' }}>
-                {tableColumns.map((column: any) => (
-                  <th key={column.key} style={{ textAlign: column.type === 'metric' ? 'right' : 'left', padding: '10px', borderBottom: '1px solid #e2e8f0' }}>
-                    {column.label || column.key}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {tableRows.map((row: any, rowIndex: number) => (
-                <tr key={`${row.jobId || row.jobName || row.date || 'row'}-${rowIndex}`}>
-                  {tableColumns.map((column: any) => {
-                    const rawValue = column.type === 'metric' ? row?.values?.[column.key] : row?.[column.key];
-                    const value = column.type === 'metric'
-                      ? fmt(Number(rawValue || 0), column.format)
-                      : column.type === 'date'
-                        ? formatDate(String(rawValue || ''))
-                        : String(rawValue || '');
-                    return (
-                      <td key={column.key} style={{ padding: '9px 10px', borderBottom: '1px solid #f1f5f9', textAlign: column.type === 'metric' ? 'right' : 'left', color: '#334155', fontWeight: column.key === 'jobName' ? 700 : 400 }}>
-                        {value || '—'}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      );
-    }
-
-    return (
-      <div style={{ marginTop: '18px', overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '12px' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
-          <thead>
-            <tr style={{ background: '#f8fafc' }}>
-              <th style={{ textAlign: 'left', padding: '10px', borderBottom: '1px solid #e2e8f0' }}>Month</th>
-              {series.map((item: any) => (
-                <th key={item.field} style={{ textAlign: 'right', padding: '10px', borderBottom: '1px solid #e2e8f0' }}>{item.label || item.field}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.monthDate}>
-                <td style={{ padding: '9px 10px', borderBottom: '1px solid #f1f5f9', color: '#334155', fontWeight: 700 }}>{row.month}</td>
-                {series.map((item: any) => (
-                  <td key={item.field} style={{ padding: '9px 10px', borderBottom: '1px solid #f1f5f9', textAlign: 'right', color: '#334155' }}>
-                    {fmt(getSeriesValue(row, item.field), item.format)}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    );
-  }
-
-  if (chartType === 'pie') {
-    const values = isDimensionRows
-      ? dimensionChartRows.map((row, index) => ({
-          field: row.name,
-          name: row.name,
-          value: Math.max(0, row.value),
-          color: seriesColors[index % seriesColors.length],
-          format: primarySeries?.format,
-        }))
-      : (() => {
-          const latest = rows[rows.length - 1];
-          return series.map((item: any, index: number) => ({
-            ...item,
-            name: item.label || item.field,
-            value: Math.max(0, getSeriesValue(latest, item.field)),
-            color: seriesColors[index % seriesColors.length],
-          }));
-        })();
-
-    return (
-      <div style={{ marginTop: '18px', height: '340px', padding: '12px', border: '1px solid #e2e8f0', borderRadius: '12px', background: '#fff' }}>
-        <ResponsiveContainer width="100%" height="100%">
-          <PieChart>
-            <Tooltip formatter={(value: any, name: any, props: any) => (
-              isDimensionRows
-                ? [fmt(Number(value || 0), primarySeries?.format), String(name)]
-                : formatTooltipValue(value, name, props, values)
-            )} />
-            <Legend />
-            <Pie
-              data={values}
-              dataKey="value"
-              nameKey="name"
-              outerRadius={110}
-              label={(entry: any) => fmt(Number(entry.value || 0), entry.format || primarySeries?.format)}
-            >
-              {values.map((item: any) => (
-                <Cell key={item.field} fill={item.color} />
-              ))}
-            </Pie>
-          </PieChart>
-        </ResponsiveContainer>
-      </div>
-    );
-  }
-
-  if (isDimensionRows && (chartType === 'bar' || chartType === 'grouped_bar')) {
-    return (
-      <div style={{ marginTop: '18px', height: '380px', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '14px', background: '#fff' }}>
-        <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart data={dimensionChartRows} margin={{ top: 16, right: 24, bottom: 72, left: 22 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-            <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#64748b' }} angle={-35} textAnchor="end" interval={0} height={84} />
-            <YAxis tick={{ fontSize: 12, fill: '#64748b' }} tickFormatter={(value) => fmt(Number(value || 0), primarySeries?.format)} />
-            <Tooltip formatter={(value: any) => [fmt(Number(value || 0), primarySeries?.format), primarySeries?.label || primarySeries?.field || 'Value']} />
-            <Bar dataKey="value" name={primarySeries?.label || primarySeries?.field || 'Value'} fill={seriesColors[0]} radius={[4, 4, 0, 0]} />
-          </ComposedChart>
-        </ResponsiveContainer>
-      </div>
-    );
-  }
-
-  const chartRows = buildChartRows(rows, series);
-  const rightSeries = series.filter((item: any) => item.axis === 'right');
-  const barSeries = series.filter((item: any) => chartType === 'bar' || chartType === 'grouped_bar' || chartType === 'stacked_bar' || item.chartType === 'bar');
-  const lineSeries = series.filter((item: any) => chartType === 'line' || chartType === 'multi_line' || item.chartType === 'line');
-  const leftAxisFormat = (series.find((item: any) => item.axis !== 'right') || series[0])?.format;
-  const rightAxisFormat = rightSeries[0]?.format;
-
-  return (
-    <div style={{ marginTop: '18px', height: '380px', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '14px', background: '#fff' }}>
-      <ResponsiveContainer width="100%" height="100%">
-        <ComposedChart data={chartRows} margin={{ top: 16, right: rightSeries.length ? 54 : 24, bottom: 64, left: 22 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-          <XAxis
-            dataKey="month"
-            tick={{ fontSize: 11, fill: '#64748b' }}
-            interval={0}
-            angle={-45}
-            textAnchor="end"
-            height={64}
-            tickMargin={10}
-          />
-          <YAxis
-            yAxisId="left"
-            tick={{ fontSize: 12, fill: '#64748b' }}
-            tickFormatter={(value) => fmt(Number(value || 0), leftAxisFormat)}
-          />
-          {rightSeries.length > 0 && (
-            <YAxis
-              yAxisId="right"
-              orientation="right"
-              tick={{ fontSize: 12, fill: '#64748b' }}
-              tickFormatter={(value) => fmt(Number(value || 0), rightAxisFormat)}
-            />
-          )}
-          <Tooltip
-            formatter={(value: any, name: any, props: any) => formatTooltipValue(value, name, props, series, currency, locale)}
-            labelFormatter={(label) => String(label || '')}
-            labelStyle={{ color: '#0f172a', fontWeight: 700 }}
-          />
-          <Legend />
-          {barSeries.map((item: any, index: number) => (
-            <Bar
-              key={item.field}
-              dataKey={item.field}
-              name={item.label || item.field}
-              yAxisId={item.axis === 'right' ? 'right' : 'left'}
-              fill={seriesColors[index % seriesColors.length]}
-              stackId={chartType === 'stacked_bar' ? (item.stackGroup || 'stack') : undefined}
-              radius={[4, 4, 0, 0]}
-            />
-          ))}
-          {lineSeries.map((item: any, index: number) => (
-            <Line
-              key={item.field}
-              type="linear"
-              dataKey={item.field}
-              name={item.label || item.field}
-              yAxisId={item.axis === 'right' ? 'right' : 'left'}
-              stroke={seriesColors[(barSeries.length + index) % seriesColors.length]}
-              strokeWidth={3}
-              dot={{ r: 3 }}
-              activeDot={{ r: 6 }}
-            />
-          ))}
-        </ComposedChart>
-      </ResponsiveContainer>
-    </div>
-  );
 }
 
 export default function CustomReportsView({ selectedCompanyId }: CustomReportsViewProps) {
@@ -776,10 +457,10 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
       <div style={{ marginBottom: '20px', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap' }}>
         <div>
           <div style={{ fontSize: '18px', fontWeight: 800, color: '#1F70C1', textTransform: 'uppercase', letterSpacing: '0.08em', whiteSpace: 'nowrap' }}>
-            Custom Reports
+            Corelytics Insights
           </div>
           <p style={{ fontSize: '16px', fontWeight: 700, color: '#475569', margin: '8px 0 0', lineHeight: 1.45 }}>
-            Create reusable charts and tables from financial and operational data.
+            Create, save, and find charts and tables from your financial and operational data.
           </p>
         </div>
         <PageCurrencyBadge currency={money.currency} locale={money.locale} baseCurrency={money.baseCurrency} />
@@ -818,7 +499,7 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
                 cursor: 'pointer',
               }}
             >
-              Saved Reports
+              Library
             </button>
             {generatedConfig && (
               <button
@@ -960,77 +641,19 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
           )}
 
           {activeTab === 'saved' && (
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '14px' }}>
-                <div>
-                  <h2 style={{ fontSize: '18px', margin: 0, color: '#1e293b' }}>Saved Reports</h2>
-                  <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px' }}>Open a saved report to refresh it with current data.</div>
-                </div>
-                <button
-                  type="button"
-                  onClick={loadSavedReports}
-                  disabled={isLoadingSavedReports}
-                  style={{
-                    border: '1px solid #cbd5e1',
-                    borderRadius: '8px',
-                    background: '#fff',
-                    color: '#475569',
-                    padding: '7px 10px',
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    cursor: isLoadingSavedReports ? 'not-allowed' : 'pointer',
-                  }}
-                >
-                  Refresh
-                </button>
-              </div>
-              {savedReportsError && (
-                <div style={{ marginBottom: '10px', padding: '8px 10px', borderRadius: '8px', background: '#fef2f2', color: '#991b1b', fontSize: '12px', fontWeight: 700 }}>
-                  {savedReportsError}
-                </div>
-              )}
-              {isLoadingSavedReports && savedReports.length === 0 && (
-                <div style={{ color: '#64748b', fontSize: '13px' }}>Loading saved reports...</div>
-              )}
-              {!isLoadingSavedReports && savedReports.length === 0 && !savedReportsError && (
-                <div style={{ color: '#64748b', fontSize: '13px', lineHeight: 1.4, padding: '18px', border: '1px dashed #cbd5e1', borderRadius: '12px', background: '#f8fafc' }}>
-                  No saved reports yet. Generate a report, then save it here.
-                </div>
-              )}
-              {savedReports.length > 0 && (
-                <div style={{ border: '1px solid #e2e8f0', borderRadius: '12px', overflow: 'hidden' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 1.5fr) 120px 130px 150px 170px', gap: '12px', padding: '10px 12px', background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#64748b', fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                    <div>Report</div>
-                    <div>Type</div>
-                    <div>Date Created</div>
-                    <div>Created By</div>
-                    <div>Actions</div>
-                  </div>
-                  {savedReports.map((report) => (
-                    <div key={report.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 1.5fr) 120px 130px 150px 170px', gap: '12px', alignItems: 'center', padding: '12px', borderBottom: '1px solid #e2e8f0', background: selectedSavedReportId === report.id ? '#eff6ff' : '#fff' }}>
-                      <div>
-                        <div style={{ fontSize: '13px', fontWeight: 800, color: '#1e293b' }}>{report.title || 'Custom Report'}</div>
-                        <div style={{ fontSize: '11px', color: '#64748b', marginTop: '3px' }}>{report.dataSource || 'monthlyFinancial'}</div>
-                      </div>
-                      <div style={{ fontSize: '12px', color: '#334155', textTransform: 'capitalize' }}>{String(report.chartType || 'report').replace('_', ' ')}</div>
-                      <div style={{ fontSize: '12px', color: '#334155' }}>{formatDate(report.createdAt)}</div>
-                      <div style={{ fontSize: '12px', color: '#334155', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{createdByLabel(report)}</div>
-                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                        <button type="button" onClick={() => openSavedReport(report)} style={{ border: '1px solid #1F70C1', borderRadius: '7px', background: '#eff6ff', color: '#1F70C1', padding: '5px 8px', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}>
-                          Open
-                        </button>
-                        <button type="button" onClick={() => renameSavedReport(report)} style={{ border: '1px solid #cbd5e1', borderRadius: '7px', background: '#fff', color: '#475569', padding: '5px 8px', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}>
-                          Rename
-                        </button>
-                        <button type="button" onClick={() => deleteSavedReport(report)} style={{ border: '1px solid #fecaca', borderRadius: '7px', background: '#fff', color: '#b91c1c', padding: '5px 8px', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}>
-                          Delete
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            <InsightsLibrary
+              companyId={selectedCompanyId}
+              reports={savedReports}
+              isLoading={isLoadingSavedReports}
+              error={savedReportsError}
+              selectedReportId={selectedSavedReportId}
+              currency={money.currency}
+              locale={money.locale}
+              onRefresh={loadSavedReports}
+              onOpen={openSavedReport}
+              onRename={renameSavedReport}
+              onDelete={deleteSavedReport}
+            />
           )}
 
           {activeTab === 'view' && generatedConfig && (
@@ -1079,7 +702,7 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: '14px', alignItems: 'flex-start', flexWrap: 'wrap', marginBottom: '16px' }}>
                 <div>
                   <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '6px' }}>
-                    Custom Report
+                    Corelytics Insights
                   </div>
                   <h2 style={{ fontSize: '24px', color: '#0f172a', margin: '0 0 6px', lineHeight: 1.2 }}>
                     {generatedConfig.title || 'Generated Report'}

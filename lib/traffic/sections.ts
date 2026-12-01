@@ -9,7 +9,7 @@ export const TRAFFIC_SECTIONS = [
   { key: 'valuation', label: 'Valuation' },
   { key: 'business-valuation', label: 'Business Valuation' },
   { key: 'data-room', label: 'Data Room' },
-  { key: 'custom-reports', label: 'Custom Reports' },
+  { key: 'custom-reports', label: 'Corelytics Insights' },
   { key: 'report-packages', label: 'Report Packages' },
   { key: 'team-assessment', label: 'Team Assessment' },
 ] as const;

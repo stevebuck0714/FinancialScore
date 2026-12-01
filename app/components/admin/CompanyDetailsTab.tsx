@@ -73,7 +73,7 @@ export const ACCESSIBLE_SECTIONS: { id: string; label: string }[] = [
   { id: "management-assessment", label: "Team Assessment" },
   { id: "dataroom", label: "Data Room" },
   { id: "digital-presence", label: "Digital Presence" },
-  { id: "custom-reports", label: "Custom Reports" },
+  { id: "custom-reports", label: "Corelytics Insights" },
 ];
 
 // Quality of Earnings is granted user by user, so it is never part of the default access.

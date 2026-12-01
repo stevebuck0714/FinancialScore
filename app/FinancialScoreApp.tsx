@@ -2730,7 +2730,7 @@ function FinancialScorePage() {
       return;
     }
     if (view === 'custom-reports' && !isCustomReportsEnabledByAdmin) {
-      alert('Custom Reports are disabled for this company.');
+      alert('Corelytics Insights is disabled for this company.');
       return;
     }
 
@@ -15854,7 +15854,8 @@ function FinancialScorePage() {
                     margin: '16px 0 0 0',
                     cursor: 'pointer',
                     transition: 'color 0.2s',
-                    whiteSpace: 'nowrap',
+                    whiteSpace: 'normal',
+                    lineHeight: '1.25',
                   }}
                   onMouseEnter={(e) => {
                     e.currentTarget.style.color = '#1F70C1';
@@ -15863,7 +15864,7 @@ function FinancialScorePage() {
                     e.currentTarget.style.color = currentView === 'custom-reports' ? '#1F70C1' : '#334155';
                   }}
                 >
-                  {currentView === 'custom-reports' && '› '}CUSTOM REPORTS
+                  {currentView === 'custom-reports' && '› '}CORELYTICS INSIGHTS
                 </h3>
               )}
 
@@ -18269,14 +18270,14 @@ function FinancialScorePage() {
       )}
       {currentView === 'custom-reports' && selectedCompanyId && !isCustomReportsEnabledByAdmin && (
         <div style={{ maxWidth: '1400px', margin: '0 auto', padding: '64px 32px', textAlign: 'center' }}>
-          <h2 style={{ fontSize: '28px', fontWeight: '600', color: '#1e293b', marginBottom: '16px' }}>Custom Reports Disabled</h2>
-          <p style={{ fontSize: '16px', color: '#64748b', marginBottom: '12px' }}>Custom Reports are not enabled for this company.</p>
+          <h2 style={{ fontSize: '28px', fontWeight: '600', color: '#1e293b', marginBottom: '16px' }}>Corelytics Insights Disabled</h2>
+          <p style={{ fontSize: '16px', color: '#64748b', marginBottom: '12px' }}>Corelytics Insights is not enabled for this company.</p>
         </div>
       )}
       {currentView === 'custom-reports' && !selectedCompanyId && (
         <div style={{ maxWidth: '1400px', margin: '0 auto', padding: '64px 32px', textAlign: 'center' }}>
           <h2 style={{ fontSize: '28px', fontWeight: '600', color: '#1e293b', marginBottom: '16px' }}>No Company Selected</h2>
-          <p style={{ fontSize: '16px', color: '#64748b', marginBottom: '12px' }}>Please select a company to build custom reports.</p>
+          <p style={{ fontSize: '16px', color: '#64748b', marginBottom: '12px' }}>Please select a company to use Corelytics Insights.</p>
         </div>
       )}
 

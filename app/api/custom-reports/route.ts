@@ -4,6 +4,7 @@ import { randomUUID } from 'crypto';
 import prisma from '@/lib/prisma';
 import { auditForbiddenAccess } from '@/lib/audit-logger';
 import { requireAuth, validateCompanyAccess } from '@/lib/tenant-security';
+import { getReportDataset } from '@/lib/custom-reports/report-datasets';
 
 function normalizeTitle(value: unknown): string {
   return String(value || '').trim().replace(/\s+/g, ' ').slice(0, 120);
@@ -47,6 +48,7 @@ function serializeReport(row: CustomReportRow) {
     description: row.description,
     chartType: row.chartType,
     dataSource: row.dataSource,
+    datasetLabel: getReportDataset(row.config?.dataset)?.label || 'Financials',
     config: row.config,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -101,7 +103,7 @@ async function assertCustomReportsAccess(companyId: string, action: string) {
 
   const customReports = (company.userDefinedAllocations as any)?.customReports || {};
   if (customReports.enabledByAdmin !== true) {
-    return NextResponse.json({ error: 'Custom Reports are disabled for this company.' }, { status: 403 });
+    return NextResponse.json({ error: 'Corelytics Insights is disabled for this company.' }, { status: 403 });
   }
 
   return null;
