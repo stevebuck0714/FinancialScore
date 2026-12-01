@@ -17,6 +17,12 @@ export const INCOME_STATEMENT_BENCHMARK_DATASET_ID = 'income_statement_benchmark
 export const VENDOR_DUTIES_TARIFFS_DATASET_ID = 'vendor_duties_tariffs';
 export const PRODUCT_MONTHLY_REVENUE_DATASET_ID = 'product_monthly_revenue';
 export const PRODUCT_MONTHLY_FORECAST_DATASET_ID = 'product_monthly_forecast';
+export const HUBSPOT_DATASET_IDS = {
+  deals: 'hubspot_deals',
+  companies: 'hubspot_companies',
+  contacts: 'hubspot_contacts',
+  activities: 'hubspot_activities',
+} as const;
 
 /**
  * Fields that identify or describe a person, contact details, compensation, or
@@ -321,12 +327,51 @@ function buildProductMonthlyForecastDataset(): CatalogDataset {
   };
 }
 
+function buildHubSpotDataset(params: {
+  id: string;
+  datasetKey: string;
+  label: string;
+  description: string;
+  flow: boolean;
+  dimensions: Array<{ key: string; label: string; synonyms?: string[] }>;
+  measures: Array<{ key: string; label: string; type?: 'number' | 'currency'; synonyms?: string[] }>;
+}): CatalogDataset {
+  return {
+    id: params.id,
+    label: params.label,
+    description: params.description,
+    synonyms: ['hubspot', ...params.label.toLowerCase().split(' ')],
+    kind: 'table',
+    table: 'OperationalRecord',
+    dateField: 'recordDate',
+    fields: [
+      { key: 'recordDate', label: params.flow ? 'Activity date' : 'As of date', type: 'date', role: 'date', synonyms: ['date', 'month', 'period'], sensitivity: 'normal', aggregations: [] },
+      ...params.dimensions.map((field) => ({ key: field.key, label: field.label, type: 'text' as const, role: 'dimension' as const, synonyms: field.synonyms || [], sensitivity: 'normal' as const, aggregations: TEXT_AGGREGATIONS, sqlExpression: 'NULL' })),
+      ...params.measures.map((field) => ({ key: field.key, label: field.label, type: field.type || 'number', role: 'measure' as const, synonyms: field.synonyms || [], sensitivity: 'normal' as const, aggregations: NUMERIC_AGGREGATIONS, defaultAggregation: 'sum' as const, format: field.type === 'currency' ? 'currency' as const : 'number' as const, sqlExpression: 'NULL' })),
+    ],
+    entityFilters: [],
+    defaults: { columns: ['recordDate', ...params.dimensions.slice(0, 2).map((field) => field.key), ...params.measures.map((field) => field.key)], sort: [{ field: 'recordDate', direction: 'asc' }], limit: 120, maxLimit: 5000 },
+    supportsAggregate: true,
+    supportsDetail: false,
+    listed: true,
+    freshness: { kind: 'table_created_at', table: 'OperationalRecord' },
+  };
+}
+
+const hubSpotDatasets = [
+  buildHubSpotDataset({ id: HUBSPOT_DATASET_IDS.deals, datasetKey: 'hubspot.deals', label: 'HubSpot Deals', description: 'Current HubSpot pipeline deals, including stage, owner, status, amount, and deal count.', flow: false, dimensions: [{ key: 'dealName', label: 'Deal', synonyms: ['opportunity'] }, { key: 'pipeline', label: 'Pipeline' }, { key: 'stage', label: 'Stage' }, { key: 'owner', label: 'Owner', synonyms: ['sales rep'] }, { key: 'status', label: 'Status' }, { key: 'isOpen', label: 'Open' }, { key: 'isWon', label: 'Won' }, { key: 'isLost', label: 'Lost' }], measures: [{ key: 'amount', label: 'Deal amount', type: 'currency', synonyms: ['pipeline value'] }, { key: 'dealCount', label: 'Deal count', synonyms: ['deals'] }] }),
+  buildHubSpotDataset({ id: HUBSPOT_DATASET_IDS.companies, datasetKey: 'hubspot.companies', label: 'HubSpot Companies', description: 'Current HubSpot company records by industry, type, lifecycle stage, and activity.', flow: false, dimensions: [{ key: 'name', label: 'Company' }, { key: 'industry', label: 'Industry' }, { key: 'type', label: 'Type' }, { key: 'lifecycleStage', label: 'Lifecycle stage' }, { key: 'hasRecentActivity', label: 'Recent activity' }], measures: [{ key: 'companyCount', label: 'Company count', synonyms: ['accounts'] }] }),
+  buildHubSpotDataset({ id: HUBSPOT_DATASET_IDS.contacts, datasetKey: 'hubspot.contacts', label: 'HubSpot Contacts', description: 'Current HubSpot contacts without names or contact details, grouped by job title, location, lifecycle stage, and source.', flow: false, dimensions: [{ key: 'jobTitle', label: 'Job title' }, { key: 'state', label: 'State' }, { key: 'country', label: 'Country' }, { key: 'lifecycleStage', label: 'Lifecycle stage' }, { key: 'leadSource', label: 'Lead source' }], measures: [{ key: 'contactCount', label: 'Contact count', synonyms: ['contacts'] }] }),
+  buildHubSpotDataset({ id: HUBSPOT_DATASET_IDS.activities, datasetKey: 'hubspot.activities', label: 'HubSpot Sales Activities', description: 'HubSpot sales calls, meetings, and tasks by date, type, status, and owner.', flow: true, dimensions: [{ key: 'activityType', label: 'Activity type', synonyms: ['call', 'meeting', 'task'] }, { key: 'status', label: 'Status' }, { key: 'owner', label: 'Owner', synonyms: ['sales rep'] }], measures: [{ key: 'activityCount', label: 'Activity count', synonyms: ['activities'] }, { key: 'durationMinutes', label: 'Duration minutes', synonyms: ['duration'] }] }),
+];
+
 const catalog: CatalogDataset[] = [
   buildFinancialDataset(),
   buildIncomeStatementBenchmarkDataset(),
   buildVendorDutiesTariffsDataset(),
   buildProductMonthlyRevenueDataset(),
   buildProductMonthlyForecastDataset(),
+  ...hubSpotDatasets,
   ...reportDatasets.map(toCatalogDataset),
 ];
 const catalogById = new Map(catalog.map((dataset) => [dataset.id, dataset]));

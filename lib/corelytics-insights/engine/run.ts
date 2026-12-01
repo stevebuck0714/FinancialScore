@@ -15,6 +15,7 @@ import {
 } from '@/lib/custom-reports/legacy-preview';
 import {
   getCatalogField,
+  HUBSPOT_DATASET_IDS,
   INCOME_STATEMENT_BENCHMARK_DATASET_ID,
   PRODUCT_MONTHLY_FORECAST_DATASET_ID,
   PRODUCT_MONTHLY_REVENUE_DATASET_ID,
@@ -603,12 +604,56 @@ async function runProductMonthlyForecastSpec(spec: AggregateSpec, dataset: Catal
   return { columns: buildColumns(spec, dataset), rows: limited, meta: { datasetId: dataset.id, mode: 'aggregate', resolvedDateRange: resolvedRange(window), snapshotFrequency: null, rowCount: limited.length, dataAsOf: null, warnings: limited.length ? [] : ['No product forecast matched this request.'] } };
 }
 
+const HUBSPOT_DATASET_KEYS: Record<string, string> = {
+  [HUBSPOT_DATASET_IDS.deals]: 'hubspot.deals',
+  [HUBSPOT_DATASET_IDS.companies]: 'hubspot.companies',
+  [HUBSPOT_DATASET_IDS.contacts]: 'hubspot.contacts',
+  [HUBSPOT_DATASET_IDS.activities]: 'hubspot.activities',
+};
+
+async function runHubSpotSpec(spec: AggregateSpec, dataset: CatalogDataset, companyId: string): Promise<EngineResult> {
+  const datasetKey = HUBSPOT_DATASET_KEYS[dataset.id];
+  const source = await prisma.operationalDataset.findUnique({
+    where: { companyId_datasetKey: { companyId, datasetKey } },
+    select: { id: true },
+  });
+  if (!source) return { columns: buildColumns(spec, dataset), rows: [], meta: { datasetId: dataset.id, mode: 'aggregate', resolvedDateRange: null, snapshotFrequency: null, rowCount: 0, dataAsOf: null, warnings: ['No synced HubSpot data is available for this company.'] } };
+  const records = await prisma.operationalRecord.findMany({
+    where: { companyId, datasetId: source.id },
+    select: { recordDate: true, dimensions: true, measures: true },
+  });
+  const latest = records.reduce<Date | null>((value, row) => !value || row.recordDate > value ? row.recordDate : value, null);
+  let window: DateWindow | null = null;
+  if (spec.dateRange?.type === 'fixed') window = resolveFixedWindow(spec.dateRange.start, spec.dateRange.end);
+  else if (spec.dateRange?.type === 'relative' && latest) window = resolveRelativeWindow(spec.dateRange.amount, spec.dateRange.unit, spec.dateRange.anchor === 'today' ? estTodayAnchor() : latest);
+  const rows = records.map((record) => ({ recordDate: record.recordDate, ...((record.dimensions || {}) as Record<string, unknown>), ...((record.measures || {}) as Record<string, unknown>) }))
+    .filter((row) => (!window?.start || row.recordDate >= window.start) && (!window?.end || row.recordDate <= window.end) && matchesProductRevenueFilters(row, spec));
+  const dimension = spec.dimensions[0];
+  const groups = new Map<string, Array<Record<string, unknown>>>();
+  rows.forEach((row) => {
+    const period = spec.timeGrain ? (row.recordDate as Date).toISOString().slice(0, 10) : '';
+    const key = `${period}|${dimension ? String(row[dimension] ?? 'Unassigned') : ''}`;
+    groups.set(key, [...(groups.get(key) || []), row]);
+  });
+  const resultRows = Array.from(groups.values()).map((items) => {
+    const row: Record<string, EngineValue> = {};
+    if (spec.timeGrain) row[PERIOD_KEY] = (items[0].recordDate as Date).toISOString();
+    if (dimension) row[dimension] = String(items[0][dimension] ?? 'Unassigned');
+    spec.measures.forEach((measure) => row[measure.field] = aggregateProductRevenue(items.map((item) => Number(item[measure.field] || 0)), measure.aggregation));
+    return row;
+  });
+  const limit = Math.min(Math.max(spec.limit || dataset.defaults.limit, 1), dataset.defaults.maxLimit);
+  const limited = dimension && !spec.timeGrain ? resultRows.sort((left, right) => Number(right[spec.measures[0].field] || 0) - Number(left[spec.measures[0].field] || 0)).slice(0, limit) : resultRows;
+  return { columns: buildColumns(spec, dataset), rows: limited, meta: { datasetId: dataset.id, mode: 'aggregate', resolvedDateRange: resolvedRange(window), snapshotFrequency: null, rowCount: limited.length, dataAsOf: latest?.toISOString() || null, warnings: limited.length ? [] : ['No HubSpot records matched this request.'] } };
+}
+
 async function dispatch(spec: VisualizationSpec, dataset: CatalogDataset, companyId: string): Promise<EngineResult> {
   if (dataset.kind === 'financial') return runFinancialSpec(spec as AggregateSpec, dataset, companyId);
   if (dataset.id === INCOME_STATEMENT_BENCHMARK_DATASET_ID) return runIncomeStatementBenchmarkSpec(dataset, companyId);
   if (dataset.id === VENDOR_DUTIES_TARIFFS_DATASET_ID) return runVendorDutiesTariffsSpec(spec as AggregateSpec, dataset, companyId);
   if (dataset.id === PRODUCT_MONTHLY_REVENUE_DATASET_ID) return runProductMonthlyRevenueSpec(spec as AggregateSpec, dataset, companyId);
   if (dataset.id === PRODUCT_MONTHLY_FORECAST_DATASET_ID) return runProductMonthlyForecastSpec(spec as AggregateSpec, dataset, companyId);
+  if (dataset.id in HUBSPOT_DATASET_KEYS) return runHubSpotSpec(spec as AggregateSpec, dataset, companyId);
   if (usesLegacyBambooHr(dataset)) return runLegacyBambooHrSpec(spec as DetailSpec, dataset, companyId);
   if (usesLegacyProductDimension(spec, dataset)) return runLegacyProductSpec(spec as AggregateSpec, dataset, companyId);
   return runTableSpec(spec, dataset, companyId);

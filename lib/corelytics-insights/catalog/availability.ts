@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
-import { getCatalog } from './index';
+import { getCatalog, HUBSPOT_DATASET_IDS } from './index';
 
 function quoteIdentifier(name: string): Prisma.Sql {
   return Prisma.raw(`"${name.replace(/"/g, '""')}"`);
@@ -9,8 +9,9 @@ function quoteIdentifier(name: string): Prisma.Sql {
 /** Dataset ids that have at least one row (or a connected source) for this company. */
 export async function loadAvailableDatasetIds(companyId: string): Promise<Set<string>> {
   const catalog = getCatalog();
+  const hubSpotIds = new Set(Object.values(HUBSPOT_DATASET_IDS));
   const tables = Array.from(new Set(
-    catalog.filter((dataset) => dataset.kind === 'table' && dataset.table).map((dataset) => dataset.table as string)
+    catalog.filter((dataset) => dataset.kind === 'table' && dataset.table && !hubSpotIds.has(dataset.id)).map((dataset) => dataset.table as string)
   ));
   const probes = [
     ...tables.map((table) => Prisma.sql`
@@ -29,12 +30,20 @@ export async function loadAvailableDatasetIds(companyId: string): Promise<Set<st
       )
     `,
   ];
-  const rows = await prisma.$queryRaw<Array<{ source: string }>>(Prisma.sql`${Prisma.join(probes, ' UNION ALL ')}`);
+  const [rows, hubSpotDatasets] = await Promise.all([
+    prisma.$queryRaw<Array<{ source: string }>>(Prisma.sql`${Prisma.join(probes, ' UNION ALL ')}`),
+    prisma.operationalDataset.findMany({
+      where: { companyId, datasetKey: { in: ['hubspot.deals', 'hubspot.companies', 'hubspot.contacts', 'hubspot.activities'] }, rowCount: { gt: 0 } },
+      select: { datasetKey: true },
+    }),
+  ]);
   const sources = new Set(rows.map((row) => row.source));
+  const availableHubSpot = new Set(hubSpotDatasets.map((dataset) => `hubspot_${dataset.datasetKey.split('.')[1]}`));
 
   return new Set(catalog
     .filter((dataset) => {
       if (dataset.kind === 'financial') return sources.has('financial');
+      if (hubSpotIds.has(dataset.id)) return availableHubSpot.has(dataset.id);
       if (dataset.kind === 'table') return Boolean(dataset.table && sources.has(dataset.table));
       return sources.has('bamboohr');
     })
