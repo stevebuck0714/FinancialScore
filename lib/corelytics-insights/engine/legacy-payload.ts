@@ -1,3 +1,4 @@
+import { benchmarkReportFields } from '@/lib/benchmarks/insights-fields';
 import { financialReportFields } from '@/lib/custom-reports/report-data-catalog';
 import { getReportDataset } from '@/lib/custom-reports/report-datasets';
 import { monthLabel } from '@/lib/custom-reports/legacy-preview';
@@ -67,7 +68,7 @@ export function toLegacyPreviewPayload(spec: VisualizationSpec, dataset: Catalog
       tableColumns: [],
       tableRows: [],
       fields,
-      fieldCatalog: financialReportFields.filter((item) => fields.includes(item.field)),
+      fieldCatalog: [...financialReportFields, ...benchmarkReportFields].filter((item) => fields.includes(item.field)),
     };
   }
 

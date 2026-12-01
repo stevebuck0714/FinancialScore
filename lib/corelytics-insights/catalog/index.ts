@@ -1,3 +1,4 @@
+import { benchmarkReportFields, isIndustryBenchmarkField } from '@/lib/benchmarks/insights-fields';
 import { financialReportFields } from '@/lib/custom-reports/report-data-catalog';
 import { reportDatasets, type ReportDataset, type ReportDatasetColumn } from '@/lib/custom-reports/report-datasets';
 import type {
@@ -168,12 +169,29 @@ function buildFinancialDataset(): CatalogDataset {
       format: item.format,
       periodBehavior: FINANCIAL_PERIOD_BEHAVIOR[item.field] || 'flow',
     })),
+    ...benchmarkReportFields.map((item): CatalogField => {
+      const industry = isIndustryBenchmarkField(item.field);
+      return {
+        key: item.field,
+        label: item.label,
+        type: item.format === 'percent' ? 'percent' : 'number',
+        role: 'measure',
+        synonyms: industry
+          ? [item.label.toLowerCase(), 'industry', 'industry benchmark', 'peer', 'peers', 'industry average']
+          : [item.label.toLowerCase(), 'company ratio', 'common size'],
+        sensitivity: 'normal',
+        aggregations: ['sum'],
+        defaultAggregation: 'sum',
+        format: item.format,
+        periodBehavior: 'ratio',
+      };
+    }),
   ];
   return {
     id: FINANCIAL_DATASET_ID,
     label: 'Financial Metrics',
-    description: 'Monthly income statement and balance sheet metrics with derived gross profit, EBITDA, net income, and margins. Same source and formulas as the financial reports.',
-    synonyms: ['financials', 'income statement', 'p&l', 'profit and loss', 'balance sheet', 'ebitda', 'margin', 'revenue trend'],
+    description: 'Monthly income statement and balance sheet metrics with derived gross profit, EBITDA, net income, and margins. Same source and formulas as the financial reports. Also has industry benchmark comparisons ("bench_*" fields): the company\'s income statement lines as % of revenue, balance sheet lines as % of total assets, and financial ratios, each next to the matching industry benchmark ("bench_*_industry" fields) for the company\'s NAICS industry and asset-size bracket. Company benchmark values use trailing-12-month flows and month-end balances; industry values are 5-year figures and are the same every month.',
+    synonyms: ['financials', 'income statement', 'p&l', 'profit and loss', 'balance sheet', 'ebitda', 'margin', 'revenue trend', 'benchmark', 'industry', 'peers', 'common size', 'ratios'],
     kind: 'financial',
     dateField: 'monthDate',
     fields,

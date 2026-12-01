@@ -39,6 +39,7 @@ const SYSTEM_PROMPT = [
   '- mode "detail" for lists and line items: columns [field keys, at most 16], sort, limit (at most 500). Detail always uses visualization type "table".',
   `- ${FINANCIAL_DATASET_ID}: aggregate only, timeGrain "month", no dimensions, aggregation "sum", dateRange field "monthDate".`,
   '- visualization.type: line or multi_line for trends, bar for rankings and comparisons, pie for a mix across one dimension, combo for bars plus lines (set measure chartType and axis), stacked_bar with a shared stackGroup, table for detail.',
+  '- "vs industry", "vs peers" or "benchmark" requests: use the financial_metrics "bench_<metric>" field with its matching "bench_<metric>_industry" field as two measures in a multi_line trend.',
   '- Named customers, vendors, products, orders, and similar: add a filter {field: an entityFields field, operator: "contains", value: the name as the user wrote it}.',
   '- dateRange: {"type":"relative","amount":N,"unit":"month","anchor":"latest_data"} for "last N months" style requests; {"type":"fixed","start":"YYYY-MM-DD","end":"YYYY-MM-DD"} for named periods such as a year or quarter, using today\'s date to resolve "this year" or "last quarter". Omit dateRange when the user gives no period and the dataset is not a trend; default trends to the last 12 months.',
   '- title: short, under 60 characters. question: the user\'s request in their words.',

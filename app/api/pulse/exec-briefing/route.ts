@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createHash } from 'crypto';
 import prisma from '@/lib/prisma';
+import { loadCompanyBenchmarkContext } from '@/lib/benchmarks/company-benchmarks';
 import { auditForbiddenAccess } from '@/lib/audit-logger';
 import { getAiTransport, getOpenAiClient } from '@/lib/ai-gateway';
 import { createModelText } from '@/lib/openai-helpers';
@@ -1035,10 +1036,6 @@ function likelyMarginDriver(row: any): string {
   return 'margin mix';
 }
 
-function findBenchmark(benchmarks: any[], patterns: RegExp[]): any | null {
-  return benchmarks.find((benchmark) => patterns.some((pattern) => pattern.test(String(benchmark?.metricName || '')))) || null;
-}
-
 async function loadGoals(table: 'ExpenseGoal' | 'OperationalGoal', companyId: string) {
   try {
     return table === 'ExpenseGoal'
@@ -1681,15 +1678,6 @@ export async function GET(request: NextRequest) {
       sourceNotes = cachedSummary.sourceNotes;
     } else {
 
-    const industryGroupId = company?.industrySector ? String(company.industrySector) : null;
-    const benchmarks = industryGroupId
-      ? await prisma.industryBenchmark.findMany({
-          where: { industryId: industryGroupId },
-          select: { metricName: true, fiveYearValue: true, industryName: true, assetSizeCategory: true },
-          take: 250,
-        })
-      : [];
-
     const usePublishedMonthlyBooks = period === 'monthly' || period === 'quarterly' || period === 'annual' || isQuickBooksCompany;
     const loadRollingSalesSnapshots = period === 'daily' || period === 'weekly';
     const dfsMonthly = usePublishedMonthlyBooks
@@ -1961,15 +1949,25 @@ export async function GET(request: NextRequest) {
       .sort((a: any, b: any) => (a.bufferPct ?? 999) - (b.bufferPct ?? 999))
       .slice(0, 6);
 
-    const grossMarginBenchmark = findBenchmark(benchmarks, [/gross\s*margin/i]);
-    const ebitdaBenchmark = findBenchmark(benchmarks, [/ebitda/i, /operating\s*margin/i]);
-    const dsoBenchmark = findBenchmark(benchmarks, [/dso/i, /days\s*sales/i]);
-    const latestGrossMarginPct = pct(asNumber(latestFinancial?.revenue) - asNumber(latestFinancial?.cogsTotal), asNumber(latestFinancial?.revenue));
-    const benchmarkComparisons = [
-      grossMarginBenchmark && latestGrossMarginPct != null ? { metric: grossMarginBenchmark.metricName, actual: latestGrossMarginPct, benchmark: asNumber(grossMarginBenchmark.fiveYearValue), variance: latestGrossMarginPct - asNumber(grossMarginBenchmark.fiveYearValue) } : null,
-      ebitdaBenchmark && latestEbitdaMargin != null ? { metric: ebitdaBenchmark.metricName, actual: latestEbitdaMargin, benchmark: asNumber(ebitdaBenchmark.fiveYearValue), variance: latestEbitdaMargin - asNumber(ebitdaBenchmark.fiveYearValue) } : null,
-      dsoBenchmark && latestArSnapshot ? { metric: dsoBenchmark.metricName, actual: asNumber((latestArSnapshot as any).dso), benchmark: asNumber(dsoBenchmark.fiveYearValue), variance: asNumber((latestArSnapshot as any).dso) - asNumber(dsoBenchmark.fiveYearValue) } : null,
-    ].filter(Boolean);
+    const industryGroupId = company?.industrySector ? String(company.industrySector) : null;
+    const benchmarkContext = industryGroupId
+      ? await loadCompanyBenchmarkContext(
+          industryGroupId,
+          (completeMonthlyFinancials.length ? completeMonthlyFinancials : monthlyFinancials) as Array<Record<string, unknown>>,
+        )
+      : null;
+    const roundBenchmark = (value: number) => Math.round(value * 100) / 100;
+    const benchmarkComparisons = (benchmarkContext?.comparisons || [])
+      .filter((row) => row.company !== null && row.industry !== null)
+      .map((row) => ({
+        metric: row.label,
+        group: row.group,
+        unit: row.unit,
+        actual: roundBenchmark(row.company as number),
+        benchmark: roundBenchmark(row.industry as number),
+        variance: roundBenchmark((row.company as number) - (row.industry as number)),
+        higherIsBetter: row.higherIsBetter,
+      }));
     const briefingPulseAlerts = (pulseAlerts || []).filter((alert: any) => !isStoredArApAlert(alert));
     const includeOperatingDetailInBriefing = period !== 'daily';
     const dailyOpsCurrentDate =
@@ -2006,7 +2004,7 @@ export async function GET(request: NextRequest) {
         : null;
 
     facts = {
-      company: { name: company?.name || 'Company', industryGroupId, industryName: benchmarks[0]?.industryName || null, industrySectorCategory: sectorCategory },
+      company: { name: company?.name || 'Company', industryGroupId, industryName: benchmarkContext?.industryName || null, industrySectorCategory: sectorCategory },
       briefing: {
         period,
         periodLabel: periodDisplayName(period),
@@ -2105,9 +2103,11 @@ export async function GET(request: NextRequest) {
       dailyOperations,
       constructionOperations,
       benchmarks: {
-        loaded: includeOperatingDetailInBriefing ? benchmarks.length : 0,
+        industry: benchmarkContext?.industryName || null,
+        sizeBand: benchmarkContext?.sizeBand || null,
+        asOfMonth: benchmarkContext?.asOfMonth || null,
+        basis: 'actual is the company trailing 12 months (balances at asOfMonth); benchmark is the 5-year industry figure for the asset-size bracket. PCT values are percents: income statement lines are % of revenue, balance sheet lines % of total assets.',
         comparisons: includeOperatingDetailInBriefing ? benchmarkComparisons : [],
-        sample: includeOperatingDetailInBriefing ? benchmarks.slice(0, 25) : [],
       },
       goals: { expense: expenseGoals[0]?.goals || {}, operational: operationalGoals[0]?.goals || {} },
       unsupportedTopicRules: {
@@ -2130,7 +2130,7 @@ export async function GET(request: NextRequest) {
         dailyOperationsNotableCount: dailyOperations?.notableExceptions?.length || 0,
         inventoryDataAvailable: moduleProfile.genericSnapshots.inventory && inventorySnapshots.length > 0,
         constructionOperationsAvailable: Boolean(constructionOperations),
-        benchmarkDataAvailable: benchmarks.length > 0,
+        benchmarkDataAvailable: Boolean(benchmarkContext),
         dailyMode: effectiveDailyMode,
       },
       alerts: briefingPulseAlerts.slice(0, 12),
@@ -2166,7 +2166,7 @@ export async function GET(request: NextRequest) {
       constructionOperations ? sourceNote('Construction project portfolio data', constructionOperations.projectPortfolio?.summary?.jobCount || 1) : '',
       constructionOperations ? sourceNote('Construction commitments and forecast data', constructionOperations.commitmentsForecast?.summary?.jobCount || 1) : '',
       constructionOperations ? sourceNote('Construction billing and cash data', constructionOperations.billingCash?.summary?.jobCount || 1) : '',
-      sourceNote('Industry benchmark data', benchmarks.length),
+      sourceNote('Industry benchmark data', benchmarkContext?.industryLines.length || 0),
       sourceNote('Covenant data', covenantWatchlist.length),
     ].filter(Boolean);
     await writeDailySummary(companyId, persistedCacheDate, dataVersion, facts, sourceNotes).catch((summaryError) => {

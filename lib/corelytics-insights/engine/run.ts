@@ -2,6 +2,8 @@ import type { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { hashCacheParts, readDerivedApiCache, writeDerivedApiCache } from '@/lib/derived-api-cache';
 import { formatEstDate } from '@/lib/time/eastern';
+import { benchmarkValuesByMonth, isBenchmarkField } from '@/lib/benchmarks/insights-fields';
+import { shiftMonth } from '@/lib/business-valuation/fiscal-years';
 import {
   buildDatasetDimensionChartPreview,
   buildDatasetTablePreview,
@@ -223,6 +225,21 @@ function utcMonthKey(value: Date): string {
   return `${value.getUTCFullYear()}-${String(value.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
+/** Loads the 11 months before the first month too, so each month's trailing-12-month values are complete. */
+async function loadBenchmarkValues(companyId: string, monthKeys: string[]) {
+  if (monthKeys.length === 0) return new Map<string, Record<string, number | null>>();
+  const sorted = monthKeys.slice().sort();
+  const [lastYear, lastMonth] = sorted[sorted.length - 1].split('-').map(Number);
+  const [company, sourceRows] = await Promise.all([
+    prisma.company.findUnique({ where: { id: companyId }, select: { industrySector: true } }),
+    loadMonthlyFinancialContextRows(companyId, {
+      startDate: `${shiftMonth(sorted[0], -11)}-01`,
+      endDate: toYmd(new Date(Date.UTC(lastYear, lastMonth, 0))) || undefined,
+    }),
+  ]);
+  return benchmarkValuesByMonth(company?.industrySector ?? null, sourceRows, monthKeys);
+}
+
 async function runFinancialSpec(spec: AggregateSpec, dataset: CatalogDataset, companyId: string): Promise<EngineResult> {
   const range = spec.dateRange;
   let loaderRange: { startDate?: string; endDate?: string } | undefined;
@@ -259,10 +276,17 @@ async function runFinancialSpec(spec: AggregateSpec, dataset: CatalogDataset, co
     window = relative;
   }
 
+  const benchmarks = spec.measures.some((measure) => isBenchmarkField(measure.field))
+    ? await loadBenchmarkValues(companyId, months.map((month) => utcMonthKey(month.monthDate)))
+    : null;
+
   const rows = months.map((month) => {
     const row: Record<string, EngineValue> = { [PERIOD_KEY]: month.monthDate.toISOString() };
+    const monthBenchmarks = benchmarks?.get(utcMonthKey(month.monthDate));
     spec.measures.forEach((measure) => {
-      row[measure.field] = toNumberOrNull(month.values[measure.field]);
+      row[measure.field] = isBenchmarkField(measure.field)
+        ? monthBenchmarks?.[measure.field] ?? null
+        : toNumberOrNull(month.values[measure.field]);
     });
     return row;
   });

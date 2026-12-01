@@ -197,6 +197,7 @@ function buildSystemPrompt(params: { companyName: string; todayEst: string; data
     '- Prefer monthly_financials for month/year P&L and balance sheet questions; use operational datasets for customers, products, orders, inventory, AR/AP, vendors, GL detail.',
     '- Datasets named "<source>.<dataset>" come from connected operational systems (HR/payroll, CRM, field ops, spreadsheets); use them for headcount, payroll, pipeline, activity and other operational questions.',
     '- If a dataset has dataMode MOCK (or a result has dataNote), it is sample data: say the figures are sample data pending the live connection.',
+    '- Industry/peer/benchmark questions: use industryBenchmarks in the background context (company vs industry for the company\'s NAICS industry and asset-size bracket; income statement lines are % of revenue, balance sheet lines % of total assets, plus ratios). Name the industry and size bracket. Its company values are trailing-12-month; recompute from monthly_financials if the user asks about a different period.',
     '- Cross-check when two sources overlap (e.g. monthly_financials revenue vs customer_sales) and say which you used.',
     '- Freshness: state the as-of date of the data behind each key figure. If a dataset\'s daysSinceLatest is more than 7, or a month is on/after monthly_financials importedAt, say the figure is stale or partial and give the date; never present it as current or complete.',
     '',
@@ -239,6 +240,7 @@ function buildAgentContext(summary: Record<string, unknown>): Record<string, unk
     monthlyChanges: s.monthlyChanges ?? null,
     recentMonthlyTotals: monthlyTotals.slice(0, RECENT_MONTHS_IN_CONTEXT),
     kpiRatios: s.kpiDefinitions?.ratios ?? [],
+    industryBenchmarks: s.industryBenchmarks ?? null,
     ...(s.documentContext ? { documentContext: s.documentContext } : {}),
     ...(s.operationalWorkbookData ? { operationalWorkbookData: s.operationalWorkbookData } : {}),
   };

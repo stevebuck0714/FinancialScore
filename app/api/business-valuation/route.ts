@@ -29,12 +29,11 @@ import {
   ALL_ASSET_SIZES,
   assetSizeBand,
   computeBenchmarks,
-  industryCodeCandidates,
   normalizeBenchmarking,
   validateBenchmarking,
   type Benchmarking,
-  type IndustryTable,
 } from '@/lib/business-valuation/benchmarking';
+import { loadIndustryTable } from '@/lib/benchmarks/company-benchmarks';
 import { completeFiscalYears } from '@/lib/business-valuation/earnings-base';
 import { normalizeDebtService, validateDebtService, type DebtService } from '@/lib/business-valuation/debt-service';
 import { computeIndications } from '@/lib/business-valuation/indications';
@@ -89,24 +88,6 @@ async function assertStaffAccess(companyId: string, action: 'READ' | 'UPDATE') {
 async function userName(context: UserContext) {
   const user = await prisma.user.findUnique({ where: { id: context.userId }, select: { name: true } });
   return user?.name || context.email;
-}
-
-async function loadIndustryTable(code: string | null, sizeBand: string): Promise<IndustryTable> {
-  for (const candidate of industryCodeCandidates(code)) {
-    const rows = await prisma.industryBenchmark.findMany({
-      where: { industryId: candidate, assetSizeCategory: { in: Array.from(new Set([sizeBand, ALL_ASSET_SIZES])) } },
-      select: { industryName: true, metricName: true, assetSizeCategory: true, fiveYearValue: true },
-    });
-    if (rows.length > 0) {
-      return {
-        industryId: candidate,
-        industryName: rows[0].industryName,
-        sizeBand,
-        rows: rows.map(({ metricName, assetSizeCategory, fiveYearValue }) => ({ metricName, assetSizeCategory, fiveYearValue })),
-      };
-    }
-  }
-  return null;
 }
 
 /** Size band from total assets at the end of the latest complete fiscal year in the snapshot. */

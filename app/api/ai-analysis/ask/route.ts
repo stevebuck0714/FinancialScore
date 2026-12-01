@@ -7,10 +7,9 @@ import { appendTurnToThread } from '@/lib/ask-corelytics/threads';
 import prisma from '@/lib/prisma';
 import { requireAuth, validateCompanyAccess } from '@/lib/tenant-security';
 import { auditForbiddenAccess } from '@/lib/audit-logger';
-import { getBenchmarkValue } from '@/app/utils/data-processing';
 import { indexCompanyDocument } from '@/lib/company-documents/index-document';
 import { retrieveDocumentChunks } from '@/lib/company-documents/retrieve-chunks';
-import { calculateEbitda } from '@/lib/financial/ebitda';
+import { loadCompanyBenchmarkContext, type BenchmarkUnit, type CompanyBenchmarkContext } from '@/lib/benchmarks/company-benchmarks';
 import { createModelText } from '@/lib/openai-helpers';
 import type { AiUsageTag } from '@/lib/ai-usage/record';
 import { searchExternalWeb } from '@/lib/ask-corelytics/externalSearch';
@@ -34,95 +33,56 @@ type RatioSnapshot = {
   value: number | null;
   benchmark: number | null;
   unit: 'ratio' | 'percent' | 'days';
+  higherIsBetter: boolean | null;
 };
 
-function buildRatioSnapshot(month: any, benchmarks: any[]): RatioSnapshot[] {
-  if (!month) return [];
+const RATIO_UNITS: Record<BenchmarkUnit, RatioSnapshot['unit']> = { PCT: 'percent', RATIO: 'ratio', DAYS: 'days' };
 
-  const revenue = month.revenue || 0;
-  const cogs = month.cogsTotal || 0;
-  const grossProfit = revenue - cogs;
+/** KPI ratios plus EBIT and EBITDA margins, from trailing-12-month flows. Percents are fractions. */
+function buildRatioSnapshot(context: CompanyBenchmarkContext | null): RatioSnapshot[] {
+  if (!context) return [];
+  const toSnapshotValue = (value: number | null, unit: BenchmarkUnit) => (value === null ? null : unit === 'PCT' ? value / 100 : value);
+  return context.comparisons
+    .filter((row) => row.group === 'RATIO' || row.key === 'ebit' || row.key === 'ebitda')
+    .map((row) => ({
+      name: row.group === 'RATIO' ? row.label : `${row.label} margin`,
+      value: toSnapshotValue(row.company, row.unit),
+      benchmark: toSnapshotValue(row.industry, row.unit),
+      unit: RATIO_UNITS[row.unit],
+      higherIsBetter: row.higherIsBetter,
+    }));
+}
 
-  const ebitda = calculateEbitda(month);
-  const ebit = ebitda - (month.depreciationAmortization || 0);
-  const netProfit = ebit - (month.interestExpense || 0);
+const roundBenchmark = (value: number | null) => (value === null ? null : Math.round(value * 100) / 100);
 
-  const cash = month.cash || 0;
-  const ar = month.ar || 0;
-  const inventory = month.inventory || 0;
-  const otherCA = month.otherCA || 0;
-  const tca = month.tca || (cash + ar + inventory + otherCA);
-
-  const fixedAssets = month.fixedAssets || 0;
-  const otherNCA = month.otherNCA || 0;
-  const totalAssets = month.totalAssets || (tca + fixedAssets + otherNCA);
-
-  const ap = month.ap || 0;
-  const otherCL = month.otherCL || 0;
-  const locDebt = month.loc || 0;
-  const tcl = Math.max(month.tcl || 0, ap + otherCL + locDebt);
-
-  const ltDebt = month.ltDebt || 0;
-  const otherLTL = month.otherLTL || 0;
-  const totalLiabilities = Math.max(month.totalLiabilities || 0, tcl + ltDebt + otherLTL);
-
-  const equity = month.equity || (totalAssets - totalLiabilities);
-
-  const currentRatio = tcl > 0 ? tca / tcl : 0;
-  const quickRatio = tcl > 0 ? (tca - inventory) / tcl : 0;
-  const workingCapital = tca - tcl;
-
-  const invTurnover = inventory > 0 ? cogs / inventory : 0;
-  const arTurnover = ar > 0 ? revenue / ar : 0;
-  const apTurnover = ap > 0 ? cogs / ap : 0;
-  const daysInv = invTurnover > 0 ? 365 / invTurnover : 0;
-  const daysAR = arTurnover > 0 ? 365 / arTurnover : 0;
-  const daysAP = apTurnover > 0 ? 365 / apTurnover : 0;
-  const salesWC = workingCapital > 0 ? revenue / workingCapital : 0;
-
-  const interestCov = (month.interestExpense || 0) > 0 ? ebit / (month.interestExpense || 0) : 0;
-  const debtSvcCov = (ltDebt + tcl) > 0 ? (netProfit + (month.depreciationAmortization || 0)) / (ltDebt + tcl) : 0;
-  const cfToDebt = (ltDebt + tcl) > 0 ? netProfit / (ltDebt + tcl) : 0;
-
-  const debtToNW = equity > 0 ? totalLiabilities / equity : 0;
-  const fixedToNW = equity > 0 ? fixedAssets / equity : 0;
-  const leverage = equity > 0 ? totalAssets / equity : 0;
-
-  const totalAssetTO = totalAssets > 0 ? revenue / totalAssets : 0;
-  const roe = equity > 0 ? netProfit / equity : 0;
-  const roa = totalAssets > 0 ? netProfit / totalAssets : 0;
-  const ebitdaMargin = revenue > 0 ? ebitda / revenue : 0;
-  const ebitMargin = revenue > 0 ? ebit / revenue : 0;
-
-  const rows: Array<{ name: string; value: number; unit: RatioSnapshot['unit'] }> = [
-    { name: 'Current Ratio', value: currentRatio, unit: 'ratio' },
-    { name: 'Quick Ratio', value: quickRatio, unit: 'ratio' },
-    { name: 'Inventory Turnover', value: invTurnover, unit: 'ratio' },
-    { name: 'Receivables Turnover', value: arTurnover, unit: 'ratio' },
-    { name: 'Payables Turnover', value: apTurnover, unit: 'ratio' },
-    { name: 'Days Inventory', value: daysInv, unit: 'days' },
-    { name: 'Days Receivables', value: daysAR, unit: 'days' },
-    { name: 'Days Payables', value: daysAP, unit: 'days' },
-    { name: 'Sales/Working Capital', value: salesWC, unit: 'ratio' },
-    { name: 'Interest Coverage', value: interestCov, unit: 'ratio' },
-    { name: 'Debt Service Coverage', value: debtSvcCov, unit: 'ratio' },
-    { name: 'Cash Flow to Debt', value: cfToDebt, unit: 'ratio' },
-    { name: 'Debt/Net Worth', value: debtToNW, unit: 'ratio' },
-    { name: 'Fixed Assets/Net Worth', value: fixedToNW, unit: 'ratio' },
-    { name: 'Leverage Ratio', value: leverage, unit: 'ratio' },
-    { name: 'Total Asset Turnover', value: totalAssetTO, unit: 'ratio' },
-    { name: 'ROE', value: roe, unit: 'percent' },
-    { name: 'ROA', value: roa, unit: 'percent' },
-    { name: 'EBITDA/Revenue', value: ebitdaMargin, unit: 'percent' },
-    { name: 'EBIT/Revenue', value: ebitMargin, unit: 'percent' },
-  ];
-
-  return rows.map((row) => ({
-    name: row.name,
-    value: Number.isFinite(row.value) ? row.value : null,
-    benchmark: getBenchmarkValue(benchmarks, row.name),
-    unit: row.unit,
-  }));
+/** Company vs industry for every mapped line, plus every table line for the size bracket. */
+function serializeIndustryBenchmarks(context: CompanyBenchmarkContext | null) {
+  if (!context) return null;
+  return {
+    industryId: context.industryId,
+    industryName: context.industryName,
+    sizeBand: context.sizeBand,
+    asOfMonth: context.asOfMonth,
+    trailingMonths: context.trailingMonths,
+    units: 'PCT values are percents (12.5 = 12.5%): income statement lines are % of revenue, balance sheet lines are % of total assets. DAYS are days. RATIO values are plain ratios.',
+    basis: 'Company values use the trailing 12 months of flows (annualized when fewer months exist) and balances at asOfMonth. Industry values are 5-year figures for the company NAICS industry and asset-size bracket; industryUsedAllSizes means the bracket had no value so All Asset Sizes was used.',
+    comparisons: context.comparisons.map((row) => ({
+      group: row.group,
+      metric: row.label,
+      tableLine: row.tableMetrics.join(' + '),
+      unit: row.unit,
+      company: roundBenchmark(row.company),
+      industry: roundBenchmark(row.industry),
+      difference: roundBenchmark(row.difference),
+      higherIsBetter: row.higherIsBetter,
+      ...(row.industryUsedAllSizes ? { industryUsedAllSizes: true } : {}),
+    })),
+    industryLines: context.industryLines.map((line) => ({
+      line: line.metricName,
+      value: roundBenchmark(line.value),
+      ...(line.usedAllSizes ? { usedAllSizes: true } : {}),
+    })),
+  };
 }
 
 type ChangeSummary = {
@@ -1248,12 +1208,11 @@ function buildKpiPeersAnswer(params: {
   if (!citation || !ratios.length) return null;
 
   const below = ratios
-    .filter((row) => row.value != null && row.benchmark != null && Number.isFinite(row.value) && Number.isFinite(row.benchmark))
+    .filter((row) => row.higherIsBetter !== null && row.value != null && row.benchmark != null && Number.isFinite(row.value) && Number.isFinite(row.benchmark))
     .map((row) => {
       const value = Number(row.value);
       const benchmark = Number(row.benchmark);
-      // For days metrics and leverage-like ratios, higher can be worse; use name heuristics.
-      const higherIsWorse = /days|debt|leverage|liab/i.test(row.name);
+      const higherIsWorse = row.higherIsBetter === false;
       const worse = higherIsWorse ? value > benchmark : value < benchmark;
       const gap = higherIsWorse ? value - benchmark : benchmark - value;
       return { ...row, value, benchmark, worse, gap, higherIsWorse };
@@ -2195,7 +2154,7 @@ async function generateAskJson(params: {
         'When describing month-over-month changes, use internalSummary.monthlyChanges.direction and values.',
         'Answer the exact question asked with quantified results from internalSummary. Never substitute unrelated top-customer revenue lists, tenant/account dumps, or generic "sector-specific issues" language.',
         'For margin / gross profit / EBITDA driver questions: answer ONLY with quantified margin drivers from monthlySnapshot, monthlyChanges, and marginDrivers. Do not answer with top-customer revenue lists, tenant/account names, or generic sector module signals unless those rows include gross profit and gross margin percent that explain the margin change.',
-        'For KPI/peer questions: use kpiDefinitions.ratios and explicitly compare company value versus benchmark.',
+        'For KPI/peer/industry/benchmark questions: use industryBenchmarks (company vs industry for income statement % of revenue, balance sheet % of total assets, and ratios, in the company asset-size bracket) and kpiDefinitions.ratios. State the industry, the size bracket, and both values. industryBenchmarks.industryLines has every table line, including lines with no company match.',
         'For daily trend / cash-AR / concentration questions: use operationalTrends metrics with 14-day and 30-day changes.',
         'For COA/expense questions: use monthlySnapshot expense categories and monthlyHistory.',
         'For questions comparing specific months or years (e.g. "September 2026 vs September 2025", year-over-year), use monthlyTotalsHistory (monthDate is YYYY-MM). State both values and the $ and % change. If a requested month is missing, say so and give the available range.',
@@ -2652,16 +2611,13 @@ export async function runAskCorelyticsLegacy(
         'If the user names an entity/job/customer/product/location, match it against entitySearchHints and the relevant sector context before falling back.',
       ],
     };
-    const industryGroupId = company?.industrySector ? String(company.industrySector) : null;
-    const benchmarks = industryGroupId
-      ? await prisma.industryBenchmark.findMany({
-          where: { industryId: industryGroupId },
-          select: { metricName: true, fiveYearValue: true, industryName: true },
-          take: 200,
-        })
-      : [];
-    const industryGroupName = benchmarks.find((b) => b.industryName)?.industryName || null;
-    const ratioSnapshot = buildRatioSnapshot(latestMonth, benchmarks);
+    const benchmarkContext = company?.industrySector
+      ? await loadCompanyBenchmarkContext(company.industrySector, monthlyHistoryLong as unknown as Array<Record<string, unknown>>)
+      : null;
+    const industryGroupId = benchmarkContext?.industryId || (company?.industrySector ? String(company.industrySector) : null);
+    const industryGroupName = benchmarkContext?.industryName || null;
+    const ratioSnapshot = buildRatioSnapshot(benchmarkContext);
+    const industryBenchmarks = serializeIndustryBenchmarks(benchmarkContext);
     const platosClosetWorkbookContext = (await isPlatosClosetSourceEnabled(companyId))
       ? await getPlatosClosetAiContext({
           companyId,
@@ -2908,9 +2864,10 @@ export async function runAskCorelyticsLegacy(
               note: 'In this app, KPIs are the ratio metrics shown in the Ratios view.',
               asOfMonth: latestMonth?.monthDate || null,
               industryGroupId,
-              benchmarksAvailable: benchmarks.length,
+              sizeBand: benchmarkContext?.sizeBand || null,
               ratios: ratioSnapshot,
             },
+            industryBenchmarks,
             operationalWorkbookData: platosClosetWorkbookContext
               ? {
                   platosCloset: platosClosetWorkbookContext,

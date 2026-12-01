@@ -536,6 +536,82 @@ async function main() {
     'explanations do not change the spec fingerprint'
   );
 
+  // Benchmarks: trailing-12-month company values against the industry table, with size fallback.
+  const { buildBenchmarkComparisons, industryLinesForBand, monthlyValuesByMonth, sizeBandForTotalAssets, trailingSummary } = await import('../lib/benchmarks/company-benchmarks');
+  const { benchmarkReportFields } = await import('../lib/benchmarks/insights-fields');
+  const benchMonths = Array.from({ length: 12 }, (_, index) => ({
+    monthDate: new Date(Date.UTC(2026, index, 1)),
+    revenue: 100,
+    cogsTotal: 60,
+    expense: 25,
+    payroll: 10,
+    ar: 200,
+    totalAssets: 1000,
+    totalEquity: 400,
+  }));
+  const benchRows = monthlyValuesByMonth(benchMonths);
+  const fullYear = trailingSummary('2026-12', benchRows);
+  const halfYear = trailingSummary('2026-06', benchRows);
+  assert.equal(fullYear?.monthCount, 12);
+  assert.equal(halfYear?.monthCount, 6);
+  assert.equal(halfYear?.income.revenue, 1200, 'partial years are annualized');
+  assert.equal(trailingSummary('2027-01', benchRows), null, 'months without data have no values');
+  const benchTable = {
+    industryId: '23821',
+    industryName: 'Electrical Contractors',
+    sizeBand: '1m-5m',
+    rows: [
+      { metricName: 'Gross Profit', assetSizeCategory: '1m-5m', fiveYearValue: 35 },
+      { metricName: 'Salaries\u00a0and wages', assetSizeCategory: 'All Asset Sizes', fiveYearValue: 12 },
+      { metricName: "Days' Receivables", assetSizeCategory: '1m-5m', fiveYearValue: 45 },
+      { metricName: 'Repairs', assetSizeCategory: '1m-5m', fiveYearValue: 1.2 },
+    ],
+  };
+  const comparisons = new Map(buildBenchmarkComparisons(benchTable, fullYear).map((row) => [row.key, row]));
+  assert.equal(comparisons.get('grossProfit')?.company, 40);
+  assert.equal(comparisons.get('grossProfit')?.industry, 35);
+  assert.equal(comparisons.get('grossProfit')?.difference, 5);
+  assert.equal(comparisons.get('salaries')?.company, 10);
+  assert.equal(comparisons.get('salaries')?.industry, 12);
+  assert.equal(comparisons.get('salaries')?.industryUsedAllSizes, true, 'missing band values fall back to all asset sizes');
+  assert.equal(Math.round(comparisons.get('daysReceivables')?.company ?? 0), 61, 'days use annual revenue, not one month');
+  assert.equal(comparisons.get('receivables')?.company, 20, 'balance lines are % of total assets');
+  assert.equal(comparisons.get('rent')?.industry, null);
+  assert.deepEqual(industryLinesForBand(benchTable).map((line) => line.metricName), ["Days' Receivables", 'Gross Profit', 'Repairs', 'Salaries and wages'], 'every table line is listed');
+  assert.equal(sizeBandForTotalAssets(3_000_000), '1m-5m');
+  assert.equal(sizeBandForTotalAssets(0), '1m-5m', 'no total assets uses the Benchmarks page default');
+
+  // Benchmarks in Insights: company and industry fields on the financial dataset.
+  const financialDataset = getCatalogDataset(FINANCIAL_DATASET_ID)!;
+  for (const item of benchmarkReportFields) {
+    const field = financialDataset.fields.find((candidate) => candidate.key === item.field);
+    assert.ok(field, `${item.field} is in the financial dataset`);
+    assert.equal(field.periodBehavior, 'ratio', `${item.field} is not summed across periods`);
+  }
+  assert.ok(benchmarkReportFields.some((item) => item.field === 'bench_salaries_industry'));
+  const benchSpec = validateSpec({
+    specVersion: 1,
+    title: 'Salaries vs industry',
+    dataset: FINANCIAL_DATASET_ID,
+    mode: 'aggregate',
+    measures: [
+      { field: 'bench_salaries', aggregation: 'sum' },
+      { field: 'bench_salaries_industry', aggregation: 'sum' },
+    ],
+    dimensions: [],
+    timeGrain: 'month',
+    visualization: { type: 'multi_line' },
+  });
+  assert.ok(benchSpec.ok, `benchmark fields validate: ${benchSpec.ok ? '' : benchSpec.errors.join('; ')}`);
+  const { buildColumns } = await import('../lib/corelytics-insights/engine/run');
+  const { PERIOD_KEY } = await import('../lib/corelytics-insights/engine/sql');
+  const benchPayload = toLegacyPreviewPayload(benchSpec.spec, financialDataset, {
+    columns: buildColumns(benchSpec.spec, financialDataset),
+    rows: [{ [PERIOD_KEY]: '2026-12-01T00:00:00.000Z', 'bench_salaries': 0.1, 'bench_salaries_industry': 0.12 }],
+    meta: { datasetId: FINANCIAL_DATASET_ID, mode: 'aggregate', resolvedDateRange: null, snapshotFrequency: null, rowCount: 1, dataAsOf: null, warnings: [] },
+  } as any) as any;
+  assert.deepEqual(benchPayload.fieldCatalog.map((item: any) => item.format), ['percent', 'percent'], 'benchmark fields carry their labels and formats');
+
   console.log('Corelytics Insights tests passed.');
 }
 
