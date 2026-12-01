@@ -361,6 +361,7 @@ async function loadHistoricalArCollectionProfile(companyId: string) {
     if (!openInvoices.length && weeklyCollectionAmount <= 0) return null;
     return {
       paymentDaysAfterDue: Math.round(median(daysAfterDue) || 0),
+      paymentDaysAfterDueSamples: daysAfterDue,
       matchedPaymentCount: daysAfterDue.length,
       weeklyCollectionAmount: Math.round(weeklyCollectionAmount),
       openInvoices,
