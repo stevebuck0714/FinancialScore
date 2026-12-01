@@ -7,6 +7,9 @@ import { formatEstDateTime } from '@/lib/time/eastern';
 import CustomReportPreview, { formatDate } from './CustomReportPreview';
 import InsightsLibrary, { type SavedCustomReport } from './InsightsLibrary';
 import InsightsAsk, { type InsightsAskHandle } from './InsightsAsk';
+import InsightsDashboards from './InsightsDashboards';
+import PinToDashboard from './PinToDashboard';
+import { fetchDashboards, type DashboardSummary } from './dashboardsApi';
 
 type ReportType = 'line' | 'multi_line' | 'bar' | 'grouped_bar' | 'stacked_bar' | 'combo' | 'table' | 'pie';
 
@@ -80,7 +83,11 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
   const [savedReportsError, setSavedReportsError] = useState('');
   const [isLoadingSavedReports, setIsLoadingSavedReports] = useState(false);
   const [selectedSavedReportId, setSelectedSavedReportId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'builder' | 'saved' | 'view'>('builder');
+  const [activeTab, setActiveTab] = useState<'builder' | 'saved' | 'dashboards' | 'view'>('builder');
+  const [dashboards, setDashboards] = useState<DashboardSummary[]>([]);
+  const [dashboardsError, setDashboardsError] = useState('');
+  const [dashboardsCompanyId, setDashboardsCompanyId] = useState<string | null>(null);
+  const [selectedDashboardId, setSelectedDashboardId] = useState<string | null>(null);
   const selectedSavedReport = selectedSavedReportId
     ? savedReports.find((report) => report.id === selectedSavedReportId) || null
     : null;
@@ -104,6 +111,32 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
       setIsLoadingSavedReports(false);
     }
   }, [selectedCompanyId]);
+
+  const applyDashboardsResult = useCallback((companyId: string, result: { dashboards: DashboardSummary[] } | Error) => {
+    setDashboards(result instanceof Error ? [] : result.dashboards);
+    setDashboardsError(result instanceof Error ? result.message || 'Failed to load dashboards' : '');
+    setDashboardsCompanyId(companyId);
+  }, []);
+
+  const loadDashboards = useCallback(async () => {
+    if (!selectedCompanyId) return;
+    const result = await fetchDashboards(selectedCompanyId).catch((error: Error) => error);
+    applyDashboardsResult(selectedCompanyId, result);
+  }, [applyDashboardsResult, selectedCompanyId]);
+  const isLoadingDashboards = dashboardsCompanyId !== selectedCompanyId;
+
+  useEffect(() => {
+    if (!selectedCompanyId) return;
+    let cancelled = false;
+    fetchDashboards(selectedCompanyId)
+      .catch((error: Error) => error)
+      .then((result) => {
+        if (!cancelled) applyDashboardsResult(selectedCompanyId, result);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [applyDashboardsResult, selectedCompanyId]);
 
   useEffect(() => {
     setGeneratedConfig(null);
@@ -315,7 +348,9 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
   };
 
   const deleteSavedReport = async (report: SavedCustomReport) => {
-    if (!window.confirm(`Delete "${report.title || 'this report'}"?`)) return;
+    const pinnedOn = dashboards.filter((dashboard) => dashboard.widgets.some((widget) => widget.reportId === report.id)).length;
+    const pinnedNote = pinnedOn > 0 ? ` It will also be removed from ${pinnedOn} dashboard${pinnedOn === 1 ? '' : 's'}.` : '';
+    if (!window.confirm(`Delete "${report.title || 'this report'}"?${pinnedNote}`)) return;
     setSavedReportsError('');
     try {
       const response = await fetch(`/api/custom-reports?companyId=${encodeURIComponent(selectedCompanyId)}&reportId=${encodeURIComponent(report.id)}`, {
@@ -332,7 +367,7 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
         setPreviewTableRows([]);
         setPreviewTableColumns([]);
       }
-      await loadSavedReports();
+      await Promise.all([loadSavedReports(), loadDashboards()]);
     } catch (error: any) {
       setSavedReportsError(error?.message || 'Failed to delete report');
     }
@@ -416,6 +451,22 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
             >
               Library
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('dashboards')}
+              style={{
+                padding: '0 4px 10px',
+                border: 'none',
+                borderBottom: activeTab === 'dashboards' ? '3px solid #1F70C1' : '3px solid transparent',
+                background: 'transparent',
+                color: activeTab === 'dashboards' ? '#1F70C1' : '#64748b',
+                fontSize: '15px',
+                fontWeight: 800,
+                cursor: 'pointer',
+              }}
+            >
+              Insight Dashboards
+            </button>
             {generatedConfig && (
               <button
                 type="button"
@@ -467,6 +518,22 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
             />
           )}
 
+          {activeTab === 'dashboards' && (
+            <InsightsDashboards
+              companyId={selectedCompanyId}
+              currency={money.currency}
+              locale={money.locale}
+              reports={savedReports}
+              dashboards={dashboards}
+              isLoading={isLoadingDashboards}
+              loadError={dashboardsError}
+              selectedDashboardId={selectedDashboardId}
+              onSelectDashboard={setSelectedDashboardId}
+              onDashboardsChange={setDashboards}
+              onOpenReport={openSavedReport}
+            />
+          )}
+
           {activeTab === 'view' && generatedConfig && (
             <>
               <div className="custom-report-no-print" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end', marginBottom: '14px' }}>
@@ -490,6 +557,14 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
                   <button type="button" onClick={() => duplicateSavedReport(selectedSavedReport)} style={{ border: '1px solid #cbd5e1', borderRadius: '8px', background: '#fff', color: '#475569', padding: '8px 10px', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}>
                     Duplicate
                   </button>
+                )}
+                {selectedSavedReport && (
+                  <PinToDashboard
+                    companyId={selectedCompanyId}
+                    reportId={selectedSavedReport.id}
+                    dashboards={dashboards}
+                    onDashboardsChange={setDashboards}
+                  />
                 )}
                 <button type="button" onClick={exportReportPdf} style={{ border: '1px solid #1F70C1', borderRadius: '8px', background: '#eff6ff', color: '#1F70C1', padding: '8px 10px', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}>
                   Export PDF

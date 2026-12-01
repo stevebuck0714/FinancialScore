@@ -192,6 +192,7 @@ model Company {
   financialForecastInputSettings  FinancialForecastInputSettings?
   financialForecastBudgetArchives FinancialForecastBudgetArchive[]
   customReports                   CustomReport[]
+  insightDashboards               InsightDashboard[]
   askThreads                      AskThread[]
   sectionViews                    SectionView[]
   // expenseGoals              ExpenseGoal[]  // Doesn't exist in production DB
@@ -265,6 +266,7 @@ model User {
   uploadedDocuments          CompanyDocument[]   @relation("CompanyDocumentUploadedBy")
   uploadedDataRoomDocuments  DataRoomDocument[]  @relation("DataRoomDocumentUploadedBy")
   customReportsCreated       CustomReport[]      @relation("CustomReportCreatedBy")
+  insightDashboardsCreated   InsightDashboard[]  @relation("InsightDashboardCreatedBy")
   askThreadsOwned            AskThread[]         @relation("AskThreadOwner")
   askThreadSharesReceived    AskThreadShare[]    @relation("AskThreadShareRecipient")
   askThreadSharesSent        AskThreadShare[]    @relation("AskThreadShareSender")
@@ -311,11 +313,44 @@ model CustomReport {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  createdBy User?   @relation("CustomReportCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  company          Company                  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdBy        User?                    @relation("CustomReportCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  dashboardWidgets InsightDashboardWidget[]
 
   @@index([companyId, updatedAt(sort: Desc)])
   @@index([createdByUserId])
+}
+
+// Corelytics Insights dashboard: a named grid of saved reports, visible to everyone in the company.
+model InsightDashboard {
+  id              String   @id @default(cuid())
+  companyId       String
+  createdByUserId String?
+  name            String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  company   Company                  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdBy User?                    @relation("InsightDashboardCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  widgets   InsightDashboardWidget[]
+
+  @@index([companyId, updatedAt(sort: Desc)])
+}
+
+// A saved report pinned to a dashboard, by reference. size: small | medium | wide.
+model InsightDashboardWidget {
+  id          String   @id @default(cuid())
+  dashboardId String
+  reportId    String
+  position    Int
+  size        String   @default("medium")
+  createdAt   DateTime @default(now())
+
+  dashboard InsightDashboard @relation(fields: [dashboardId], references: [id], onDelete: Cascade)
+  report    CustomReport     @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@unique([dashboardId, reportId])
+  @@index([reportId])
 }
 
 // Ask Corelytics conversation thread. Auto-saved per user and company.

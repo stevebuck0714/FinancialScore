@@ -1,26 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import prisma from '@/lib/prisma';
-import { auditForbiddenAccess } from '@/lib/audit-logger';
-import { requireAuth, validateCompanyAccess } from '@/lib/tenant-security';
+import { requireAuth } from '@/lib/tenant-security';
 import { presentCompanyJson } from '@/lib/currency/api-response';
+import { assertInsightsAccess } from '@/lib/corelytics-insights/access';
 import { answerQuestion, AskInputError, loadAskSuggestions } from '@/lib/corelytics-insights/ask';
-
-async function assertInsightsAccess(companyId: string, action: string): Promise<NextResponse | null> {
-  if (!companyId) return NextResponse.json({ error: 'companyId is required' }, { status: 400 });
-  const hasAccess = await validateCompanyAccess(companyId);
-  if (!hasAccess) {
-    await auditForbiddenAccess('CorelyticsInsights', companyId, action);
-    return NextResponse.json({ error: 'Forbidden: Access to this company denied' }, { status: 403 });
-  }
-  const company = await prisma.company.findUnique({
-    where: { id: companyId },
-    select: { userDefinedAllocations: true },
-  });
-  if ((company?.userDefinedAllocations as any)?.customReports?.enabledByAdmin !== true) {
-    return NextResponse.json({ error: 'Corelytics Insights is disabled for this company.' }, { status: 403 });
-  }
-  return null;
-}
 
 function errorResponse(error: any, fallback: string) {
   const message = String(error?.message || fallback);

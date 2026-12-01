@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { formatEstDateLabel, formatEstDateTime } from '@/lib/time/eastern';
 import CustomReportPreview from './CustomReportPreview';
+import { useLazyReportPreview } from './useLazyReportPreview';
 
 export type SavedCustomReport = {
   id: string;
@@ -21,14 +22,6 @@ export type SavedCustomReport = {
 };
 
 type SortKey = 'updated' | 'created' | 'name';
-
-type Thumbnail = {
-  status: 'loading' | 'ready' | 'unavailable' | 'error';
-  rows: any[];
-  tableRows: any[];
-  tableColumns: any[];
-  dataAsOf: string | null;
-};
 
 const SORT_OPTIONS: Array<{ id: SortKey; label: string }> = [
   { id: 'updated', label: 'Recently updated' },
@@ -85,55 +78,12 @@ function LibraryCardThumbnail({
   locale?: string;
   onDataAsOf: (dataAsOf: string | null) => void;
 }) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const [isVisible, setIsVisible] = useState(false);
-  const [thumbnail, setThumbnail] = useState<Thumbnail>({ status: 'loading', rows: [], tableRows: [], tableColumns: [], dataAsOf: null });
-
-  useEffect(() => {
-    const node = containerRef.current;
-    if (!node) return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) {
-        setIsVisible(true);
-        observer.disconnect();
-      }
-    }, { rootMargin: '200px' });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    if (!isVisible) return;
-    let cancelled = false;
-    fetch('/api/custom-reports/preview', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ companyId, reportConfig: report.config || {}, previewMode: 'thumbnail' }),
-    })
-      .then((response) => response.json().then((data) => ({ ok: response.ok, data })))
-      .then(({ ok, data }) => {
-        if (cancelled) return;
-        const dataAsOf = typeof data?.dataAsOf === 'string' ? data.dataAsOf : null;
-        onDataAsOf(dataAsOf);
-        if (!ok || data?.previewError) {
-          setThumbnail({ status: 'error', rows: [], tableRows: [], tableColumns: [], dataAsOf });
-          return;
-        }
-        setThumbnail({
-          status: data?.thumbnailUnavailable ? 'unavailable' : 'ready',
-          rows: Array.isArray(data?.rows) ? data.rows : [],
-          tableRows: Array.isArray(data?.tableRows) ? data.tableRows : [],
-          tableColumns: Array.isArray(data?.tableColumns) ? data.tableColumns : [],
-          dataAsOf,
-        });
-      })
-      .catch(() => {
-        if (!cancelled) setThumbnail({ status: 'error', rows: [], tableRows: [], tableColumns: [], dataAsOf: null });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [isVisible, companyId, report.config, onDataAsOf]);
+  const { containerRef, preview: thumbnail } = useLazyReportPreview({
+    companyId,
+    config: report.config,
+    previewMode: 'thumbnail',
+    onDataAsOf,
+  });
 
   const placeholder = (text: string) => (
     <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94a3b8', fontSize: '12px', textAlign: 'center', padding: '0 12px' }}>
@@ -298,7 +248,7 @@ export default function InsightsLibrary({
       )}
       {!isLoading && reports.length === 0 && !error && (
         <div style={{ color: '#64748b', fontSize: '13px', lineHeight: 1.4, padding: '18px', border: '1px dashed #cbd5e1', borderRadius: '12px', background: '#f8fafc' }}>
-          No saved reports yet. Generate a report, then save it here.
+          No saved reports yet. Ask a question, then save the answer here.
         </div>
       )}
       {reports.length > 0 && visibleReports.length === 0 && (
