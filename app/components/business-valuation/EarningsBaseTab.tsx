@@ -17,6 +17,7 @@ import { normalizeDealTerms } from '@/lib/business-valuation/deal-terms';
 import { formatMonthKey } from '@/lib/business-valuation/fiscal-years';
 import NumberInput from './NumberInput';
 import { CARD, button, cardSubtitle, cardTitle, formColumns, formRow, formRowLabel, groupTitle, input, money, pendingNote, td, th } from './styles';
+import TabActions from './TabActions';
 
 type Props = {
   engagement: any;
@@ -105,7 +106,7 @@ export default function EarningsBaseTab({ engagement, snapshot, companyState, lo
             <div style={cardTitle}>Earnings base</div>
             <div style={cardSubtitle}>The earnings the income approach capitalizes, normalized for a buyer.</div>
           </div>
-          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <TabActions>
             {hasPending && <span style={pendingNote}>Unsaved changes</span>}
             <button
               type="button"
@@ -115,7 +116,7 @@ export default function EarningsBaseTab({ engagement, snapshot, companyState, lo
             >
               {saving === 'earnings' ? 'Saving…' : !hasPending && justSaved ? 'Saved' : 'Save'}
             </button>
-          </div>
+          </TabActions>
         </div>
 
         <div style={formColumns}>

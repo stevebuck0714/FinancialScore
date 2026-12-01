@@ -13,6 +13,7 @@ import {
   type IndustryTable,
 } from '@/lib/business-valuation/benchmarking';
 import { CARD, button, cardSubtitle, cardTitle, formColumns, formRow, formRowLabel, groupTitle, input, pendingNote, td, th } from './styles';
+import TabActions from './TabActions';
 
 type Props = {
   engagement: any;
@@ -68,7 +69,7 @@ export default function BenchmarkingTab({ engagement, snapshot, context, locked,
             <div style={cardTitle}>Benchmark sources</div>
             <div style={cardSubtitle}>The company is compared with the Corelytics industry table. Save records the whole Benchmarking tab.</div>
           </div>
-          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <TabActions>
             {hasPending && <span style={pendingNote}>Unsaved changes</span>}
             <button
               type="button"
@@ -78,7 +79,7 @@ export default function BenchmarkingTab({ engagement, snapshot, context, locked,
             >
               {saving === 'benchmarking' ? 'Saving…' : !hasPending && justSaved ? 'Saved' : 'Save'}
             </button>
-          </div>
+          </TabActions>
         </div>
         <div style={formColumns}>
           <div>

@@ -14,6 +14,7 @@ import { normalizeDealTerms } from '@/lib/business-valuation/deal-terms';
 import { formatMonthKey } from '@/lib/business-valuation/fiscal-years';
 import { formatEstDateLabel, formatEstDateTime } from '@/lib/time/eastern';
 import { CARD, button, cardSubtitle, cardTitle, formColumns, formRow, formRowLabel, groupTitle, input, pendingNote, td } from './styles';
+import TabActions from './TabActions';
 
 type Props = {
   engagement: any;
@@ -141,7 +142,7 @@ export default function DiligenceTab({ engagement, snapshot, companyName, docume
             <div style={cardTitle}>Management interview and site visit</div>
             <div style={cardSubtitle}>Save records the whole Diligence tab.</div>
           </div>
-          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <TabActions>
             {hasPending && <span style={pendingNote}>Unsaved changes</span>}
             {saveError && <span style={{ ...pendingNote, color: '#b91c1c' }}>{saveError}</span>}
             <button
@@ -152,7 +153,7 @@ export default function DiligenceTab({ engagement, snapshot, companyName, docume
             >
               {saving === 'diligence' ? 'Saving…' : !hasPending && justSaved ? 'Saved' : 'Save'}
             </button>
-          </div>
+          </TabActions>
         </div>
 
         <div style={formColumns}>

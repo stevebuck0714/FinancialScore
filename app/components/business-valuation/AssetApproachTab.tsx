@@ -16,6 +16,7 @@ import {
 import { formatMonthKey } from '@/lib/business-valuation/fiscal-years';
 import NumberInput from './NumberInput';
 import { CARD, button, cardSubtitle, cardTitle, input, money, pendingNote, td, th } from './styles';
+import TabActions from './TabActions';
 
 type Props = {
   engagement: any;
@@ -121,7 +122,7 @@ export default function AssetApproachTab({ engagement, snapshot, locked, saving,
               Adjusted net assets{result.month ? `, book balances as of ${formatMonthKey(result.month)}` : ''}. Outside appraisals come from the Deal Terms tab.
             </div>
           </div>
-          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <TabActions>
             {hasPending && <span style={pendingNote}>Unsaved changes</span>}
             <button
               type="button"
@@ -131,7 +132,7 @@ export default function AssetApproachTab({ engagement, snapshot, locked, saving,
             >
               {saving === 'asset' ? 'Saving…' : !hasPending && justSaved ? 'Saved' : 'Save'}
             </button>
-          </div>
+          </TabActions>
         </div>
 
         <div style={{ display: 'flex', gap: '20px', marginBottom: '6px' }}>

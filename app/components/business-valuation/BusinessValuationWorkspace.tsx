@@ -10,6 +10,7 @@ import {
 } from '@/lib/business-valuation/engagement';
 import { FISCAL_YEAR_END_MONTHS } from '@/lib/company/fiscal-year-end';
 import { CARD, button, cardSubtitle, cardTitle, fieldLabel, formColumns, formRow, formRowLabel, groupTitle, input, money, td, th } from './styles';
+import TabActions, { TabActionsSlot } from './TabActions';
 import DealTermsTab from './DealTermsTab';
 import EarningsBaseTab from './EarningsBaseTab';
 import IncomeApproachTab from './IncomeApproachTab';
@@ -201,6 +202,7 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [actionSlot, setActionSlot] = useState<HTMLDivElement | null>(null);
   const [pending, setPending] = useState<Record<string, unknown>>({});
   const [saved, setSaved] = useState(false);
   const requestVersion = useRef(0);
@@ -413,11 +415,14 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
   if (loading && !data) return <>{nav}<div style={{ ...CARD, fontSize: '13px', color: '#64748b' }}>Loading Business Valuation…</div></>;
 
   return (
-    <div>
-      {nav}
-      {error && (
-        <div style={{ ...CARD, borderColor: '#fecaca', background: '#fef2f2', color: '#b91c1c', fontSize: '12px', marginBottom: '8px' }}>{error}</div>
-      )}
+    <TabActionsSlot.Provider value={actionSlot}>
+      <div style={{ position: 'sticky', top: 0, zIndex: 20, background: '#f9fafb', paddingTop: '4px', marginBottom: '8px', boxShadow: '0 4px 6px -6px rgba(15, 23, 42, 0.35)' }}>
+        {nav}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minHeight: '28px', marginTop: '-4px', paddingBottom: '6px' }}>
+          {error && <div style={{ fontSize: '12px', fontWeight: 600, color: '#b91c1c' }}>{error}</div>}
+          <div ref={setActionSlot} style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '10px' }} />
+        </div>
+      </div>
 
       <div style={{ ...CARD, display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '8px' }}>
         <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>{data?.companyName || 'Business Valuation'}</div>
@@ -468,7 +473,7 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
                 <div style={cardTitle}>Scope of the engagement</div>
                 <div style={cardSubtitle}>Purpose, standard and premise of value, and the interest being valued.</div>
               </div>
-              <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <TabActions>
                 {hasPending && <span style={{ fontSize: '11px', fontWeight: 600, color: '#b45309' }}>Unsaved changes</span>}
                 <button
                   type="button"
@@ -478,7 +483,7 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
                 >
                   {saving === 'engagement' ? 'Saving…' : !hasPending && saved ? 'Saved' : 'Save'}
                 </button>
-              </div>
+              </TabActions>
             </div>
             <div style={formColumns}>
               <div>
@@ -911,6 +916,6 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
           )}
         </div>
       )}
-    </div>
+    </TabActionsSlot.Provider>
   );
 }

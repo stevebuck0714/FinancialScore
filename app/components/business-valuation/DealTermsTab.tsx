@@ -15,6 +15,7 @@ import {
 } from '@/lib/business-valuation/deal-terms';
 import NumberInput from './NumberInput';
 import { CARD, button, cardSubtitle, cardTitle, fieldLabel, formColumns, formRow, formRowLabel, groupTitle, input, money, pendingNote, td, th } from './styles';
+import TabActions from './TabActions';
 
 type Props = {
   engagement: any;
@@ -106,7 +107,7 @@ export default function DealTermsTab({ engagement, snapshot, documents, locked, 
             <div style={cardTitle}>Deal terms</div>
             <div style={cardSubtitle}>From the LOI or purchase agreement. Transaction structure is set on the Engagement tab.</div>
           </div>
-          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <TabActions>
             {hasPending && <span style={pendingNote}>Unsaved changes</span>}
             <button
               type="button"
@@ -116,7 +117,7 @@ export default function DealTermsTab({ engagement, snapshot, documents, locked, 
             >
               {saving === 'deal-terms' ? 'Saving…' : !hasPending && justSaved ? 'Saved' : 'Save'}
             </button>
-          </div>
+          </TabActions>
         </div>
 
         <div style={formColumns}>

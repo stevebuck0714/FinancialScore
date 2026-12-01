@@ -13,6 +13,7 @@ import {
 import { formatEstDateLabel, formatEstDateTime } from '@/lib/time/eastern';
 import NumberInput from './NumberInput';
 import { CARD, button, cardSubtitle, cardTitle, input, money, pendingNote, td, th } from './styles';
+import TabActions from './TabActions';
 
 type Props = {
   engagement: any;
@@ -88,7 +89,7 @@ export default function ReconciliationTab({ engagement, snapshot, companyName, l
             <div style={cardTitle}>Reconciliation</div>
             <div style={cardSubtitle}>Weight each approach and give the reason, including for any approach given no weight. Save records the whole tab.</div>
           </div>
-          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <TabActions>
             {hasPending && <span style={pendingNote}>Unsaved changes</span>}
             <button
               type="button"
@@ -107,7 +108,7 @@ export default function ReconciliationTab({ engagement, snapshot, companyName, l
             >
               {saving === 'conclude' ? 'Concluding…' : concluded ? 'Concluded' : saved.concludedAt ? 'Conclude again' : 'Conclude value'}
             </button>
-          </div>
+          </TabActions>
         </div>
         <table style={{ width: '100%', maxWidth: '1200px', borderCollapse: 'collapse' }}>
           <thead>

@@ -6,6 +6,7 @@ import { computeIndications } from '@/lib/business-valuation/indications';
 import { normalizeReconciliation } from '@/lib/business-valuation/reconciliation';
 import NumberInput from './NumberInput';
 import { CARD, button, cardSubtitle, cardTitle, formColumns, formRow, formRowLabel, groupTitle, input, money, pendingNote, td, th } from './styles';
+import TabActions from './TabActions';
 
 type Props = {
   engagement: any;
@@ -87,7 +88,7 @@ export default function DebtServiceTab({ engagement, snapshot, locked, saving, r
             <div style={cardTitle}>Financing assumptions</div>
             <div style={cardSubtitle}>Supporting analysis for the lender; not weighted into the conclusion. Save records the whole Debt Service tab.</div>
           </div>
-          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <TabActions>
             {hasPending && <span style={pendingNote}>Unsaved changes</span>}
             <button
               type="button"
@@ -97,7 +98,7 @@ export default function DebtServiceTab({ engagement, snapshot, locked, saving, r
             >
               {saving === 'debt-service' ? 'Saving…' : !hasPending && justSaved ? 'Saved' : 'Save'}
             </button>
-          </div>
+          </TabActions>
         </div>
         <div style={formColumns}>
           <div>

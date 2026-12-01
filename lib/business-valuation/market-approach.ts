@@ -265,7 +265,9 @@ export function computeMarketApproach(
   if (market.comparables.some((item) => !item.included && !item.exclusionReason)) warnings.push('Give the reason for each excluded sale.');
   const sales = (count: number) => `${count} included sale${count === 1 ? '' : 's'}`;
   const verb = (count: number, singular: string, plural: string) => (count === 1 ? singular : plural);
-  const problems = included.map((item) => adjustedPrice(item, market.priceExcludesInventory).problem);
+  const unpriced = market.comparables.filter((item) => !(item.price > 0)).length;
+  if (unpriced) warnings.push(`${unpriced} sale${unpriced === 1 ? ' has' : 's have'} no sale price. Enter the price or remove the sale; the tab cannot be saved until every sale has one.`);
+  const problems = included.filter((item) => item.price > 0).map((item) => adjustedPrice(item, market.priceExcludesInventory).problem);
   const inventoryMissing = problems.filter((problem) => problem === 'INVENTORY_AMOUNT').length;
   if (inventoryMissing) {
     const action = market.priceExcludesInventory ? verb(inventoryMissing, 'includes', 'include') : verb(inventoryMissing, 'excludes', 'exclude');

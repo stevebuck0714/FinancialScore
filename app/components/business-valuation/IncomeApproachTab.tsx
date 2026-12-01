@@ -14,6 +14,7 @@ import {
 import { formatEstDateLabel } from '@/lib/time/eastern';
 import NumberInput from './NumberInput';
 import { CARD, button, cardSubtitle, cardTitle, formColumns, formRow, formRowLabel, groupTitle, input, money, pendingNote, td, th } from './styles';
+import TabActions from './TabActions';
 
 type Props = {
   engagement: any;
@@ -121,7 +122,7 @@ export default function IncomeApproachTab({ engagement, snapshot, locked, saving
             <div style={cardTitle}>Income approach</div>
             <div style={cardSubtitle}>Capitalization of earnings with a build-up discount rate. Earnings come from the Earnings Base tab.</div>
           </div>
-          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <TabActions>
             {hasPending && <span style={pendingNote}>Unsaved changes</span>}
             <button
               type="button"
@@ -131,7 +132,7 @@ export default function IncomeApproachTab({ engagement, snapshot, locked, saving
             >
               {saving === 'income' ? 'Saving…' : !hasPending && justSaved ? 'Saved' : 'Save'}
             </button>
-          </div>
+          </TabActions>
         </div>
 
         <div style={formColumns}>

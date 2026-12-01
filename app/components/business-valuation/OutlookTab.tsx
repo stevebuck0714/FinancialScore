@@ -20,6 +20,7 @@ import {
 } from '@/lib/business-valuation/outlook';
 import { formatEstDateLabel, formatEstDateTime } from '@/lib/time/eastern';
 import { CARD, button, cardSubtitle, cardTitle, input, pendingNote, td, th } from './styles';
+import TabActions from './TabActions';
 
 type Props = {
   engagement: any;
@@ -196,7 +197,7 @@ export default function OutlookTab({ engagement, companyName, industryTable, loc
             <div style={cardTitle}>Published outlooks</div>
             <div style={cardSubtitle}>Use the edition current at the valuation date. Save records the whole Outlook tab.</div>
           </div>
-          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <TabActions>
             {hasPending && <span style={pendingNote}>Unsaved changes</span>}
             <button
               type="button"
@@ -206,7 +207,7 @@ export default function OutlookTab({ engagement, companyName, industryTable, loc
             >
               {saving === 'outlook' ? 'Saving…' : !hasPending && justSaved ? 'Saved' : 'Save'}
             </button>
-          </div>
+          </TabActions>
         </div>
         <table style={{ width: '100%', maxWidth: '1200px', borderCollapse: 'collapse' }}>
           <thead>
