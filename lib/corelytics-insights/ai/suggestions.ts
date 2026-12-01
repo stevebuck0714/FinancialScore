@@ -4,7 +4,6 @@ const SUGGESTIONS_BY_DATASET: Array<{ datasetId: string; question: string }> = [
   { datasetId: 'customer_sales', question: 'Top 10 customers by revenue' },
   { datasetId: 'customer_open_invoices', question: 'Open receivables by customer, top 10' },
   { datasetId: 'ap_open_bills', question: 'Open bills by vendor, top 10' },
-  { datasetId: 'customer_orders', question: 'Order value by month for the last 12 months' },
   { datasetId: 'products', question: 'Top 10 products by revenue' },
   { datasetId: 'inventory', question: 'Inventory value by item, top 10' },
   { datasetId: 'cash_accounts', question: 'Cash balance by account' },
