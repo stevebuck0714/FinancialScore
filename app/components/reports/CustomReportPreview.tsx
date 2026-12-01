@@ -100,6 +100,7 @@ export default function CustomReportPreview({
     ? rows.map((row, index) => ({
         name: String(row?.name || row?.dimension || `Item ${index + 1}`),
         value: Number(row?.value ?? row?.values?.[primarySeries?.field] ?? 0),
+        ...Object.fromEntries(series.map((item: any) => [item.field, Number(row?.values?.[item.field] ?? 0)])),
       }))
     : [];
   const frameStyle: React.CSSProperties = compact
@@ -253,8 +254,12 @@ export default function CustomReportPreview({
             <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
             <XAxis dataKey="name" hide={compact} tick={{ fontSize: 11, fill: '#64748b' }} angle={-35} textAnchor="end" interval={0} height={84} />
             <YAxis hide={compact} tick={{ fontSize: 12, fill: '#64748b' }} tickFormatter={(value) => fmt(Number(value || 0), primarySeries?.format)} />
-            <Tooltip formatter={(value: any) => [fmt(Number(value || 0), primarySeries?.format), primarySeries?.label || primarySeries?.field || 'Value']} />
-            <Bar dataKey="value" name={primarySeries?.label || primarySeries?.field || 'Value'} fill={seriesColors[0]} radius={[4, 4, 0, 0]} isAnimationActive={!compact} />
+            <Tooltip formatter={(value: any, name: any, props: any) => formatTooltipValue(value, name, props, series, currency, locale)} />
+            {chartType === 'grouped_bar' && series.length > 1
+              ? series.map((item: any, index: number) => (
+                  <Bar key={item.field} dataKey={item.field} name={item.label || item.field} fill={seriesColors[index % seriesColors.length]} radius={[4, 4, 0, 0]} isAnimationActive={!compact} />
+                ))
+              : <Bar dataKey="value" name={primarySeries?.label || primarySeries?.field || 'Value'} fill={seriesColors[0]} radius={[4, 4, 0, 0]} isAnimationActive={!compact} />}
           </ComposedChart>
         </ResponsiveContainer>
       </div>

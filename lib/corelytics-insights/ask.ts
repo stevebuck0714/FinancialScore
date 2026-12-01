@@ -1,4 +1,8 @@
-import { getCatalogDataset, INCOME_STATEMENT_BENCHMARK_DATASET_ID } from './catalog';
+import {
+  getCatalogDataset,
+  INCOME_STATEMENT_BENCHMARK_DATASET_ID,
+  VENDOR_DUTIES_TARIFFS_DATASET_ID,
+} from './catalog';
 import { loadAvailableDatasetIds } from './catalog/availability';
 import { planVisualization } from './ai/planner';
 import { suggestedQuestions } from './ai/suggestions';
@@ -92,6 +96,33 @@ export function topCustomersRevenueTrendSpec(question: string): VisualizationSpe
   };
 }
 
+/** Vendor duties/tariffs are a curated operational data product, not AP bill charge types. */
+export function topVendorDutiesTariffsSpec(question: string): VisualizationSpec | null {
+  const normalized = question.toLowerCase();
+  const hasDutyOrTariff = /\bdut(?:y|ies)\b|\btariffs?\b/.test(normalized);
+  const hasVendor = /\bvendors?\b|\bsuppliers?\b/.test(normalized);
+  if (!hasDutyOrTariff || !hasVendor) return null;
+  const top = /\btop\s+(\d+)\b/.exec(normalized);
+  const limit = Math.min(Math.max(Number(top?.[1] || 10), 1), 100);
+  return {
+    specVersion: SPEC_VERSION,
+    title: `Top ${limit} Vendors: Duties & Tariffs`,
+    description: `Separate duty and tariff amounts for the top ${limit} vendors ranked by associated item volume.`,
+    question,
+    dataset: VENDOR_DUTIES_TARIFFS_DATASET_ID,
+    mode: 'aggregate',
+    filters: [],
+    measures: [
+      { field: 'dutyAmount', aggregation: 'sum', label: 'Duties' },
+      { field: 'tariffAmount', aggregation: 'sum', label: 'Tariffs' },
+    ],
+    dimensions: ['vendorName'],
+    visualization: { type: 'grouped_bar' },
+    sort: [],
+    limit,
+  };
+}
+
 export async function loadAskSuggestions(companyId: string): Promise<string[]> {
   return suggestedQuestions(await loadAvailableDatasetIds(companyId));
 }
@@ -108,14 +139,17 @@ export async function answerQuestion(request: AskRequest): Promise<AskAnswer> {
   const availableDatasetIds = await loadAvailableDatasetIds(request.companyId);
   const benchmarkSpec = currentIncomeStatementBenchmarkSpec(question);
   const customerTrendSpec = topCustomersRevenueTrendSpec(question);
-  const directSpec = benchmarkSpec || customerTrendSpec;
+  const vendorDutiesTariffsSpec = topVendorDutiesTariffsSpec(question);
+  const directSpec = benchmarkSpec || customerTrendSpec || vendorDutiesTariffsSpec;
   const plan = directSpec
     ? {
         status: 'ok' as const,
         spec: directSpec,
         summary: benchmarkSpec
           ? 'Latest available income statement benchmark comparison: every statement line, company versus industry, as a percentage of revenue.'
-          : `Monthly revenue trend for the top ${directSpec.limit} customers over the requested period.`,
+          : customerTrendSpec
+            ? `Monthly revenue trend for the top ${customerTrendSpec.limit} customers over the requested period.`
+            : `Separate duty and tariff amounts for the top ${vendorDutiesTariffsSpec!.limit} vendors by associated item volume.`,
       }
     : await planVisualization({
         companyId: request.companyId,

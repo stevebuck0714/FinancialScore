@@ -4,6 +4,7 @@ import { hashCacheParts, readDerivedApiCache, writeDerivedApiCache } from '@/lib
 import { formatEstDate } from '@/lib/time/eastern';
 import { benchmarkValuesByMonth, isBenchmarkField } from '@/lib/benchmarks/insights-fields';
 import { loadCompanyBenchmarkContext } from '@/lib/benchmarks/company-benchmarks';
+import { loadPrimaryVendorByItem } from '@/lib/operations/vendor-monthly-forecast-db';
 import { shiftMonth } from '@/lib/business-valuation/fiscal-years';
 import {
   buildDatasetDimensionChartPreview,
@@ -11,7 +12,13 @@ import {
   buildValues,
   loadMonthlyFinancialContextRows,
 } from '@/lib/custom-reports/legacy-preview';
-import { getCatalogField, INCOME_STATEMENT_BENCHMARK_DATASET_ID, type CatalogDataset, type CatalogField } from '../catalog';
+import {
+  getCatalogField,
+  INCOME_STATEMENT_BENCHMARK_DATASET_ID,
+  VENDOR_DUTIES_TARIFFS_DATASET_ID,
+  type CatalogDataset,
+  type CatalogField,
+} from '../catalog';
 import type { AggregateSpec, DetailSpec, VisualizationSpec } from '../spec/schema';
 import { validateSpec } from '../spec/validate';
 import { estTodayAnchor, resolveFixedWindow, resolveRelativeWindow, toYmd, type DateWindow } from './dates';
@@ -353,9 +360,61 @@ async function runIncomeStatementBenchmarkSpec(dataset: CatalogDataset, companyI
   };
 }
 
+async function runVendorDutiesTariffsSpec(spec: AggregateSpec, dataset: CatalogDataset, companyId: string): Promise<EngineResult> {
+  const { window } = await resolveTableWindow(dataset, spec, companyId, null);
+  const [applications, primaryVendorByItem] = await Promise.all([
+    prisma.companyItemDutyApplication.findMany({
+      where: {
+        companyId,
+        ...(window?.start || window?.end
+          ? { eventDate: { ...(window.start ? { gte: window.start } : {}), ...(window.end ? { lte: window.end } : {}) } }
+          : {}),
+      },
+      select: { itemSku: true, quantity: true, dutyAmount: true, tariffAmount: true },
+    }),
+    loadPrimaryVendorByItem(companyId),
+  ]);
+  const byVendor = new Map<string, { vendorName: string; quantity: number; dutyAmount: number; tariffAmount: number }>();
+  applications.forEach((application) => {
+    const vendor = primaryVendorByItem.get(String(application.itemSku || '').trim().toUpperCase());
+    const vendorName = String(vendor?.vendorName || vendor?.vendorId || 'Unassigned').trim() || 'Unassigned';
+    const row = byVendor.get(vendorName) || { vendorName, quantity: 0, dutyAmount: 0, tariffAmount: 0 };
+    row.quantity += Number(application.quantity || 0);
+    row.dutyAmount += Number(application.dutyAmount || 0);
+    row.tariffAmount += Number(application.tariffAmount || 0);
+    byVendor.set(vendorName, row);
+  });
+  const rankingMeasure = spec.measures.find((measure) => measure.field === 'quantity')?.field || 'quantity';
+  const limit = Math.min(Math.max(spec.limit || dataset.defaults.limit, 1), dataset.defaults.maxLimit);
+  const rows = Array.from(byVendor.values())
+    .sort((left, right) => Number(right[rankingMeasure as keyof typeof right] || 0) - Number(left[rankingMeasure as keyof typeof left] || 0))
+    .slice(0, limit)
+    .map((row) => {
+      const result: Record<string, EngineValue> = { vendorName: row.vendorName };
+      spec.measures.forEach((measure) => {
+        result[measure.field] = Number(row[measure.field as keyof typeof row] || 0);
+      });
+      return result;
+    });
+  return {
+    columns: buildColumns(spec, dataset),
+    rows,
+    meta: {
+      datasetId: dataset.id,
+      mode: 'aggregate',
+      resolvedDateRange: resolvedRange(window),
+      snapshotFrequency: null,
+      rowCount: rows.length,
+      dataAsOf: null,
+      warnings: rows.length === 0 ? ['No duty or tariff applications matched this request.'] : [],
+    },
+  };
+}
+
 async function dispatch(spec: VisualizationSpec, dataset: CatalogDataset, companyId: string): Promise<EngineResult> {
   if (dataset.kind === 'financial') return runFinancialSpec(spec as AggregateSpec, dataset, companyId);
   if (dataset.id === INCOME_STATEMENT_BENCHMARK_DATASET_ID) return runIncomeStatementBenchmarkSpec(dataset, companyId);
+  if (dataset.id === VENDOR_DUTIES_TARIFFS_DATASET_ID) return runVendorDutiesTariffsSpec(spec as AggregateSpec, dataset, companyId);
   if (usesLegacyBambooHr(dataset)) return runLegacyBambooHrSpec(spec as DetailSpec, dataset, companyId);
   if (usesLegacyProductDimension(spec, dataset)) return runLegacyProductSpec(spec as AggregateSpec, dataset, companyId);
   return runTableSpec(spec, dataset, companyId);

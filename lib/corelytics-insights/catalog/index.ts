@@ -14,6 +14,7 @@ export * from './types';
 
 export const FINANCIAL_DATASET_ID = 'financial_metrics';
 export const INCOME_STATEMENT_BENCHMARK_DATASET_ID = 'income_statement_benchmarks';
+export const VENDOR_DUTIES_TARIFFS_DATASET_ID = 'vendor_duties_tariffs';
 
 /**
  * Fields that identify or describe a person, contact details, compensation, or
@@ -234,7 +235,32 @@ function buildIncomeStatementBenchmarkDataset(): CatalogDataset {
   };
 }
 
-const catalog: CatalogDataset[] = [buildFinancialDataset(), buildIncomeStatementBenchmarkDataset(), ...reportDatasets.map(toCatalogDataset)];
+function buildVendorDutiesTariffsDataset(): CatalogDataset {
+  return {
+    id: VENDOR_DUTIES_TARIFFS_DATASET_ID,
+    label: 'Vendor Duties & Tariffs',
+    description: 'Duty and tariff dollars by the primary vendor for each imported item. Vendors can be ranked by associated item volume, while the chart shows separate duty and tariff amounts.',
+    synonyms: ['duties', 'tariffs', 'duty costs', 'tariff costs', 'import costs', 'vendor duties', 'vendor tariffs'],
+    kind: 'table',
+    table: 'CompanyItemDutyApplication',
+    dateField: 'eventDate',
+    fields: [
+      { key: 'vendorName', label: 'Vendor', type: 'text', role: 'dimension', synonyms: ['vendor', 'supplier'], sensitivity: 'normal', aggregations: ['count', 'count_distinct'], sqlExpression: `''` },
+      { key: 'quantity', label: 'Volume', type: 'number', role: 'measure', synonyms: ['quantity', 'units', 'volume'], sensitivity: 'normal', aggregations: ['sum', 'avg', 'min', 'max', 'count'] },
+      { key: 'dutyAmount', label: 'Duty amount', type: 'currency', role: 'measure', synonyms: ['duty', 'duties', 'duty dollars'], sensitivity: 'normal', aggregations: ['sum', 'avg', 'min', 'max', 'count'], defaultAggregation: 'sum', format: 'currency' },
+      { key: 'tariffAmount', label: 'Tariff amount', type: 'currency', role: 'measure', synonyms: ['tariff', 'tariffs', 'tariff dollars'], sensitivity: 'normal', aggregations: ['sum', 'avg', 'min', 'max', 'count'], defaultAggregation: 'sum', format: 'currency' },
+      { key: 'eventDate', label: 'Activity date', type: 'date', role: 'date', synonyms: ['date', 'month', 'period'], sensitivity: 'normal', aggregations: [] },
+    ],
+    entityFilters: [{ field: 'vendorName', entityType: 'vendor', synonyms: ['vendor', 'supplier'] }],
+    defaults: { columns: ['vendorName', 'quantity', 'dutyAmount', 'tariffAmount'], sort: [{ field: 'dutyAmount', direction: 'desc' }], limit: 10, maxLimit: 100 },
+    supportsAggregate: true,
+    supportsDetail: false,
+    listed: true,
+    freshness: { kind: 'table_created_at', table: 'CompanyItemDutyApplication' },
+  };
+}
+
+const catalog: CatalogDataset[] = [buildFinancialDataset(), buildIncomeStatementBenchmarkDataset(), buildVendorDutiesTariffsDataset(), ...reportDatasets.map(toCatalogDataset)];
 const catalogById = new Map(catalog.map((dataset) => [dataset.id, dataset]));
 
 export function getCatalog(): CatalogDataset[] {
