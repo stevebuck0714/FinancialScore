@@ -15680,6 +15680,34 @@ function FinancialScorePage() {
             </div>
             )}
 
+            {hasCompanySectionAccess('custom-reports') && isCustomReportsEnabledByAdmin && (
+            <div style={{ marginBottom: '16px' }}>
+              <h3
+                onClick={() => handleNavigation('custom-reports')}
+                style={{
+                  fontSize: '14px',
+                  fontWeight: '700',
+                  color: currentView === 'custom-reports' ? '#1F70C1' : '#334155',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.5px',
+                  padding: '1px 32px',
+                  margin: '0',
+                  cursor: 'pointer',
+                  transition: 'color 0.2s',
+                  whiteSpace: 'nowrap'
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.color = '#1F70C1';
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.color = currentView === 'custom-reports' ? '#1F70C1' : '#334155';
+                }}
+              >
+                {currentView === 'custom-reports' && '› '}CORELYTICS INSIGHTS
+              </h3>
+            </div>
+            )}
+
             {hasCompanySectionAccess('financial-score') && isFinancialScoreEnabledByAdmin && (
               <div style={{ marginBottom: '16px' }}>
                 <h3
@@ -15838,33 +15866,6 @@ function FinancialScorePage() {
                   }}
                 >
                   DIGITAL PRESENCE ↗
-                </h3>
-              )}
-
-              {hasCompanySectionAccess('custom-reports') && isCustomReportsEnabledByAdmin && (
-                <h3
-                  onClick={() => handleNavigation('custom-reports')}
-                  style={{
-                    fontSize: '14px',
-                    fontWeight: '700',
-                    color: currentView === 'custom-reports' ? '#1F70C1' : '#334155',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.5px',
-                    padding: '1px 32px',
-                    margin: '16px 0 0 0',
-                    cursor: 'pointer',
-                    transition: 'color 0.2s',
-                    whiteSpace: 'normal',
-                    lineHeight: '1.25',
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.color = '#1F70C1';
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.color = currentView === 'custom-reports' ? '#1F70C1' : '#334155';
-                  }}
-                >
-                  {currentView === 'custom-reports' && '› '}CORELYTICS INSIGHTS
                 </h3>
               )}
 
