@@ -534,6 +534,10 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
                     reportId={selectedSavedReport.id}
                     dashboards={dashboards}
                     onDashboardsChange={setDashboards}
+                    onViewDashboard={(dashboardId) => {
+                      setSelectedDashboardId(dashboardId);
+                      setActiveTab('dashboards');
+                    }}
                   />
                 )}
                 <button type="button" onClick={exportReportPdf} style={{ border: '1px solid #1F70C1', borderRadius: '8px', background: '#eff6ff', color: '#1F70C1', padding: '8px 10px', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}>
