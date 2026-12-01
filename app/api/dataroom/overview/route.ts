@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { requireAuth, validateCompanyAccess } from '@/lib/tenant-security';
 import { DATAROOM_DEFAULT_FOLDERS } from '@/lib/dataroom/constants';
-import { getDataRoomState } from '@/lib/dataroom/state';
+import { getDataRoomState, upsertDataRoomState } from '@/lib/dataroom/state';
 import {
   applyDocumentPolicyOverrides,
   isCompanyAdminForDataRoom,
@@ -65,7 +65,7 @@ export async function GET(request: NextRequest) {
       },
     });
 
-    const state = getDataRoomState(company.userDefinedAllocations);
+    let state = getDataRoomState(company.userDefinedAllocations);
     const isCompanyAdmin =
       context.role === 'SITEADMIN' ||
       context.role === 'CONSULTANT' ||
@@ -83,6 +83,19 @@ export async function GET(request: NextRequest) {
 
     const folders = state.folders;
     if (!Array.isArray(folders) || folders.length === 0) {
+      // Older enabled companies can have DataRoom permissions/audit data but
+      // no folder array. Repair that incomplete configuration on first load
+      // instead of making the administrator disable and re-enable DataRoom.
+      if (state.dataRoom.enabledByAdmin === true) {
+        const userDefinedAllocations = upsertDataRoomState(company.userDefinedAllocations, {});
+        await prisma.company.update({
+          where: { id: companyId },
+          data: { userDefinedAllocations },
+        });
+        state = getDataRoomState(userDefinedAllocations);
+      }
+    }
+    if (!Array.isArray(state.folders) || state.folders.length === 0) {
       return NextResponse.json(
         { error: 'DataRoom folders are not configured for this company. Re-enable DataRoom to initialize defaults.' },
         { status: 409 },
@@ -93,9 +106,10 @@ export async function GET(request: NextRequest) {
       if (item?.documentId) indexMap.set(String(item.documentId), item);
     }
 
-    const folderIds = new Set(folders.map((f: any) => String(f.id)));
+    const configuredFolders = state.folders;
+    const folderIds = new Set(configuredFolders.map((f: any) => String(f.id)));
     const fallbackFolderId = String(DATAROOM_DEFAULT_FOLDERS[0].id);
-    const grouped = folders.map((f: any) => ({ ...f, documents: [] as any[] }));
+    const grouped = configuredFolders.map((f: any) => ({ ...f, documents: [] as any[] }));
     const groupedById = new Map<string, any>(grouped.map((f: any) => [String(f.id), f]));
 
     for (const doc of docs) {
