@@ -1,6 +1,7 @@
 // @ts-nocheck
 import prisma from "@/lib/prisma";
 import { isFoodReadyInventorySource } from "@/lib/operational-data/foodready-inventory";
+import { buildQuickBooksDesktopOperationalPayload } from "@/lib/quickbooks-desktop/backfill-payloads";
 
 type Frequency = "daily" | "weekly" | "monthly";
 
@@ -602,28 +603,14 @@ type PaymentFactDelegate = {
   deleteMany: (args: { where: Record<string, unknown> }) => Promise<unknown>;
 };
 
-// A modified-date pull is sparse across its date span (only changed payments
-// come back), so replace by transaction instead of wiping the span.
+// A QBD pull is sparse across its date span (a modified-date pull returns only
+// changed payments), so replace by transaction instead of wiping the span.
 async function deleteReplacedPaymentFacts(
   delegate: PaymentFactDelegate,
   companyId: string,
   data: Array<{ paymentDate: Date; sourceTransaction: string | null }>,
-  modifiedFilter: boolean,
 ): Promise<void> {
   const base = { companyId, sourcePlatform: "QUICKBOOKS_DESKTOP" };
-  if (!modifiedFilter) {
-    const dates = data.map((row) => row.paymentDate.getTime());
-    await delegate.deleteMany({
-      where: {
-        ...base,
-        paymentDate: {
-          gte: new Date(Math.min(...dates)),
-          lte: new Date(Math.max(...dates)),
-        },
-      },
-    });
-    return;
-  }
   const transactions = Array.from(
     new Set(
       data
@@ -648,7 +635,6 @@ async function deleteReplacedPaymentFacts(
 async function saveARPayments(
   companyId: string,
   rows: ARPaymentRow[],
-  modifiedFilter = false,
 ): Promise<number> {
   const data = rows
     .map((row) => {
@@ -676,7 +662,7 @@ async function saveARPayments(
     );
 
   if (data.length === 0) return 0;
-  await deleteReplacedPaymentFacts(prisma.aRPaymentFact as unknown as PaymentFactDelegate, companyId, data, modifiedFilter);
+  await deleteReplacedPaymentFacts(prisma.aRPaymentFact as unknown as PaymentFactDelegate, companyId, data);
   await prisma.aRPaymentFact.createMany({ data });
   return data.length;
 }
@@ -684,7 +670,6 @@ async function saveARPayments(
 async function saveAPPayments(
   companyId: string,
   rows: APPaymentRow[],
-  modifiedFilter = false,
 ): Promise<number> {
   const data = rows
     .map((row, index) => {
@@ -719,7 +704,7 @@ async function saveAPPayments(
     );
 
   if (data.length === 0) return 0;
-  await deleteReplacedPaymentFacts(prisma.aPPaymentFact as unknown as PaymentFactDelegate, companyId, data, modifiedFilter);
+  await deleteReplacedPaymentFacts(prisma.aPPaymentFact as unknown as PaymentFactDelegate, companyId, data);
   await prisma.aPPaymentFact.createMany({ data, skipDuplicates: true });
   return data.length;
 }
@@ -966,11 +951,12 @@ export async function saveQuickBooksDesktopDetailOpenSnapshots(
       const invoiceNo = qbdRecordNumber(invoice, "QBD-INVOICE", index);
       const txnId = asString(invoice.TxnID);
       const matchKeys = [txnId, invoiceNo];
-      if (
-        String(invoice.IsPaid || "").toLowerCase() === "true" &&
-        !hasAppliedPayments(arPaymentIndex, matchKeys)
-      )
-        return;
+      const invoiceIsPaid = String(invoice.IsPaid || "").toLowerCase() === "true";
+      // Credits, discounts, and journal entries can close an invoice without a
+      // ReceivePayment, so trust IsPaid as of when QBD returned the record.
+      const invoiceFetchedAt = normalizeOptionalDate(invoice.__qbdFetchedAt);
+      if (invoiceIsPaid && (!invoiceFetchedAt || invoiceFetchedAt <= snapshotDate)) return;
+      if (invoiceIsPaid && !hasAppliedPayments(arPaymentIndex, matchKeys)) return;
       const currentBalance = qbdRecordAmount(invoice, "BalanceRemaining");
       const appliedTotal = totalAppliedAmount(arPaymentIndex, matchKeys);
       const reportedTotal = qbdRecordAmount(
@@ -1136,6 +1122,44 @@ async function withStoredQbdLedger(
   };
 }
 
+// Covers the forecast's 365-day invoice-to-payment matching window.
+const QBD_STORED_PAYMENT_DAYS = 400;
+
+const mergeBySourceTransaction = <T extends { sourceTransaction?: string | null }>(primary: T[], extra: T[]): T[] => {
+  const seen = new Set(primary.map((row) => String(row.sourceTransaction || "")));
+  return [...primary, ...extra.filter((row) => !seen.has(String(row.sourceTransaction || "")))];
+};
+
+/**
+ * Rebuild recent payment facts from every saved QBD payment so a sparse pull
+ * cannot leave gaps in collection history.
+ */
+function withStoredQbdPayments(
+  payload: QbDesktopOperationalPayload,
+  ledger: QbDesktopOperationalPayload,
+): Pick<QbDesktopOperationalPayload, "arPayments" | "apPayments"> {
+  const endDate = toDateKey(ledger.__qbdSourceDateRange?.endDate);
+  if (!endDate) return payload;
+  const startDate = new Date(Date.parse(`${endDate}T00:00:00.000Z`) - QBD_STORED_PAYMENT_DAYS * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const recent = (records: Array<Record<string, unknown>> | undefined, prefix: string) =>
+    dedupeQbdRecords(records || [], prefix).filter((record) => toDateKey(record.TxnDate) >= startDate);
+  const rebuilt = buildQuickBooksDesktopOperationalPayload({
+    ticket: "qbd-stored-ledger",
+    requests: [],
+    responses: {
+      ReceivePaymentQuery: { receivedAt: "", records: recent(ledger.__qbdReceivePayments, "receive-payment"), recordCount: 0 },
+      BillPaymentCheckQuery: { receivedAt: "", records: recent(ledger.__qbdBillPayments, "bill-payment"), recordCount: 0 },
+    },
+    dateRange: { mode: "MANUAL", startDate, endDate },
+  });
+  return {
+    arPayments: mergeBySourceTransaction(rebuilt.arPayments || [], payload.arPayments || []),
+    apPayments: mergeBySourceTransaction(rebuilt.apPayments || [], payload.apPayments || []),
+  };
+}
+
 export async function syncQuickBooksDesktopOperationalPayload(
   companyId: string,
   frequency: Frequency,
@@ -1144,6 +1168,8 @@ export async function syncQuickBooksDesktopOperationalPayload(
   const errors: string[] = [];
   let recordsCreated = 0;
   const snapshotDate = normalizeDate(payload.asOfDate);
+  let storedLedger: Promise<QbDesktopOperationalPayload> | null = null;
+  const loadStoredLedger = () => (storedLedger ??= withStoredQbdLedger(companyId, payload));
 
   try {
     recordsCreated += await saveCash(
@@ -1227,7 +1253,7 @@ export async function syncQuickBooksDesktopOperationalPayload(
       recordsCreated += await saveQuickBooksDesktopDetailOpenSnapshots(
         companyId,
         frequency,
-        await withStoredQbdLedger(companyId, payload),
+        await loadStoredLedger(),
       );
     } else {
       recordsCreated += await saveAROpenInvoices(
@@ -1259,11 +1285,20 @@ export async function syncQuickBooksDesktopOperationalPayload(
       `apOpenBills: ${error instanceof Error ? error.message : "failed to persist"}`,
     );
   }
+  let paymentPayload: Pick<QbDesktopOperationalPayload, "arPayments" | "apPayments"> = payload;
+  try {
+    if (payload.__qbdSourceDateRange) {
+      paymentPayload = withStoredQbdPayments(payload, await loadStoredLedger());
+    }
+  } catch (error) {
+    errors.push(
+      `storedPayments: ${error instanceof Error ? error.message : "failed to load"}`,
+    );
+  }
   try {
     recordsCreated += await saveARPayments(
       companyId,
-      Array.isArray(payload.arPayments) ? payload.arPayments : [],
-      payload.__qbdModifiedFilter === true,
+      Array.isArray(paymentPayload.arPayments) ? paymentPayload.arPayments : [],
     );
   } catch (error) {
     errors.push(
@@ -1273,8 +1308,7 @@ export async function syncQuickBooksDesktopOperationalPayload(
   try {
     recordsCreated += await saveAPPayments(
       companyId,
-      Array.isArray(payload.apPayments) ? payload.apPayments : [],
-      payload.__qbdModifiedFilter === true,
+      Array.isArray(paymentPayload.apPayments) ? paymentPayload.apPayments : [],
     );
   } catch (error) {
     errors.push(
