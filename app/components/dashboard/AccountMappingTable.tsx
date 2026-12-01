@@ -135,6 +135,67 @@ export default function AccountMappingTable({
       if (normalized === 'equity' || normalized.includes('equity')) return 'equity';
       return 'other';
     }
+
+    // When the accounting source provides a recognized account type, it is
+    // authoritative. Account-number ranges are only a fallback for sources
+    // that omit a usable type. For example, Essi Acoustical's 5700 Taxes is
+    // typed Expense by its source system and must not be moved to COGS merely
+    // because its account number falls in the 5000 range.
+    if (normalized === 'r' || normalized === 'revenue' || normalized === 'income' || normalized === 'other income') {
+      return 'revenue';
+    }
+    if (
+      normalized === 'c' ||
+      normalized === 'cogs' ||
+      normalized === 'cost of goods sold' ||
+      normalized === 'cost of sales'
+    ) {
+      return 'cogs';
+    }
+    if (normalized === 'e' || normalized === 'expense' || normalized === 'expenses' || normalized === 'other expense') {
+      return 'expense';
+    }
+    if (
+      normalized === 'a' ||
+      normalized === 'asset' ||
+      normalized === 'assets' ||
+      normalized === 'bank' ||
+      normalized === 'accounts receivable' ||
+      normalized === 'accountsreceivable' ||
+      normalized === 'other current asset' ||
+      normalized === 'othercurrentasset' ||
+      normalized === 'fixed asset' ||
+      normalized === 'fixedasset' ||
+      normalized === 'other asset' ||
+      normalized === 'otherasset'
+    ) {
+      return 'asset';
+    }
+    if (
+      normalized === 'l' ||
+      normalized === 'liability' ||
+      normalized === 'liabilities' ||
+      normalized === 'accounts payable' ||
+      normalized === 'accountspayable' ||
+      normalized === 'credit card' ||
+      normalized === 'creditcard' ||
+      normalized === 'other current liability' ||
+      normalized === 'othercurrentliability' ||
+      normalized === 'long term liability' ||
+      normalized === 'longtermliability'
+    ) {
+      return 'liability';
+    }
+    if (
+      normalized === 'q' ||
+      normalized === 'equity' ||
+      normalized === 'retained earnings' ||
+      normalized === 'retainedearnings' ||
+      normalized === 'opening balance equity' ||
+      normalized === 'openingbalanceequity'
+    ) {
+      return 'equity';
+    }
     const accountCodeSource = `${String(accountCodeRaw || '').trim()} ${String(accountName || '').trim()}`;
     const accountCodeMatch = accountCodeSource.match(/(\d{4,})/);
     const accountCode = accountCodeMatch ? Number(accountCodeMatch[1]) : NaN;
