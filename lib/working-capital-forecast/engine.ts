@@ -1232,19 +1232,43 @@ export function projectWorkingCapitalForecast(params: ForecastProjectionInput): 
     ? historicalArCollectionProfile.openInvoices
     : [];
   const openingArInvoiceReceipts = Array.from({ length: weeks }, () => 0);
+  const paymentDaysAfterDue = Number(historicalArCollectionProfile?.paymentDaysAfterDue || 0);
+  const termsLagAmountByWeek = Array.from({ length: FORECAST_WEEKS + 1 }, () => 0);
+  let termsAmount = 0;
   if (historicalArInvoices.length > 0) {
     const invoiceTotal = historicalArInvoices.reduce((sum, invoice) => sum + Math.max(0, Number(invoice.amountDueHome || 0)), 0);
     const scale = invoiceTotal > 0 ? Math.max(0, Number(startingBalances.ar || 0)) / invoiceTotal : 0;
+    const pastDueSpreadWeeks = Math.min(4, weeks);
     historicalArInvoices.forEach((invoice) => {
-      const dueDate = invoice.dueDate ? new Date(invoice.dueDate) : invoice.invoiceDate ? new Date(invoice.invoiceDate) : weekStarts[0];
+      const amount = Math.max(0, Number(invoice.amountDueHome || 0));
+      const invoiceDate = invoice.invoiceDate ? new Date(invoice.invoiceDate) : null;
+      const dueDate = invoice.dueDate ? new Date(invoice.dueDate) : invoiceDate || weekStarts[0];
+      if (invoiceDate && invoice.dueDate && !Number.isNaN(invoiceDate.getTime()) && !Number.isNaN(dueDate.getTime())) {
+        const termsDays = (dueDate.getTime() - invoiceDate.getTime()) / 86_400_000;
+        if (termsDays >= 0 && termsDays <= 120) {
+          const lagWeeks = clampNumber(Math.round((termsDays + paymentDaysAfterDue) / 7), 1, FORECAST_WEEKS);
+          termsLagAmountByWeek[lagWeeks] += amount;
+          termsAmount += amount;
+        }
+      }
       const expectedDate = Number.isNaN(dueDate.getTime())
         ? weekStarts[0]
-        : addDays(dueDate, Number(historicalArCollectionProfile?.paymentDaysAfterDue || 0));
+        : addDays(dueDate, paymentDaysAfterDue);
+      if (expectedDate < weekStarts[0]) {
+        // Already late: spread over the first weeks instead of landing it all
+        // in Week 1. Invoices this far past due stay in ending AR.
+        const daysLate = (weekStarts[0].getTime() - expectedDate.getTime()) / 86_400_000;
+        if (daysLate > 90) return;
+        for (let w = 0; w < pastDueSpreadWeeks; w += 1) {
+          openingArInvoiceReceipts[w] += (amount * scale) / pastDueSpreadWeeks;
+        }
+        return;
+      }
       const weekIndex = weekStarts.findIndex((weekStart) => expectedDate <= addDays(weekStart, 6));
       // Keep invoices expected after this horizon in ending AR instead of
       // incorrectly pulling them into Week 13.
       if (weekIndex >= 0) {
-        openingArInvoiceReceipts[weekIndex] += Math.max(0, Number(invoice.amountDueHome || 0)) * scale;
+        openingArInvoiceReceipts[weekIndex] += amount * scale;
       }
     });
   }
@@ -1278,6 +1302,12 @@ export function projectWorkingCapitalForecast(params: ForecastProjectionInput): 
     // historical-sales seed would double count it.
     arCohorts.splice(0, seededArCohorts.length);
   }
+  // With an invoice calendar, new sales collect on the same mix of payment
+  // terms (plus the usual days paid after due) as the open invoices.
+  const newSalesCollectionShareByAgeWeek =
+    useHistoricalArInvoiceSchedule && useHistoricalArPaymentProfile && termsAmount > 0
+      ? termsLagAmountByWeek.map((amount) => amount / termsAmount)
+      : null;
   let openingArInvoiceOutstanding = useHistoricalArSeededCadence || useHistoricalArPaymentCadence
     ? remainingOpeningAr
     : Math.max(0, Number(startingBalances.ar || 0));
@@ -1383,11 +1413,13 @@ export function projectWorkingCapitalForecast(params: ForecastProjectionInput): 
       arCohorts.push({
         remaining: creditSales,
         ageWeeks: useHistoricalArPaymentProfile ? 0 : -collectionLagWeeks,
+        original: creditSales,
       });
     } else {
       arCohorts.push({
         remaining: Math.max(0, sales),
         ageWeeks: useHistoricalArPaymentProfile ? 0 : -collectionLagWeeks,
+        original: Math.max(0, sales),
       });
     }
 
@@ -1397,9 +1429,11 @@ export function projectWorkingCapitalForecast(params: ForecastProjectionInput): 
         ? Math.min(openingArInvoiceOutstanding, Math.max(0, openingArCadenceReceipt))
         : processArCollections(openingArCohorts);
     const scheduledArReceipts = openingArReceipts + (
-      useHistoricalArPaymentProfile
-        ? processCohortsAtPaymentLag(arCohorts, historicalArCollectionLagWeeks)
-        : processArCollections(arCohorts)
+      newSalesCollectionShareByAgeWeek
+        ? processCohortsByAgeShare(arCohorts, newSalesCollectionShareByAgeWeek)
+        : useHistoricalArPaymentProfile
+          ? processCohortsAtPaymentLag(arCohorts, historicalArCollectionLagWeeks)
+          : processArCollections(arCohorts)
     );
     const recurringApPayments = applyHistoricalNewApPaydown
       ? processCohortsByAgeShare(apCohorts, newApPaidShareByAgeWeek as number[])
