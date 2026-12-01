@@ -799,17 +799,11 @@ export async function POST(request: NextRequest) {
     };
 
     const seenIdentity = new Set<string>();
-    const sourceScopedMappings = sourceSnapshot.length > 0
-      ? mappings.filter((mapping: any) => {
-          // QuickBooks reports emit calculated rows such as "Net Income"
-          // without a Chart-of-Accounts ListID. They can legitimately have a
-          // user mapping but will never match the COA snapshot; retain those
-          // ID-less report summaries instead of silently preserving their
-          // prior target field.
-          if (!String(mapping?.accountId || "").trim()) return true;
-          return Boolean(findAccountingSourceMatch(mapping));
-        })
-      : mappings;
+    // Never discard a submitted mapping merely because it is absent from the
+    // latest source snapshot. Snapshots can lag a chart-of-accounts rename or
+    // omit report-only accounts; filtering here made those rows appear to save
+    // successfully but removed their selected target on the next reload.
+    const sourceScopedMappings = mappings;
     const uniqueMappings = sourceScopedMappings.filter((mapping: any) => {
       const key = buildMappingIdentityKey(mapping);
       if (!key) return false;
