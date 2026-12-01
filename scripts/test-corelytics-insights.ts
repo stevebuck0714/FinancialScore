@@ -50,7 +50,8 @@ async function main() {
       if (field.sqlExpression) continue;
       assert.ok(model.has(field.key), `${dataset.id}: ${dataset.table}.${field.key} does not exist`);
     }
-    if (dataset.dateField) assert.ok(model.has(dataset.dateField), `${dataset.id}: date field missing`);
+    const dateField = dataset.fields.find((field) => field.key === dataset.dateField);
+    if (dataset.dateField && !dateField?.sqlExpression) assert.ok(model.has(dataset.dateField), `${dataset.id}: date field missing`);
     if (dataset.frequencyField) assert.ok(model.has(dataset.frequencyField), `${dataset.id}: frequency field missing`);
   }
   for (const table of ['MonthlyFinancial', 'DailyFinancialSnapshot']) {
@@ -362,6 +363,10 @@ async function main() {
   assert.ok(savedInsightSpec(withSpec), 'unchanged config uses its saved spec');
   assert.ok(savedInsightSpec({ ...withSpec, title: 'Renamed', description: 'New text' }), 'renaming keeps the saved spec');
   assert.equal(savedInsightSpec({ ...withSpec, columns: ['orderId', 'orderDate'] }), null, 'editing the report falls back to legacy');
+  assert.ok(
+    savedInsightSpec({ ...withSpec, generatedBy: 'corelytics-insights', columns: ['orderId', 'orderDate'] }),
+    'Insights-authored reports keep their canonical spec when compatibility fields change'
+  );
   assert.equal(savedInsightSpec({ ...withSpec, insightSpecSource: undefined }), null, 'specs without a source fingerprint are ignored');
   assert.equal(savedInsightSpec({ ...withSpec, insightSpec: { dataset: 'nope' } }), null, 'invalid saved specs are ignored');
   assert.equal(

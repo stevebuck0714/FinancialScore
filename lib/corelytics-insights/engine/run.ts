@@ -5,6 +5,7 @@ import { formatEstDate } from '@/lib/time/eastern';
 import { benchmarkValuesByMonth, isBenchmarkField } from '@/lib/benchmarks/insights-fields';
 import { loadCompanyBenchmarkContext } from '@/lib/benchmarks/company-benchmarks';
 import { loadPrimaryVendorByItem } from '@/lib/operations/vendor-monthly-forecast-db';
+import { normalizeMonthQtyMap } from '@/lib/operations/product-revenue-forecast';
 import { shiftMonth } from '@/lib/business-valuation/fiscal-years';
 import {
   buildDatasetDimensionChartPreview,
@@ -15,6 +16,8 @@ import {
 import {
   getCatalogField,
   INCOME_STATEMENT_BENCHMARK_DATASET_ID,
+  PRODUCT_MONTHLY_FORECAST_DATASET_ID,
+  PRODUCT_MONTHLY_REVENUE_DATASET_ID,
   VENDOR_DUTIES_TARIFFS_DATASET_ID,
   type CatalogDataset,
   type CatalogField,
@@ -411,10 +414,201 @@ async function runVendorDutiesTariffsSpec(spec: AggregateSpec, dataset: CatalogD
   };
 }
 
+type ProductRevenueMonth = {
+  monthDate: Date;
+  customerName: string;
+  customerGroup: string;
+  itemSku: string;
+  productionType: string;
+  actualRevenue: number;
+};
+
+function matchesProductRevenueFilters(row: Record<string, unknown>, spec: AggregateSpec): boolean {
+  return spec.filters.every((filter) => {
+    const fields = filter.operator === 'contains_any' ? filter.fields || [filter.field] : [filter.field];
+    const values = fields.map((field) => row[field]);
+    if (filter.operator === 'contains' || filter.operator === 'contains_any') {
+      const needle = String(filter.value).toLowerCase();
+      return values.some((value) => String(value ?? '').toLowerCase().includes(needle));
+    }
+    const value = values[0];
+    if (filter.operator === 'eq') return String(value ?? '') === String(filter.value);
+    if (filter.operator === 'neq') return String(value ?? '') !== String(filter.value);
+    const left = Number(value);
+    const right = Number(filter.value);
+    if (!Number.isFinite(left) || !Number.isFinite(right)) return false;
+    if (filter.operator === 'gt') return left > right;
+    if (filter.operator === 'gte') return left >= right;
+    if (filter.operator === 'lt') return left < right;
+    if (filter.operator === 'lte') return left <= right;
+    return true;
+  });
+}
+
+function aggregateProductRevenue(values: number[], aggregation: AggregateSpec['measures'][number]['aggregation']): number {
+  if (aggregation === 'count') return values.length;
+  if (aggregation === 'min') return Math.min(...values);
+  if (aggregation === 'max') return Math.max(...values);
+  if (aggregation === 'avg') return values.reduce((total, value) => total + value, 0) / values.length;
+  return values.reduce((total, value) => total + value, 0);
+}
+
+async function runProductMonthlyRevenueSpec(spec: AggregateSpec, dataset: CatalogDataset, companyId: string): Promise<EngineResult> {
+  const lines = await prisma.productRevenueLine.findMany({
+    where: { companyId },
+    select: { year: true, customerName: true, customerGroup: true, itemSku: true, productionType: true, actualRevenue: true },
+  });
+  const expanded: ProductRevenueMonth[] = [];
+  lines.forEach((line) => {
+    const months = normalizeMonthQtyMap(line.actualRevenue);
+    Object.entries(months).forEach(([month, revenue]) => {
+      const number = Number(revenue);
+      const monthIndex = Number(month);
+      if (!Number.isFinite(number) || !Number.isInteger(monthIndex) || monthIndex < 1 || monthIndex > 12) return;
+      expanded.push({
+        monthDate: new Date(Date.UTC(line.year, monthIndex - 1, 1)),
+        customerName: String(line.customerName || 'Unassigned'),
+        customerGroup: String(line.customerGroup || 'Unassigned'),
+        itemSku: String(line.itemSku || 'Unassigned'),
+        productionType: String(line.productionType || 'Unassigned'),
+        actualRevenue: number,
+      });
+    });
+  });
+  let window: DateWindow | null = null;
+  if (spec.dateRange?.type === 'fixed') window = resolveFixedWindow(spec.dateRange.start, spec.dateRange.end);
+  else if (spec.dateRange?.type === 'relative' && expanded.length > 0) {
+    const latest = expanded.reduce((latestDate, row) => row.monthDate > latestDate ? row.monthDate : latestDate, expanded[0].monthDate);
+    window = resolveRelativeWindow(spec.dateRange.amount, spec.dateRange.unit, spec.dateRange.anchor === 'today' ? estTodayAnchor() : latest);
+  }
+  let source = expanded.filter((row) =>
+    (!window?.start || row.monthDate >= window.start)
+    && (!window?.end || row.monthDate <= window.end)
+    && matchesProductRevenueFilters(row as unknown as Record<string, unknown>, spec)
+  );
+  const limit = Math.min(Math.max(spec.limit || dataset.defaults.limit, 1), dataset.defaults.maxLimit);
+  const dimension = spec.dimensions[0] as keyof ProductRevenueMonth | undefined;
+  if (dimension && spec.timeGrain) {
+    const totals = new Map<string, number>();
+    source.forEach((row) => totals.set(String(row[dimension]), (totals.get(String(row[dimension])) || 0) + row.actualRevenue));
+    const top = new Set(Array.from(totals.entries()).sort((a, b) => b[1] - a[1]).slice(0, limit).map(([key]) => key));
+    source = source.filter((row) => top.has(String(row[dimension])));
+  }
+  const groups = new Map<string, ProductRevenueMonth[]>();
+  source.forEach((row) => {
+    const period = spec.timeGrain ? row.monthDate.toISOString().slice(0, 10) : '';
+    const dimensionValue = dimension ? String(row[dimension]) : '';
+    const key = `${period}|${dimensionValue}`;
+    const list = groups.get(key) || [];
+    list.push(row);
+    groups.set(key, list);
+  });
+  const rows = Array.from(groups.values()).map((items) => {
+    const row: Record<string, EngineValue> = {};
+    if (spec.timeGrain) row[PERIOD_KEY] = items[0].monthDate.toISOString();
+    if (dimension) row[String(dimension)] = String(items[0][dimension]);
+    spec.measures.forEach((measure) => {
+      const values = items.map((item) => Number(item[measure.field as keyof ProductRevenueMonth] || 0));
+      row[measure.field] = aggregateProductRevenue(values, measure.aggregation);
+    });
+    return row;
+  }).sort((left, right) => {
+    const periodOrder = String(left[PERIOD_KEY] || '').localeCompare(String(right[PERIOD_KEY] || ''));
+    return periodOrder || (dimension ? String(left[String(dimension)] || '').localeCompare(String(right[String(dimension)] || '')) : 0);
+  });
+  const limited = dimension && !spec.timeGrain
+    ? rows.sort((left, right) => Number(right[spec.measures[0].field] || 0) - Number(left[spec.measures[0].field] || 0)).slice(0, limit)
+    : rows;
+  return {
+    columns: buildColumns(spec, dataset),
+    rows: limited,
+    meta: {
+      datasetId: dataset.id,
+      mode: 'aggregate',
+      resolvedDateRange: resolvedRange(window),
+      snapshotFrequency: null,
+      rowCount: limited.length,
+      dataAsOf: null,
+      warnings: limited.length === 0 ? ['No product revenue matched this request.'] : [],
+    },
+  };
+}
+
+type ProductForecastMonth = {
+  monthDate: Date;
+  customerName: string;
+  customerGroup: string;
+  itemSku: string;
+  productionType: string;
+  statusFlag: string;
+  forecastQty: number;
+  sgpForecastQty: number;
+  adjustedQty: number;
+  actualQty: number;
+};
+
+async function runProductMonthlyForecastSpec(spec: AggregateSpec, dataset: CatalogDataset, companyId: string): Promise<EngineResult> {
+  const lines = await prisma.productRevenueForecastLine.findMany({
+    where: { companyId },
+    select: { year: true, customerName: true, customerGroup: true, itemSku: true, productionType: true, statusFlag: true, forecastQty: true, sgpForecastQty: true, adjustedQty: true, actualQty: true },
+  });
+  const source = lines.flatMap((line) => Object.keys(normalizeMonthQtyMap(line.forecastQty)).map((month) => {
+    const monthIndex = Number(month);
+    const value = (map: unknown) => normalizeMonthQtyMap(map)[month] || 0;
+    return {
+      monthDate: new Date(Date.UTC(line.year, monthIndex - 1, 1)),
+      customerName: String(line.customerName || 'Unassigned'),
+      customerGroup: String(line.customerGroup || 'Unassigned'),
+      itemSku: String(line.itemSku || 'Unassigned'),
+      productionType: String(line.productionType || 'Unassigned'),
+      statusFlag: String(line.statusFlag || 'Unassigned'),
+      forecastQty: value(line.forecastQty),
+      sgpForecastQty: value(line.sgpForecastQty),
+      adjustedQty: value(line.adjustedQty),
+      actualQty: value(line.actualQty),
+    } satisfies ProductForecastMonth;
+  }));
+  let window: DateWindow | null = null;
+  if (spec.dateRange?.type === 'fixed') window = resolveFixedWindow(spec.dateRange.start, spec.dateRange.end);
+  else if (spec.dateRange?.type === 'relative' && source.length > 0) {
+    const latest = source.reduce((latestDate, row) => row.monthDate > latestDate ? row.monthDate : latestDate, source[0].monthDate);
+    window = resolveRelativeWindow(spec.dateRange.amount, spec.dateRange.unit, spec.dateRange.anchor === 'today' ? estTodayAnchor() : latest);
+  }
+  const filtered = source.filter((row) =>
+    (!window?.start || row.monthDate >= window.start)
+    && (!window?.end || row.monthDate <= window.end)
+    && matchesProductRevenueFilters(row as unknown as Record<string, unknown>, spec)
+  );
+  const limit = Math.min(Math.max(spec.limit || dataset.defaults.limit, 1), dataset.defaults.maxLimit);
+  const dimension = spec.dimensions[0] as keyof ProductForecastMonth | undefined;
+  const measureKey = spec.measures[0]?.field as keyof ProductForecastMonth;
+  const ranked = dimension && spec.timeGrain
+    ? new Set(Array.from(filtered.reduce((totals, row) => totals.set(String(row[dimension]), (totals.get(String(row[dimension])) || 0) + Number(row[measureKey] || 0)), new Map<string, number>()).entries()).sort((a, b) => b[1] - a[1]).slice(0, limit).map(([key]) => key))
+    : null;
+  const groups = new Map<string, ProductForecastMonth[]>();
+  filtered.filter((row) => !ranked || ranked.has(String(row[dimension!]))).forEach((row) => {
+    const key = `${spec.timeGrain ? row.monthDate.toISOString().slice(0, 10) : ''}|${dimension ? String(row[dimension]) : ''}`;
+    groups.set(key, [...(groups.get(key) || []), row]);
+  });
+  const rows = Array.from(groups.values()).map((items) => {
+    const row: Record<string, EngineValue> = {};
+    if (spec.timeGrain) row[PERIOD_KEY] = items[0].monthDate.toISOString();
+    if (dimension) row[String(dimension)] = String(items[0][dimension]);
+    spec.measures.forEach((measure) => {
+      row[measure.field] = aggregateProductRevenue(items.map((item) => Number(item[measure.field as keyof ProductForecastMonth] || 0)), measure.aggregation);
+    });
+    return row;
+  }).sort((left, right) => String(left[PERIOD_KEY] || '').localeCompare(String(right[PERIOD_KEY] || '')) || (dimension ? String(left[String(dimension)] || '').localeCompare(String(right[String(dimension)] || '')) : 0));
+  const limited = dimension && !spec.timeGrain ? rows.sort((left, right) => Number(right[spec.measures[0].field] || 0) - Number(left[spec.measures[0].field] || 0)).slice(0, limit) : rows;
+  return { columns: buildColumns(spec, dataset), rows: limited, meta: { datasetId: dataset.id, mode: 'aggregate', resolvedDateRange: resolvedRange(window), snapshotFrequency: null, rowCount: limited.length, dataAsOf: null, warnings: limited.length ? [] : ['No product forecast matched this request.'] } };
+}
+
 async function dispatch(spec: VisualizationSpec, dataset: CatalogDataset, companyId: string): Promise<EngineResult> {
   if (dataset.kind === 'financial') return runFinancialSpec(spec as AggregateSpec, dataset, companyId);
   if (dataset.id === INCOME_STATEMENT_BENCHMARK_DATASET_ID) return runIncomeStatementBenchmarkSpec(dataset, companyId);
   if (dataset.id === VENDOR_DUTIES_TARIFFS_DATASET_ID) return runVendorDutiesTariffsSpec(spec as AggregateSpec, dataset, companyId);
+  if (dataset.id === PRODUCT_MONTHLY_REVENUE_DATASET_ID) return runProductMonthlyRevenueSpec(spec as AggregateSpec, dataset, companyId);
+  if (dataset.id === PRODUCT_MONTHLY_FORECAST_DATASET_ID) return runProductMonthlyForecastSpec(spec as AggregateSpec, dataset, companyId);
   if (usesLegacyBambooHr(dataset)) return runLegacyBambooHrSpec(spec as DetailSpec, dataset, companyId);
   if (usesLegacyProductDimension(spec, dataset)) return runLegacyProductSpec(spec as AggregateSpec, dataset, companyId);
   return runTableSpec(spec, dataset, companyId);

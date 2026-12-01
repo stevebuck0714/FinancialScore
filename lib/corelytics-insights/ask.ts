@@ -1,6 +1,8 @@
 import {
   getCatalogDataset,
   INCOME_STATEMENT_BENCHMARK_DATASET_ID,
+  PRODUCT_MONTHLY_FORECAST_DATASET_ID,
+  PRODUCT_MONTHLY_REVENUE_DATASET_ID,
   VENDOR_DUTIES_TARIFFS_DATASET_ID,
 } from './catalog';
 import { loadAvailableDatasetIds } from './catalog/availability';
@@ -96,6 +98,58 @@ export function topCustomersRevenueTrendSpec(question: string): VisualizationSpe
   };
 }
 
+/** Product revenue uses a normalized monthly adapter, so route common trend requests directly to it. */
+export function topProductsRevenueTrendSpec(question: string): VisualizationSpec | null {
+  const normalized = question.toLowerCase();
+  const match = /\btop\s+(\d+)\s+(?:products?|items?|skus?|parts?)\b/.exec(normalized);
+  const months = /\b(?:last|past)\s+(\d+)\s+months?\b/.exec(normalized);
+  if (!match || !months || !/\b(monthly|by month|month by month)\b/.test(normalized) || !/\b(revenue|sales)\b/.test(normalized)) return null;
+  const limit = Math.min(Math.max(Number(match[1]), 1), 100);
+  const amount = Math.min(Math.max(Number(months[1]), 1), 120);
+  return {
+    specVersion: SPEC_VERSION,
+    title: `Top ${limit} Products: Monthly Revenue`,
+    description: `Monthly actual revenue for the top ${limit} products by total revenue over the latest ${amount} months.`,
+    question,
+    dataset: PRODUCT_MONTHLY_REVENUE_DATASET_ID,
+    mode: 'aggregate',
+    filters: [],
+    measures: [{ field: 'actualRevenue', aggregation: 'sum' }],
+    dimensions: ['itemSku'],
+    timeGrain: 'month',
+    dateRange: { type: 'relative', amount, unit: 'month', anchor: 'latest_data' },
+    visualization: { type: 'multi_line' },
+    sort: [],
+    limit,
+  };
+}
+
+export function productForecastActualTrendSpec(question: string): VisualizationSpec | null {
+  const normalized = question.toLowerCase();
+  const months = /\b(?:last|past)\s+(\d+)\s+months?\b/.exec(normalized);
+  const hasProduct = /\b(products?|items?|skus?|parts?)\b/.test(normalized);
+  const hasForecast = /\bforecast|estimated|plan\b/.test(normalized);
+  const hasActual = /\bactual|shipped|shipments\b/.test(normalized);
+  if (!months || !hasProduct || !hasForecast || !hasActual) return null;
+  const amount = Math.min(Math.max(Number(months[1]), 1), 120);
+  return {
+    specVersion: SPEC_VERSION,
+    title: 'Product Forecast vs. Actual',
+    description: `Monthly product forecast quantity and actual quantity over the latest ${amount} months.`,
+    question,
+    dataset: PRODUCT_MONTHLY_FORECAST_DATASET_ID,
+    mode: 'aggregate',
+    filters: [],
+    measures: [{ field: 'forecastQty', aggregation: 'sum', label: 'Forecast quantity' }, { field: 'actualQty', aggregation: 'sum', label: 'Actual quantity' }],
+    dimensions: [],
+    timeGrain: 'month',
+    dateRange: { type: 'relative', amount, unit: 'month', anchor: 'latest_data' },
+    visualization: { type: 'multi_line' },
+    sort: [],
+    limit: 120,
+  };
+}
+
 /** Vendor duties/tariffs are a curated operational data product, not AP bill charge types. */
 export function topVendorDutiesTariffsSpec(question: string): VisualizationSpec | null {
   const normalized = question.toLowerCase();
@@ -139,8 +193,10 @@ export async function answerQuestion(request: AskRequest): Promise<AskAnswer> {
   const availableDatasetIds = await loadAvailableDatasetIds(request.companyId);
   const benchmarkSpec = currentIncomeStatementBenchmarkSpec(question);
   const customerTrendSpec = topCustomersRevenueTrendSpec(question);
+  const productTrendSpec = topProductsRevenueTrendSpec(question);
+  const productForecastTrendSpec = productForecastActualTrendSpec(question);
   const vendorDutiesTariffsSpec = topVendorDutiesTariffsSpec(question);
-  const directSpec = benchmarkSpec || customerTrendSpec || vendorDutiesTariffsSpec;
+  const directSpec = benchmarkSpec || customerTrendSpec || productTrendSpec || productForecastTrendSpec || vendorDutiesTariffsSpec;
   const plan = directSpec
     ? {
         status: 'ok' as const,
@@ -149,7 +205,11 @@ export async function answerQuestion(request: AskRequest): Promise<AskAnswer> {
           ? 'Latest available income statement benchmark comparison: every statement line, company versus industry, as a percentage of revenue.'
           : customerTrendSpec
             ? `Monthly revenue trend for the top ${customerTrendSpec.limit} customers over the requested period.`
-            : `Separate duty and tariff amounts for the top ${vendorDutiesTariffsSpec!.limit} vendors by associated item volume.`,
+            : productTrendSpec
+              ? `Monthly actual-revenue trend for the top ${productTrendSpec.limit} products over the requested period.`
+              : productForecastTrendSpec
+                ? 'Monthly product forecast quantity compared with actual quantity over the requested period.'
+                : `Separate duty and tariff amounts for the top ${vendorDutiesTariffsSpec!.limit} vendors by associated item volume.`,
       }
     : await planVisualization({
         companyId: request.companyId,

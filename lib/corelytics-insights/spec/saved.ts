@@ -30,8 +30,10 @@ export function legacyConfigFingerprint(config: Record<string, unknown>): string
 }
 
 /**
- * Returns the stored spec only while the report config is unchanged since conversion,
- * so edits made in Custom Reports fall back to the legacy preview until re-converted.
+ * Returns the stored spec while the source config is unchanged for reports converted
+ * from the legacy builder. Reports authored by Insights treat the spec as canonical:
+ * their compatibility fields may be reshaped by the legacy UI, but must never cause
+ * a fallback to a renderer that cannot understand an Insights-only dataset.
  */
 export function savedInsightSpec(config: unknown): VisualizationSpec | null {
   if (!config || typeof config !== 'object') return null;
@@ -39,7 +41,8 @@ export function savedInsightSpec(config: unknown): VisualizationSpec | null {
   const stored = record[INSIGHT_SPEC_KEY];
   const source = record[INSIGHT_SPEC_SOURCE_KEY];
   if (!stored || typeof source !== 'string') return null;
-  if (source !== legacyConfigFingerprint(record)) return null;
+  const generatedByInsights = record.generatedBy === 'corelytics-insights';
+  if (!generatedByInsights && source !== legacyConfigFingerprint(record)) return null;
   const validation = validateSpec(stored);
   return validation.ok ? validation.spec : null;
 }

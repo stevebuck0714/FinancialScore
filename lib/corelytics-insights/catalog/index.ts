@@ -15,6 +15,8 @@ export * from './types';
 export const FINANCIAL_DATASET_ID = 'financial_metrics';
 export const INCOME_STATEMENT_BENCHMARK_DATASET_ID = 'income_statement_benchmarks';
 export const VENDOR_DUTIES_TARIFFS_DATASET_ID = 'vendor_duties_tariffs';
+export const PRODUCT_MONTHLY_REVENUE_DATASET_ID = 'product_monthly_revenue';
+export const PRODUCT_MONTHLY_FORECAST_DATASET_ID = 'product_monthly_forecast';
 
 /**
  * Fields that identify or describe a person, contact details, compensation, or
@@ -260,7 +262,73 @@ function buildVendorDutiesTariffsDataset(): CatalogDataset {
   };
 }
 
-const catalog: CatalogDataset[] = [buildFinancialDataset(), buildIncomeStatementBenchmarkDataset(), buildVendorDutiesTariffsDataset(), ...reportDatasets.map(toCatalogDataset)];
+function buildProductMonthlyRevenueDataset(): CatalogDataset {
+  return {
+    id: PRODUCT_MONTHLY_REVENUE_DATASET_ID,
+    label: 'Product Monthly Revenue',
+    description: 'Actual revenue by month, customer, customer group, and product SKU from the company product revenue report.',
+    synonyms: ['product revenue', 'monthly product revenue', 'sku revenue', 'revenue by product', 'revenue by customer group'],
+    kind: 'table',
+    table: 'ProductRevenueLine',
+    dateField: 'monthDate',
+    fields: [
+      { key: 'monthDate', label: 'Month', type: 'date', role: 'date', synonyms: ['month', 'period', 'date'], sensitivity: 'normal', aggregations: [], sqlExpression: `NULL` },
+      { key: 'customerName', label: 'Customer', type: 'text', role: 'dimension', synonyms: ['customer', 'client', 'account'], sensitivity: 'normal', aggregations: ['count', 'count_distinct'] },
+      { key: 'customerGroup', label: 'Customer group', type: 'text', role: 'dimension', synonyms: ['group', 'customer group'], sensitivity: 'normal', aggregations: ['count', 'count_distinct'] },
+      { key: 'itemSku', label: 'Product SKU', type: 'text', role: 'dimension', synonyms: ['product', 'item', 'sku', 'part'], sensitivity: 'normal', aggregations: ['count', 'count_distinct'] },
+      { key: 'productionType', label: 'Production type', type: 'text', role: 'dimension', synonyms: ['production type'], sensitivity: 'normal', aggregations: ['count', 'count_distinct'] },
+      { key: 'actualRevenue', label: 'Actual revenue', type: 'currency', role: 'measure', synonyms: ['revenue', 'sales', 'actual sales'], sensitivity: 'normal', aggregations: ['sum', 'avg', 'min', 'max', 'count'], defaultAggregation: 'sum', format: 'currency' },
+    ],
+    entityFilters: [
+      { field: 'customerName', entityType: 'customer', synonyms: ['customer', 'client', 'account'] },
+      { field: 'itemSku', entityType: 'product', synonyms: ['product', 'item', 'sku', 'part'] },
+    ],
+    defaults: { columns: ['monthDate', 'customerName', 'itemSku', 'actualRevenue'], sort: [{ field: 'monthDate', direction: 'asc' }], limit: 120, maxLimit: 5000 },
+    supportsAggregate: true,
+    supportsDetail: false,
+    listed: true,
+    freshness: { kind: 'table_created_at', table: 'ProductRevenueLine' },
+  };
+}
+
+function buildProductMonthlyForecastDataset(): CatalogDataset {
+  return {
+    id: PRODUCT_MONTHLY_FORECAST_DATASET_ID,
+    label: 'Product Monthly Forecast',
+    description: 'Monthly product forecast, SGP forecast, adjusted forecast, and actual quantities by customer and product SKU.',
+    synonyms: ['product forecast', 'monthly forecast', 'forecast versus actual', 'product actual quantity', 'sgp forecast'],
+    kind: 'table',
+    table: 'ProductRevenueForecastLine',
+    dateField: 'monthDate',
+    fields: [
+      { key: 'monthDate', label: 'Month', type: 'date', role: 'date', synonyms: ['month', 'period', 'date'], sensitivity: 'normal', aggregations: [], sqlExpression: `NULL` },
+      { key: 'customerName', label: 'Customer', type: 'text', role: 'dimension', synonyms: ['customer', 'client', 'account'], sensitivity: 'normal', aggregations: ['count', 'count_distinct'] },
+      { key: 'customerGroup', label: 'Customer group', type: 'text', role: 'dimension', synonyms: ['group', 'customer group'], sensitivity: 'normal', aggregations: ['count', 'count_distinct'] },
+      { key: 'itemSku', label: 'Product SKU', type: 'text', role: 'dimension', synonyms: ['product', 'item', 'sku', 'part'], sensitivity: 'normal', aggregations: ['count', 'count_distinct'] },
+      { key: 'productionType', label: 'Production type', type: 'text', role: 'dimension', synonyms: ['production type'], sensitivity: 'normal', aggregations: ['count', 'count_distinct'] },
+      { key: 'statusFlag', label: 'Status', type: 'text', role: 'dimension', synonyms: ['status', 'lost', 'new'], sensitivity: 'normal', aggregations: ['count', 'count_distinct'] },
+      { key: 'forecastQty', label: 'Forecast quantity', type: 'number', role: 'measure', synonyms: ['forecast', 'forecast quantity', 'estimated quantity'], sensitivity: 'normal', aggregations: ['sum', 'avg', 'min', 'max', 'count'], defaultAggregation: 'sum' },
+      { key: 'sgpForecastQty', label: 'SGP forecast quantity', type: 'number', role: 'measure', synonyms: ['sgp forecast', 'sgp quantity'], sensitivity: 'normal', aggregations: ['sum', 'avg', 'min', 'max', 'count'], defaultAggregation: 'sum' },
+      { key: 'adjustedQty', label: 'Adjusted forecast quantity', type: 'number', role: 'measure', synonyms: ['adjusted forecast', 'adjusted quantity'], sensitivity: 'normal', aggregations: ['sum', 'avg', 'min', 'max', 'count'], defaultAggregation: 'sum' },
+      { key: 'actualQty', label: 'Actual quantity', type: 'number', role: 'measure', synonyms: ['actual', 'actual quantity', 'shipped quantity'], sensitivity: 'normal', aggregations: ['sum', 'avg', 'min', 'max', 'count'], defaultAggregation: 'sum' },
+    ],
+    entityFilters: [{ field: 'customerName', entityType: 'customer', synonyms: ['customer', 'client', 'account'] }, { field: 'itemSku', entityType: 'product', synonyms: ['product', 'item', 'sku', 'part'] }],
+    defaults: { columns: ['monthDate', 'customerName', 'itemSku', 'forecastQty', 'actualQty'], sort: [{ field: 'monthDate', direction: 'asc' }], limit: 120, maxLimit: 5000 },
+    supportsAggregate: true,
+    supportsDetail: false,
+    listed: true,
+    freshness: { kind: 'table_created_at', table: 'ProductRevenueForecastLine' },
+  };
+}
+
+const catalog: CatalogDataset[] = [
+  buildFinancialDataset(),
+  buildIncomeStatementBenchmarkDataset(),
+  buildVendorDutiesTariffsDataset(),
+  buildProductMonthlyRevenueDataset(),
+  buildProductMonthlyForecastDataset(),
+  ...reportDatasets.map(toCatalogDataset),
+];
 const catalogById = new Map(catalog.map((dataset) => [dataset.id, dataset]));
 
 export function getCatalog(): CatalogDataset[] {
