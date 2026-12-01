@@ -212,6 +212,16 @@ export async function POST(request: NextRequest) {
     const { context } = access;
 
     if (action === 'create-engagement') {
+      const activeEngagement = await prisma.businessValuationEngagement.findFirst({
+        where: { companyId, status: { in: ['DRAFT', 'IN_REVIEW'] } },
+        select: { id: true },
+      });
+      if (activeEngagement) {
+        return NextResponse.json(
+          { error: 'This company already has an active Business Valuation engagement. Complete or delete it before creating another.' },
+          { status: 409 },
+        );
+      }
       const created = await prisma.businessValuationEngagement.create({ data: { companyId, createdByUserId: context.userId } });
       return NextResponse.json(await workspaceResponse(companyId, created.id));
     }
@@ -219,6 +229,11 @@ export async function POST(request: NextRequest) {
     const engagementId = String(body?.engagementId || '');
     const engagement = await prisma.businessValuationEngagement.findFirst({ where: { id: engagementId, companyId } });
     if (!engagement) return NextResponse.json({ error: 'Engagement not found' }, { status: 404 });
+    if (action === 'delete-engagement') {
+      if (engagement.status !== 'DRAFT') return NextResponse.json({ error: 'Only Draft engagements can be deleted.' }, { status: 400 });
+      await prisma.businessValuationEngagement.delete({ where: { id: engagement.id } });
+      return NextResponse.json(await workspaceResponse(companyId, null));
+    }
     if (engagement.status === 'FINAL') return NextResponse.json({ error: 'This engagement is final and can no longer be changed' }, { status: 400 });
     const actorName = await userName(context);
 

@@ -280,6 +280,7 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
 
   const engagement = data?.engagement || null;
   const locked = engagement?.status === 'FINAL';
+  const hasActiveEngagement = (data?.engagements || []).some((item: any) => item.status === 'DRAFT' || item.status === 'IN_REVIEW');
   const hasPending = Object.keys(pending).length > 0;
   const value = (field: string) => (field in pending ? pending[field] : engagement?.[field]);
   const edit = (field: string, next: unknown) => {
@@ -297,6 +298,15 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
       setPending({});
       setSaved(true);
     }
+  };
+
+  const deleteDraftEngagement = async () => {
+    if (!engagement || engagement.status !== 'DRAFT') return;
+    const label = engagement.valuationDate
+      ? `the Draft valuation dated ${formatEstDateLabel(dateOnly(engagement.valuationDate))}`
+      : 'this Draft valuation';
+    if (!window.confirm(`Delete ${label}? This permanently removes all of its Business Valuation inputs and cannot be undone.`)) return;
+    if (await run('delete', { action: 'delete-engagement' })) setTab('engagement');
   };
 
   const snapshot = data?.latestSnapshot?.data || null;
@@ -449,11 +459,22 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
             {ENGAGEMENT_STATUS_LABELS[engagement.status] || engagement.status}
           </span>
         )}
+        {engagement?.status === 'DRAFT' && (
+          <button
+            type="button"
+            disabled={Boolean(saving)}
+            onClick={() => void deleteDraftEngagement()}
+            style={{ border: '1px solid #fecaca', borderRadius: '4px', padding: '4px 10px', color: '#b91c1c', background: '#fff', cursor: saving ? 'not-allowed' : 'pointer', fontWeight: 600, fontSize: '12px', opacity: saving ? 0.6 : 1 }}
+          >
+            {saving === 'delete' ? 'Deleting…' : 'Delete draft'}
+          </button>
+        )}
         <button
           type="button"
-          disabled={Boolean(saving)}
+          disabled={Boolean(saving) || hasActiveEngagement}
           onClick={() => void run('create', { action: 'create-engagement' })}
-          style={{ ...button, marginLeft: 'auto', opacity: saving ? 0.6 : 1 }}
+          title={hasActiveEngagement ? 'Complete or delete the active engagement before creating another.' : undefined}
+          style={{ ...button, marginLeft: 'auto', opacity: saving || hasActiveEngagement ? 0.6 : 1 }}
         >
           {saving === 'create' ? 'Creating…' : 'New engagement'}
         </button>
