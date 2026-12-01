@@ -6,29 +6,16 @@ import PageCurrencyBadge from '../PageCurrencyBadge';
 import { formatEstDateTime } from '@/lib/time/eastern';
 import CustomReportPreview, { formatDate } from './CustomReportPreview';
 import InsightsLibrary, { type SavedCustomReport } from './InsightsLibrary';
-import InsightsAsk, { type InsightsAskHandle } from './InsightsAsk';
+import InsightsAsk from './InsightsAsk';
 import InsightsDashboards from './InsightsDashboards';
 import PinToDashboard from './PinToDashboard';
 import { fetchDashboards, type DashboardSummary } from './dashboardsApi';
-
-type ReportType = 'line' | 'multi_line' | 'bar' | 'grouped_bar' | 'stacked_bar' | 'combo' | 'table' | 'pie';
 
 interface CustomReportsViewProps {
   selectedCompanyId: string;
   companyName?: string;
   industrySectorCategory?: string | null;
 }
-
-const reportTypes: Array<{ id: ReportType; label: string; description: string }> = [
-  { id: 'line', label: 'Line Chart', description: 'Trend metrics over time.' },
-  { id: 'multi_line', label: 'Multi-Line Chart', description: 'Compare two or more trends on one chart.' },
-  { id: 'bar', label: 'Bar Chart', description: 'Compare categories, periods, or accounts.' },
-  { id: 'grouped_bar', label: 'Grouped Bar', description: 'Show side-by-side bars by period.' },
-  { id: 'stacked_bar', label: 'Stacked Bar', description: 'Show multiple components stacked by period.' },
-  { id: 'combo', label: 'Combo Chart', description: 'Mix bars and lines with optional dual axes.' },
-  { id: 'table', label: 'Table', description: 'Detailed rows for review and export.' },
-  { id: 'pie', label: 'Pie Chart', description: 'Show proportional mix for one period.' },
-];
 
 function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -69,8 +56,6 @@ async function readJsonResponse(response: Response, fallbackMessage: string) {
 export default function CustomReportsView({ selectedCompanyId }: CustomReportsViewProps) {
   const money = useCompanyMoneyFormatter(selectedCompanyId);
   const reportOutputRef = useRef<HTMLDivElement | null>(null);
-  const askRef = useRef<InsightsAskHandle | null>(null);
-  const [selectedReportType, setSelectedReportType] = useState<ReportType | null>(null);
   const [askSessionKey, setAskSessionKey] = useState(0);
   const [editingReport, setEditingReport] = useState<SavedCustomReport | null>(null);
   const [generatedConfig, setGeneratedConfig] = useState<any | null>(null);
@@ -186,10 +171,6 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
     setGeneratedConfig(config);
     setSelectedSavedReportId(report.id);
     setActiveTab('view');
-    const chartType = String(config?.chartType || report.chartType || '').replace('-', '_') as ReportType;
-    if (reportTypes.some((type) => type.id === chartType)) {
-      setSelectedReportType(chartType);
-    }
     await loadPreview(config);
   };
 
@@ -203,7 +184,6 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
       setPreviewTableColumns([]);
       setPreviewError('');
       setSelectedSavedReportId(null);
-      setSelectedReportType(null);
     }
     setActiveTab('builder');
   };
@@ -213,11 +193,6 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
     setAskSessionKey((key) => key + 1);
     await loadSavedReports();
     await openSavedReport(report);
-  };
-
-  const selectReportType = (type: (typeof reportTypes)[number]) => {
-    setSelectedReportType(type.id);
-    if (activeTab === 'builder') askRef.current?.refineChartType(type.label);
   };
 
   const duplicateSavedReport = async (report: SavedCustomReport) => {
@@ -409,15 +384,12 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
           <div style={{ fontSize: '18px', fontWeight: 800, color: '#1F70C1', textTransform: 'uppercase', letterSpacing: '0.08em', whiteSpace: 'nowrap' }}>
             Corelytics Insights
           </div>
-          <p style={{ fontSize: '16px', fontWeight: 700, color: '#475569', margin: '8px 0 0', lineHeight: 1.45 }}>
-            Create, save, and find charts and tables from your financial and operational data.
-          </p>
         </div>
         <PageCurrencyBadge currency={money.currency} locale={money.locale} baseCurrency={money.baseCurrency} />
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(180px, 0.42fr) minmax(0, 1.65fr)', gap: '18px' }}>
-        <section style={{ gridColumn: 2, background: 'white', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '20px', boxShadow: '0 2px 8px rgba(15, 23, 42, 0.04)' }}>
+      <div>
+        <section style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '20px', boxShadow: '0 2px 8px rgba(15, 23, 42, 0.04)' }}>
           <div className="custom-report-no-print" style={{ display: 'flex', gap: '8px', marginBottom: '16px', borderBottom: '1px solid #e2e8f0' }}>
             <button
               type="button"
@@ -490,13 +462,11 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
           {activeTab === 'builder' && (
             <InsightsAsk
               key={askSessionKey}
-              ref={askRef}
               companyId={selectedCompanyId}
               currency={money.currency}
               locale={money.locale}
               savedReports={savedReports}
               editingReport={editingReport}
-              preferredChartType={selectedReportType}
               onSaved={handleAskSaved}
               onOpenReport={openSavedReport}
             />
@@ -647,37 +617,6 @@ export default function CustomReportsView({ selectedCompanyId }: CustomReportsVi
             </>
           )}
         </section>
-
-        <aside className="custom-report-no-print" style={{ gridColumn: 1, gridRow: 1, display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <section style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '18px', boxShadow: '0 2px 8px rgba(15, 23, 42, 0.04)' }}>
-            <h2 style={{ fontSize: '16px', margin: '0 0 10px', color: '#1e293b' }}>Report Types</h2>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {reportTypes.map((type) => {
-                const active = selectedReportType === type.id;
-                return (
-                  <button
-                    key={type.id}
-                    type="button"
-                    onClick={() => selectReportType(type)}
-                    style={{
-                      textAlign: 'left',
-                      padding: '10px',
-                      borderRadius: '10px',
-                      border: active ? '2px solid #1F70C1' : '1px solid #e2e8f0',
-                      background: active ? '#eff6ff' : '#f8fafc',
-                      color: '#1e293b',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <div style={{ fontSize: '13px', fontWeight: 800, marginBottom: '3px' }}>{type.label}</div>
-                    <div style={{ fontSize: '11px', color: '#64748b', lineHeight: 1.35 }}>{type.description}</div>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-
-        </aside>
       </div>
     </div>
   );

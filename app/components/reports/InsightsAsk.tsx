@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { formatEstDateTime } from '@/lib/time/eastern';
 import CustomReportPreview from './CustomReportPreview';
 import type { SavedCustomReport } from './InsightsLibrary';
@@ -32,10 +32,29 @@ type ThreadItem =
   | { id: string; role: 'answer'; answer: AskAnswer }
   | { id: string; role: 'message'; text: string; tone: 'info' | 'error' };
 
-export type InsightsAskHandle = {
-  /** Re-asks the current chart as another chart type; returns false when there is no chart yet. */
-  refineChartType: (chartTypeLabel: string) => boolean;
-};
+const CHART_TYPES = [
+  { id: 'line', label: 'Line', description: 'Trend metrics over time.' },
+  { id: 'multi_line', label: 'Multi-Line', description: 'Compare two or more trends on one chart.' },
+  { id: 'bar', label: 'Bar', description: 'Compare categories, periods, or accounts.' },
+  { id: 'grouped_bar', label: 'Grouped Bar', description: 'Show side-by-side bars by period.' },
+  { id: 'stacked_bar', label: 'Stacked Bar', description: 'Show multiple components stacked by period.' },
+  { id: 'combo', label: 'Combo', description: 'Mix bars and lines with optional dual axes.' },
+  { id: 'table', label: 'Table', description: 'Detailed rows for review and export.' },
+  { id: 'pie', label: 'Pie', description: 'Show proportional mix for one period.' },
+] as const;
+
+function chartTypeButtonStyle(active: boolean, disabled: boolean): React.CSSProperties {
+  return {
+    border: active ? '1px solid #1F70C1' : '1px solid #cbd5e1',
+    borderRadius: '999px',
+    background: active ? '#eff6ff' : '#fff',
+    color: active ? '#1F70C1' : '#475569',
+    padding: '4px 10px',
+    fontSize: '12px',
+    fontWeight: 700,
+    cursor: disabled ? 'not-allowed' : 'pointer',
+  };
+}
 
 const DUPLICATE_KEYS = ['dataset', 'mode', 'measures', 'dimensions', 'timeGrain', 'columns', 'filters', 'dateRange', 'limit'];
 
@@ -120,27 +139,27 @@ function ShowYourWorkPanel({ work }: { work: ShowYourWork }) {
 }
 
 export default function InsightsAsk({
-  ref,
   companyId,
   currency,
   locale,
   savedReports,
   editingReport,
-  preferredChartType,
   onSaved,
   onOpenReport,
 }: {
-  ref?: React.Ref<InsightsAskHandle>;
   companyId: string;
   currency: string;
   locale?: string;
   savedReports: SavedCustomReport[];
   editingReport: SavedCustomReport | null;
-  preferredChartType: string | null;
   onSaved: (report: SavedCustomReport) => void;
   onOpenReport: (report: SavedCustomReport) => void;
 }) {
   const [thread, setThread] = useState<ThreadItem[]>([]);
+  const [chartType, setChartType] = useState<string | null>(() => {
+    const saved = String(editingReport?.config?.chartType || '').replace('-', '_');
+    return CHART_TYPES.some((type) => type.id === saved) ? saved : null;
+  });
   const [input, setInput] = useState(() => (editingReport && !editingReport.config?.insightSpec ? requestText(editingReport.config) : ''));
   const [isAsking, setIsAsking] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -188,7 +207,7 @@ export default function InsightsAsk({
           question,
           history,
           previousSpec: baseSpec,
-          preferredChartType: baseSpec ? null : preferredChartType,
+          preferredChartType: baseSpec ? null : chartType,
         }),
       });
       const data = await response.json().catch(() => ({}));
@@ -206,13 +225,11 @@ export default function InsightsAsk({
     }
   };
 
-  useImperativeHandle(ref, () => ({
-    refineChartType: (chartTypeLabel: string) => {
-      if (!latestAnswer || isAsking) return false;
-      void ask(`Show this as a ${chartTypeLabel.toLowerCase()}.`);
-      return true;
-    },
-  }));
+  const chooseChartType = (type: (typeof CHART_TYPES)[number] | null) => {
+    setChartType(type?.id || null);
+    if (type && latestAnswer && !isAsking) void ask(`Show this as a ${type.label.toLowerCase()}.`);
+  };
+  const activeChartType = latestAnswer ? latestAnswer.spec?.visualization?.type || null : chartType;
 
   const startOver = () => {
     setThread([]);
@@ -268,7 +285,12 @@ export default function InsightsAsk({
 
       {thread.length === 0 && !editTarget && (
         <div style={{ marginBottom: '14px' }}>
-          <h2 style={{ fontSize: '18px', margin: '0 0 4px', color: '#1e293b' }}>Ask about your data</h2>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: '12px', flexWrap: 'wrap', marginBottom: '4px' }}>
+            <h2 style={{ fontSize: '18px', margin: 0, color: '#1e293b' }}>Ask about your data</h2>
+            <span style={{ fontSize: '14px', fontWeight: 700, color: '#475569' }}>
+              Create, save, and find charts and tables from your financial and operational data.
+            </span>
+          </div>
           <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '10px' }}>
             Ask a question in plain language. Corelytics picks the data, builds the chart, and shows how every number was calculated.
           </div>
@@ -368,6 +390,26 @@ export default function InsightsAsk({
       </div>
 
       <div style={{ marginTop: '16px' }}>
+        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center', marginBottom: '12px' }}>
+          <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 800, textTransform: 'uppercase', marginRight: '4px' }}>Chart Type</span>
+          {!latestAnswer && (
+            <button type="button" onClick={() => chooseChartType(null)} disabled={isAsking} style={chartTypeButtonStyle(activeChartType === null, isAsking)}>
+              Auto
+            </button>
+          )}
+          {CHART_TYPES.map((type) => (
+            <button
+              key={type.id}
+              type="button"
+              title={type.description}
+              onClick={() => chooseChartType(type)}
+              disabled={isAsking}
+              style={chartTypeButtonStyle(activeChartType === type.id, isAsking)}
+            >
+              {type.label}
+            </button>
+          ))}
+        </div>
         <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
           {latestAnswer || (editTarget?.config?.insightSpec) ? 'Refine this chart' : 'Your question'}
         </label>
