@@ -6,6 +6,7 @@ import { formatEstDate, formatEstDateLabel, formatEstDateTime } from '@/lib/time
 import { isLocByMappingAndName } from '@/lib/loans/classify-loc';
 import { viewToTrafficSection } from '@/lib/traffic/sections';
 import { QOE_SECTION, QOE_TABS, allowedQoeTabs } from '@/lib/qoe/access';
+import { BUSINESS_VALUATION_SECTION } from '@/lib/business-valuation/access';
 import { isBusinessValuationEnabled } from '@/lib/business-valuation/engagement';
 import { useSectionTracking } from '@/lib/traffic/useSectionTracking';
 import {
@@ -2217,7 +2218,7 @@ function FinancialScorePage() {
     if (isValuationReportView(view)) return 'valuation-reports';
     if (view === 'valuation') return 'valuation';
     if (view === 'quality-of-earnings' || view === 'qoe-report') return QOE_SECTION;
-    if (view === 'business-valuation') return 'business-valuation';
+    if (view === 'business-valuation') return BUSINESS_VALUATION_SECTION;
     if (view.startsWith('pa-')) return 'expert-analysis';
     if (view === 'dataroom') return 'dataroom';
     if (view === 'custom-reports') return 'custom-reports';
@@ -2238,7 +2239,6 @@ function FinancialScorePage() {
     return false;
   };
   const isQualityOfEarningsView = currentView === 'quality-of-earnings' || currentView === 'qoe-report';
-  const isCorelyticsStaff = hasSiteAdminOverride || String(currentUser?.role || '').toLowerCase() === 'consultant';
   const allowedQoeTabIds = useMemo(
     () =>
       hasSiteAdminOverride || !isCompanyUser || isCompanyAdmin
@@ -2719,7 +2719,7 @@ function FinancialScorePage() {
         alert('Please select a company first.');
         return;
       }
-      if (!isCorelyticsStaff || !isBusinessValuationEnabledByAdmin) {
+      if (!hasCompanySectionAccess(BUSINESS_VALUATION_SECTION) || !isBusinessValuationEnabledByAdmin) {
         alert('Business Valuation is disabled for this company.');
         return;
       }
@@ -15803,7 +15803,7 @@ function FinancialScorePage() {
                   {isQualityOfEarningsView && '› '}QUALITY OF EARNINGS
                 </h3>
               )}
-              {isCorelyticsStaff && isBusinessValuationEnabledByAdmin && (
+              {hasCompanySectionAccess(BUSINESS_VALUATION_SECTION) && isBusinessValuationEnabledByAdmin && (
                 <h3
                   onClick={() => handleNavigation('business-valuation')}
                   style={{
@@ -22374,7 +22374,7 @@ function FinancialScorePage() {
         </div>
       )}
 
-      {currentView === 'business-valuation' && selectedCompanyId && isCorelyticsStaff && isBusinessValuationEnabledByAdmin && (
+      {currentView === 'business-valuation' && selectedCompanyId && hasCompanySectionAccess(BUSINESS_VALUATION_SECTION) && isBusinessValuationEnabledByAdmin && (
         <div style={{ maxWidth: '1600px', margin: '0 auto', padding: '16px 24px 24px' }}>
           <BusinessValuationWorkspace key={selectedCompanyId} companyId={selectedCompanyId} />
         </div>

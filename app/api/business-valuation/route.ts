@@ -34,6 +34,7 @@ import {
   type Benchmarking,
 } from '@/lib/business-valuation/benchmarking';
 import { loadIndustryTable } from '@/lib/benchmarks/company-benchmarks';
+import { canUseBusinessValuation } from '@/lib/business-valuation/server-access';
 import { completeFiscalYears } from '@/lib/business-valuation/earnings-base';
 import { normalizeDebtService, validateDebtService, type DebtService } from '@/lib/business-valuation/debt-service';
 import { computeIndications } from '@/lib/business-valuation/indications';
@@ -49,8 +50,6 @@ import { formatEstDate } from '@/lib/time/eastern';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
-
-const STAFF_ROLES = new Set(['SITEADMIN', 'CONSULTANT']);
 
 const EDITABLE_TEXT_FIELDS = ['purpose', 'standardOfValue', 'premiseOfValue', 'ownershipBasis', 'transactionStructure', 'reportType'] as const;
 
@@ -72,14 +71,14 @@ const display = (value: unknown) => {
   return String(value);
 };
 
-async function assertStaffAccess(companyId: string, action: 'READ' | 'UPDATE') {
+async function assertBusinessValuationAccess(companyId: string, action: 'READ' | 'UPDATE') {
   const context = await requireAuth();
   const deny = async (error: string, status: number) => {
     await auditForbiddenAccess('Business Valuation', companyId, action);
     return { context, response: NextResponse.json({ error }, { status }) };
   };
   if (!(await validateCompanyAccess(companyId))) return deny('Forbidden', 403);
-  if (!STAFF_ROLES.has(context.role)) return deny('Only consultants and site admins can access Business Valuation', 403);
+  if (!(await canUseBusinessValuation(context, companyId))) return deny('You do not have access to Business Valuation', 403);
   const company = await prisma.company.findUnique({ where: { id: companyId }, select: { userDefinedAllocations: true } });
   if (!isBusinessValuationEnabled(company?.userDefinedAllocations)) return deny('Business Valuation is disabled for this company', 403);
   return { context, response: null };
@@ -193,7 +192,7 @@ export async function GET(request: NextRequest) {
   try {
     const companyId = String(request.nextUrl.searchParams.get('companyId') || '').trim();
     if (!companyId) return NextResponse.json({ error: 'companyId is required' }, { status: 400 });
-    const access = await assertStaffAccess(companyId, 'READ');
+    const access = await assertBusinessValuationAccess(companyId, 'READ');
     if (access.response) return access.response;
     const engagementId = text(request.nextUrl.searchParams.get('engagementId'));
     return NextResponse.json(await withPrismaReconnectRetry(() => workspaceResponse(companyId, engagementId), 'business-valuation.GET'));
@@ -208,7 +207,7 @@ export async function POST(request: NextRequest) {
     const companyId = String(body?.companyId || '').trim();
     const action = String(body?.action || '').trim();
     if (!companyId || !action) return NextResponse.json({ error: 'companyId and action are required' }, { status: 400 });
-    const access = await assertStaffAccess(companyId, 'UPDATE');
+    const access = await assertBusinessValuationAccess(companyId, 'UPDATE');
     if (access.response) return access.response;
     const { context } = access;
 

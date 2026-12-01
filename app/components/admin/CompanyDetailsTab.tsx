@@ -16,6 +16,7 @@ import {
   qoeTabAccessKey,
   type QoeTabId,
 } from "@/lib/qoe/access";
+import { BUSINESS_VALUATION_SECTION } from "@/lib/business-valuation/access";
 
 interface User {
   id: string;
@@ -69,6 +70,7 @@ export const ACCESSIBLE_SECTIONS: { id: string; label: string }[] = [
   { id: "valuation", label: "Valuation" },
   { id: "valuation-reports", label: "Valuation Report (CIM)" },
   { id: QOE_SECTION, label: "Quality of Earnings" },
+  { id: BUSINESS_VALUATION_SECTION, label: "Business Valuation" },
   { id: "expert-analysis", label: "Expert Analysis" },
   { id: "management-assessment", label: "Team Assessment" },
   { id: "dataroom", label: "Data Room" },
@@ -76,8 +78,8 @@ export const ACCESSIBLE_SECTIONS: { id: string; label: string }[] = [
   { id: "custom-reports", label: "Corelytics Insights" },
 ];
 
-// Quality of Earnings is granted user by user, so it is never part of the default access.
-export const DEFAULT_ALLOWED_SECTIONS = ACCESSIBLE_SECTIONS.map((s) => s.id).filter((id) => id !== QOE_SECTION);
+// Quality of Earnings and Business Valuation are granted user by user, so they are never part of the default access.
+export const DEFAULT_ALLOWED_SECTIONS = ACCESSIBLE_SECTIONS.map((s) => s.id).filter((id) => id !== QOE_SECTION && id !== BUSINESS_VALUATION_SECTION);
 
 const DATAROOM_CAPABILITIES: Array<{
   id: "view" | "download" | "upload" | "share" | "manage";
