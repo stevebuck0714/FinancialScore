@@ -247,7 +247,29 @@ export default function ReportTab({ engagement, snapshot, companyName, companyPr
 
   return (
     <div style={{ display: 'grid', gap: '8px' }}>
-      <div style={CARD}>
+      <style>{`
+        @media print {
+          .business-valuation-report-controls {
+            display: none !important;
+          }
+          .business-valuation-report-page {
+            max-width: none !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            border: none !important;
+            border-radius: 0 !important;
+          }
+          .business-valuation-report-page > section:first-of-type {
+            break-before: auto !important;
+            page-break-before: auto !important;
+          }
+          .business-valuation-print-page {
+            break-before: page !important;
+            page-break-before: always !important;
+          }
+        }
+      `}</style>
+      <div className="business-valuation-report-controls" style={CARD}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: readiness.length ? '6px' : 0 }}>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '10px' }}>
             <div style={cardTitle}>{REPORT_TITLE}</div>
@@ -268,7 +290,7 @@ export default function ReportTab({ engagement, snapshot, companyName, companyPr
         )}
       </div>
 
-      <div ref={reportRef} style={R.page}>
+      <div ref={reportRef} className="business-valuation-report-page" style={R.page}>
         {draft && <div className="valuation-rich-print-hide" style={{ fontSize: '12px', fontWeight: 700, color: '#b91c1c' }}>DRAFT — NOT FOR RELIANCE</div>}
 
         <Section title="Transmittal Letter">
@@ -440,77 +462,81 @@ export default function ReportTab({ engagement, snapshot, companyName, companyPr
                   ? ` It starts from Quality of Earnings adjusted EBITDA of ${money(earnings.startingEarnings)} for the ${ttmLabel || 'trailing twelve months'}, which includes ${money(snapshot?.qoe?.savedTotals?.qoeTotalAdjustments)} of quality of earnings adjustments not shown by period above.`
                   : ''}
               </p>
-              <H2>Balance sheets</H2>
-              <Table
-                head={['', ...columns.map((column) => column.label)]}
-                numeric={columns.map((_, index) => index + 1)}
-                rows={[
-                  balanceRow('Cash', (bs) => bs.cash),
-                  balanceRow('Accounts receivable', (bs) => bs.ar),
-                  balanceRow('Inventory', (bs) => bs.inventory),
-                  balanceRow('Other current assets', (bs) => bs.otherCA),
-                  balanceRow('Fixed assets, net', (bs) => bs.fixedAssets),
-                  balanceRow('Other assets', (bs) => bs.otherAssets),
-                  balanceRow('Total assets', (bs) => bs.totalAssets, total),
-                  balanceRow('Accounts payable', (bs) => bs.ap),
-                  balanceRow('Line of credit', (bs) => bs.loc),
-                  balanceRow('Other current liabilities', (bs) => bs.otherCL),
-                  balanceRow('Long-term debt', (bs) => bs.ltd),
-                  balanceRow('Total liabilities', (bs) => bs.totalLiab, total),
-                  balanceRow('Equity', (bs) => bs.totalEquity, bold),
-                ]}
-              />
+              <H2>Quality of earnings findings</H2>
+              {snapshot?.qoe?.savedTotals ? (
+                <>
+                  <Table
+                    head={['', 'Amount']}
+                    numeric={[1]}
+                    rows={[
+                      { cells: ['Trailing twelve months EBITDA as reported', money(snapshot.qoe.savedTotals.ttmEbitdaAnalysis)] },
+                      { cells: ['Quality of earnings adjustments', money(snapshot.qoe.savedTotals.qoeTotalAdjustments)] },
+                      { cells: ['Quality of earnings adjusted EBITDA', money(snapshot.qoe.savedTotals.qualityOfEarnings)], style: total },
+                    ]}
+                  />
+                  <p style={R.note}>From the {REPORT_FIRM} Quality of Earnings analysis{snapshot.qoe.savedAt ? ` saved ${formatEstDateTime(snapshot.qoe.savedAt)}` : ''}. The full analysis is in the Quality of Earnings report.</p>
+                </>
+              ) : (
+                <P>No Quality of Earnings analysis was saved for this company; earnings were normalized as set out in the next section.</P>
+              )}
+              {incomeInputs.riskFactors.some((factor) => factor.qoeBucket) && (
+                <Table
+                  head={['Finding', 'Risk factor', 'Effect on rate']}
+                  numeric={[2]}
+                  rows={incomeInputs.riskFactors
+                    .filter((factor) => factor.qoeBucket)
+                    .map((factor) => ({ cells: [QOE_BUCKETS.find((bucket) => bucket.value === factor.qoeBucket)?.label || '', factor.label, pct(factor.premiumPct, 2)] }))}
+                />
+              )}
+              <div className="business-valuation-print-page">
+                <H2>Balance sheets</H2>
+                <Table
+                  head={['', ...columns.map((column) => column.label)]}
+                  numeric={columns.map((_, index) => index + 1)}
+                  rows={[
+                    balanceRow('Cash', (bs) => bs.cash),
+                    balanceRow('Accounts receivable', (bs) => bs.ar),
+                    balanceRow('Inventory', (bs) => bs.inventory),
+                    balanceRow('Other current assets', (bs) => bs.otherCA),
+                    balanceRow('Fixed assets, net', (bs) => bs.fixedAssets),
+                    balanceRow('Other assets', (bs) => bs.otherAssets),
+                    balanceRow('Total assets', (bs) => bs.totalAssets, total),
+                    balanceRow('Accounts payable', (bs) => bs.ap),
+                    balanceRow('Line of credit', (bs) => bs.loc),
+                    balanceRow('Other current liabilities', (bs) => bs.otherCL),
+                    balanceRow('Long-term debt', (bs) => bs.ltd),
+                    balanceRow('Total liabilities', (bs) => bs.totalLiab, total),
+                    balanceRow('Equity', (bs) => bs.totalEquity, bold),
+                  ]}
+                />
+              </div>
             </>
           )}
-          <H2>Industry benchmarking</H2>
-          <P>
-            The Company&apos;s latest complete fiscal year is compared with the industry benchmark table for {industry}
-            {benchmarkContext?.industryTable ? ` (${benchmarkContext.industryTable.sizeBand})` : ''}.
-          </P>
-          <Table
-            head={['Metric', ...benchmarks.years.map((year) => year.label), 'Industry', 'Assessment']}
-            numeric={benchmarks.years.map((_, index) => index + 1).concat(benchmarks.years.length + 1)}
-            rows={BENCHMARK_GROUPS.flatMap((group) => [
-              { cells: [group.label, ...benchmarks.years.map(() => ''), '', ''], style: { ...bold, background: '#f8fafc' } },
-              ...benchmarks.rows
-                .filter((row) => row.group === group.key)
-                .map((row) => ({
-                  cells: [
-                    row.label,
-                    ...benchmarks.years.map((_, index) => formatBenchmarkValue(row.company[index] ?? null, row.unit)),
-                    formatBenchmarkValue(row.benchmark, row.unit),
-                    row.assessment || '—',
-                  ],
-                })),
-            ])}
-          />
-          {benchmarking.notes && <P>{benchmarking.notes}</P>}
-          <H2>Quality of earnings findings</H2>
-          {snapshot?.qoe?.savedTotals ? (
-            <>
-              <Table
-                head={['', 'Amount']}
-                numeric={[1]}
-                rows={[
-                  { cells: ['Trailing twelve months EBITDA as reported', money(snapshot.qoe.savedTotals.ttmEbitdaAnalysis)] },
-                  { cells: ['Quality of earnings adjustments', money(snapshot.qoe.savedTotals.qoeTotalAdjustments)] },
-                  { cells: ['Quality of earnings adjusted EBITDA', money(snapshot.qoe.savedTotals.qualityOfEarnings)], style: total },
-                ]}
-              />
-              <p style={R.note}>From the {REPORT_FIRM} Quality of Earnings analysis{snapshot.qoe.savedAt ? ` saved ${formatEstDateTime(snapshot.qoe.savedAt)}` : ''}. The full analysis is in the Quality of Earnings report.</p>
-            </>
-          ) : (
-            <P>No Quality of Earnings analysis was saved for this company; earnings were normalized as set out in the next section.</P>
-          )}
-          {incomeInputs.riskFactors.some((factor) => factor.qoeBucket) && (
+          <div className="business-valuation-print-page">
+            <H2>Industry benchmarking</H2>
+            <P>
+              The Company&apos;s latest complete fiscal year is compared with the industry benchmark table for {industry}
+              {benchmarkContext?.industryTable ? ` (${benchmarkContext.industryTable.sizeBand})` : ''}.
+            </P>
             <Table
-              head={['Finding', 'Risk factor', 'Effect on rate']}
-              numeric={[2]}
-              rows={incomeInputs.riskFactors
-                .filter((factor) => factor.qoeBucket)
-                .map((factor) => ({ cells: [QOE_BUCKETS.find((bucket) => bucket.value === factor.qoeBucket)?.label || '', factor.label, pct(factor.premiumPct, 2)] }))}
+              head={['Metric', ...benchmarks.years.map((year) => year.label), 'Industry', 'Assessment']}
+              numeric={benchmarks.years.map((_, index) => index + 1).concat(benchmarks.years.length + 1)}
+              rows={BENCHMARK_GROUPS.flatMap((group) => [
+                { cells: [group.label, ...benchmarks.years.map(() => ''), '', ''], style: { ...bold, background: '#f8fafc' } },
+                ...benchmarks.rows
+                  .filter((row) => row.group === group.key)
+                  .map((row) => ({
+                    cells: [
+                      row.label,
+                      ...benchmarks.years.map((_, index) => formatBenchmarkValue(row.company[index] ?? null, row.unit)),
+                      formatBenchmarkValue(row.benchmark, row.unit),
+                      row.assessment || '—',
+                    ],
+                  })),
+              ])}
             />
-          )}
+            {benchmarking.notes && <P>{benchmarking.notes}</P>}
+          </div>
         </Section>
 
         <Section title="Earnings Base and Normalizations">
