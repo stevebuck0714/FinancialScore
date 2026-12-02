@@ -820,6 +820,39 @@ export default function SiteAdminDashboard(props: any) {
     });
   };
 
+  const repairInvoiceLines = (
+    companyId: string,
+    frequency: 'daily' | 'weekly' | 'monthly',
+    site: string,
+    startDate: string | undefined,
+    endDate: string | undefined
+  ) => {
+    if (!runInforM3OperationalSync) {
+      alert('Operational sync handler is unavailable. Refresh and try again.');
+      return;
+    }
+    if (!startDate || !endDate) {
+      alert('Set an explicit Start Date and End Date before repairing invoice lines.');
+      return;
+    }
+    if (new Date(startDate).getTime() > new Date(endDate).getTime()) {
+      alert('Invoice-line repair range is invalid: Start Date must be before End Date.');
+      return;
+    }
+    if (!window.confirm(
+      `Repair invoice lines only for ${startDate.slice(0, 10)} through ${endDate.slice(0, 10)}?\n\n` +
+      'This re-syncs only the CSI SLInvItemAlls program. It does not change enabled domains or run other accounting programs.'
+    )) {
+      return;
+    }
+    runInforM3OperationalSync(companyId, frequency, site, {
+      mode: 'business_day_backfill',
+      startDate,
+      endDate,
+      programIds: ['SLInvItemAlls'],
+    });
+  };
+
   const SITE_ADMIN_COMPANY_DETAIL_TABS = [
     { id: 'accounting' as const, label: 'Accounting' },
     { id: 'report-customization' as const, label: 'Report Customization' },
@@ -8295,6 +8328,25 @@ export default function SiteAdminDashboard(props: any) {
                                                         {inforBusy && inforBusyAction === 'operational_sync' ? 'Working...' : 'Run Ops Sync Now'}
                                                       </button>
                                                       <button
+                                                        type="button"
+                                                        title="Re-sync only CSI invoice lines (SLInvItemAlls) for the explicit date range. Enabled domains are unchanged."
+                                                        onClick={() => {
+                                                          const site = requireCompanyCsiSite(company.id);
+                                                          if (!site) return;
+                                                          repairInvoiceLines(
+                                                            company.id,
+                                                            syncSettings.frequency,
+                                                            site,
+                                                            startDate,
+                                                            endDate
+                                                          );
+                                                        }}
+                                                        disabled={inforBusy || !startDate || !endDate}
+                                                        style={{ justifySelf: 'start', padding: '8px 12px', background: '#b45309', color: 'white', border: 'none', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: inforBusy || !startDate || !endDate ? 'not-allowed' : 'pointer' }}
+                                                      >
+                                                        Repair Invoice Lines
+                                                      </button>
+                                                      <button
                                                         onClick={() => resetInforM3OperationalSyncState?.(company.id)}
                                                         disabled={inforBusy}
                                                         style={{ justifySelf: 'start', padding: '8px 12px', background: 'white', color: '#b91c1c', border: '1px solid #fecaca', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: inforBusy ? 'not-allowed' : 'pointer' }}
@@ -11830,6 +11882,25 @@ export default function SiteAdminDashboard(props: any) {
                                                 style={{ justifySelf: 'start', padding: '8px 12px', background: '#0f766e', color: 'white', border: 'none', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: inforBusy ? 'not-allowed' : 'pointer' }}
                                               >
                                                 {inforBusy && inforBusyAction === 'operational_sync' ? 'Working...' : 'Run Ops Sync Now'}
+                                              </button>
+                                              <button
+                                                type="button"
+                                                title="Re-sync only CSI invoice lines (SLInvItemAlls) for the explicit date range. Enabled domains are unchanged."
+                                                onClick={() => {
+                                                  const site = requireCompanyCsiSite(businessCompany.id);
+                                                  if (!site) return;
+                                                  repairInvoiceLines(
+                                                    businessCompany.id,
+                                                    operationalSettings.frequency,
+                                                    site,
+                                                    startDate,
+                                                    endDate
+                                                  );
+                                                }}
+                                                disabled={inforBusy || !startDate || !endDate}
+                                                style={{ justifySelf: 'start', padding: '8px 12px', background: '#b45309', color: 'white', border: 'none', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: inforBusy || !startDate || !endDate ? 'not-allowed' : 'pointer' }}
+                                              >
+                                                Repair Invoice Lines
                                               </button>
                                               <button
                                                 onClick={() => resetInforM3OperationalSyncState?.(businessCompany.id)}
