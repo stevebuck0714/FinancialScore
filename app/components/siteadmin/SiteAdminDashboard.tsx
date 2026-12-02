@@ -8333,6 +8333,18 @@ export default function SiteAdminDashboard(props: any) {
                                                         onClick={() => {
                                                           const site = requireCompanyCsiSite(company.id);
                                                           if (!site) return;
+                                                          const useCustomDayRange = Boolean(syncSettings.useCustomDateRange);
+                                                          const useCustomMonthRange = Boolean(syncSettings.useCustomMonthRange);
+                                                          const startDate = useCustomDayRange
+                                                            ? dayToRangeStartIso(syncSettings.customStartDate)
+                                                            : useCustomMonthRange
+                                                              ? monthToRangeStartIso(syncSettings.customStartMonth)
+                                                              : undefined;
+                                                          const endDate = useCustomDayRange
+                                                            ? dayToRangeEndIso(syncSettings.customEndDate)
+                                                            : useCustomMonthRange
+                                                              ? monthToRangeEndIso(syncSettings.customEndMonth)
+                                                              : undefined;
                                                           repairInvoiceLines(
                                                             company.id,
                                                             syncSettings.frequency,
@@ -8341,8 +8353,8 @@ export default function SiteAdminDashboard(props: any) {
                                                             endDate
                                                           );
                                                         }}
-                                                        disabled={inforBusy || !startDate || !endDate}
-                                                        style={{ justifySelf: 'start', padding: '8px 12px', background: '#b45309', color: 'white', border: 'none', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: inforBusy || !startDate || !endDate ? 'not-allowed' : 'pointer' }}
+                                                        disabled={inforBusy || !(syncSettings.useCustomDateRange || syncSettings.useCustomMonthRange)}
+                                                        style={{ justifySelf: 'start', padding: '8px 12px', background: '#b45309', color: 'white', border: 'none', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: inforBusy || !(syncSettings.useCustomDateRange || syncSettings.useCustomMonthRange) ? 'not-allowed' : 'pointer' }}
                                                       >
                                                         Repair Invoice Lines
                                                       </button>
@@ -11889,6 +11901,18 @@ export default function SiteAdminDashboard(props: any) {
                                                 onClick={() => {
                                                   const site = requireCompanyCsiSite(businessCompany.id);
                                                   if (!site) return;
+                                                  const useCustomDayRange = Boolean(operationalSettings.useCustomDateRange);
+                                                  const useCustomMonthRange = Boolean(operationalSettings.useCustomMonthRange);
+                                                  const startDate = useCustomDayRange
+                                                    ? dayToRangeStartIso(operationalSettings.customStartDate)
+                                                    : useCustomMonthRange
+                                                      ? monthToRangeStartIso(operationalSettings.customStartMonth)
+                                                      : undefined;
+                                                  const endDate = useCustomDayRange
+                                                    ? dayToRangeEndIso(operationalSettings.customEndDate)
+                                                    : useCustomMonthRange
+                                                      ? monthToRangeEndIso(operationalSettings.customEndMonth)
+                                                      : undefined;
                                                   repairInvoiceLines(
                                                     businessCompany.id,
                                                     operationalSettings.frequency,
@@ -11897,8 +11921,8 @@ export default function SiteAdminDashboard(props: any) {
                                                     endDate
                                                   );
                                                 }}
-                                                disabled={inforBusy || !startDate || !endDate}
-                                                style={{ justifySelf: 'start', padding: '8px 12px', background: '#b45309', color: 'white', border: 'none', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: inforBusy || !startDate || !endDate ? 'not-allowed' : 'pointer' }}
+                                                disabled={inforBusy || !(operationalSettings.useCustomDateRange || operationalSettings.useCustomMonthRange)}
+                                                style={{ justifySelf: 'start', padding: '8px 12px', background: '#b45309', color: 'white', border: 'none', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: inforBusy || !(operationalSettings.useCustomDateRange || operationalSettings.useCustomMonthRange) ? 'not-allowed' : 'pointer' }}
                                               >
                                                 Repair Invoice Lines
                                               </button>
