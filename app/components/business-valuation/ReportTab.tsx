@@ -217,8 +217,9 @@ export default function ReportTab({ engagement, snapshot, companyName, companyPr
       for (const el of Array.from(root.querySelectorAll<HTMLElement>('section[data-report-section]'))) {
         sections.push(await elementToWordSection(el, 'portrait', { heading: el.dataset.reportSection || '' }));
       }
+      const [transmittalLetter, ...reportSections] = sections;
       const title = `${REPORT_TITLE} - ${companyName || 'Company'}`;
-      await exportWordSections([...front, ...sections], { title, fileName: safeWordFileName(title), qoeBranding: true });
+      await exportWordSections([transmittalLetter, ...front, ...reportSections], { title, fileName: safeWordFileName(title), qoeBranding: true });
     } catch (cause) {
       setExportError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -488,7 +489,7 @@ export default function ReportTab({ engagement, snapshot, companyName, companyPr
                     .map((factor) => ({ cells: [QOE_BUCKETS.find((bucket) => bucket.value === factor.qoeBucket)?.label || '', factor.label, pct(factor.premiumPct, 2)] }))}
                 />
               )}
-              <div className="business-valuation-print-page">
+              <div className="business-valuation-print-page valuation-section-print-page">
                 <H2>Balance sheets</H2>
                 <Table
                   head={['', ...columns.map((column) => column.label)]}
@@ -512,7 +513,7 @@ export default function ReportTab({ engagement, snapshot, companyName, companyPr
               </div>
             </>
           )}
-          <div className="business-valuation-print-page">
+          <div className="business-valuation-print-page valuation-section-print-page">
             <H2>Industry benchmarking</H2>
             <P>
               The Company&apos;s latest complete fiscal year is compared with the industry benchmark table for {industry}
