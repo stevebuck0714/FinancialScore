@@ -112,13 +112,14 @@ export async function processPayment(paymentDetails: PaymentDetails): Promise<Pa
     const authString = `${USAEPAY_SOURCE_KEY}:${apiHash}`;
     const base64Auth = Buffer.from(authString).toString('base64');
     
-    console.log('USAePay Request:', {
-      url: `${USAEPAY_API_URL}/transactions`,
+    // Do not log transactionData: it contains PAN, CVC, and billing address data.
+    console.info('[USAePay] transaction request', {
       sandbox: USAEPAY_SANDBOX,
-      hasSourceKey: !!USAEPAY_SOURCE_KEY,
-      hasPin: !!USAEPAY_PIN,
-      transactionData: transactionData,
-      authMethod: 'Basic (source key + seed-based hash)',
+      command: transactionData.command,
+      amount: transactionData.amount,
+      saveCustomer: Boolean(paymentDetails.saveCustomer),
+      hasCvc: Boolean(paymentDetails.cvv),
+      hasBillingAddress: Boolean(paymentDetails.billingAddress.street || paymentDetails.billingAddress.zip),
     });
     
     const response = await fetch(`${USAEPAY_API_URL}/transactions`, {
@@ -133,12 +134,6 @@ export async function processPayment(paymentDetails: PaymentDetails): Promise<Pa
 
     // Get response text first to handle empty responses
     const responseText = await response.text();
-    console.log('USAePay Raw Response:', {
-      status: response.status,
-      statusText: response.statusText,
-      ok: response.ok,
-      body: responseText,
-    });
 
     // Try to parse JSON
     let result;
@@ -152,11 +147,15 @@ export async function processPayment(paymentDetails: PaymentDetails): Promise<Pa
         message: `Status: ${response.status} - ${response.statusText}`,
       };
     }
-    
-    console.log('USAePay Parsed Response:', {
+
+    // Gateway responses can contain payment and customer details. Log only
+    // allowlisted transaction outcome metadata.
+    console.info('[USAePay] transaction response', {
       status: response.status,
       ok: response.ok,
-      result: result,
+      result: result.result,
+      resultCode: result.result_code,
+      hasTransactionId: Boolean(result.key || result.refnum),
     });
 
     // Check if transaction was successful
@@ -187,7 +186,7 @@ export async function processPayment(paymentDetails: PaymentDetails): Promise<Pa
       };
     }
   } catch (error) {
-    console.error('USAePay API Error:', error);
+    console.error('[USAePay] transaction request failed');
     return {
       success: false,
       error: 'Payment processing error',
@@ -314,12 +313,21 @@ async function usaepayRequest(endpoint: string, method: string = 'GET', data?: u
       options.body = JSON.stringify(data);
     }
 
-    console.log(`📡 USAePay ${method} ${endpoint}`, data ? JSON.stringify(data, null, 2) : '');
+    // Never serialize gateway request bodies to logs: customer-vault requests
+    // contain PAN, CVC, and billing address data.
+    const resource = endpoint.startsWith('/customers')
+      ? 'customer'
+      : endpoint.startsWith('/recurring')
+        ? 'recurring'
+        : 'other';
+    console.info('[USAePay] API request', {
+      method,
+      resource,
+      hasBody: Boolean(data),
+    });
 
     const response = await fetch(`${USAEPAY_API_URL}${endpoint}`, options);
     const responseText = await response.text();
-    
-    console.log(`📥 USAePay Response [${response.status}]:`, responseText);
 
     let result;
     try {
@@ -329,15 +337,25 @@ async function usaepayRequest(endpoint: string, method: string = 'GET', data?: u
       throw new Error('Invalid response from payment processor');
     }
 
+    // Do not log result itself. It can include customer/payment-method data.
+    console.info('[USAePay] API response', {
+      method,
+      resource,
+      status: response.status,
+      ok: response.ok,
+      result: result.result,
+      resultCode: result.result_code,
+    });
+
     if (!response.ok) {
       const errorMsg = result.error || result.message || `API Error: ${response.status}`;
-      console.error(`❌ USAePay API Error [${response.status}]:`, result);
+      console.error(`[USAePay] API request failed with status ${response.status}`);
       throw new Error(errorMsg);
     }
 
     return result;
   } catch (error) {
-    console.error('USAePay API Error:', error);
+    console.error('[USAePay] API request failed');
     throw error;
   }
 }
@@ -349,15 +367,15 @@ async function usaepayRequest(endpoint: string, method: string = 'GET', data?: u
  */
 export async function getCustomerPaymentMethod(custkey: string): Promise<{ success: boolean; paymentMethodKey?: string; error?: string }> {
   try {
-    console.log(`🔍 Retrieving payment method for customer: ${custkey}`);
+    console.info('[USAePay] retrieving customer payment method');
     
     // Request payment_methods and billing_schedules to be included in response
     const result = await usaepayRequest(`/customers/${custkey}?expand=payment_methods,billing_schedules`, 'GET');
     
-    console.log('📥 Customer details retrieved:', result);
-    console.log('📦 Payment methods count:', result.payment_methods?.length || 0);
-    console.log('📅 Billing schedules count:', result.billing_schedules?.length || 0);
-    console.log('📅 Billing schedules:', JSON.stringify(result.billing_schedules || [], null, 2));
+    console.info('[USAePay] customer payment methods retrieved', {
+      paymentMethodCount: result.payment_methods?.length || 0,
+      billingScheduleCount: result.billing_schedules?.length || 0,
+    });
     
     // Extract payment method key from the first payment method
     const paymentMethodKey = result.payment_methods?.[0]?.key || result.payment_methods?.[0]?.methodid;
@@ -370,14 +388,14 @@ export async function getCustomerPaymentMethod(custkey: string): Promise<{ succe
       };
     }
     
-    console.log(`✅ Payment method key retrieved: ${paymentMethodKey}`);
+    console.info('[USAePay] customer payment method found');
     
     return {
       success: true,
       paymentMethodKey,
     };
   } catch (error) {
-    console.error('❌ Get Customer Payment Method Error:', error);
+    console.error('[USAePay] could not retrieve customer payment method');
     return {
       success: false,
       error: error instanceof Error ? error.message : 'Failed to retrieve payment method',
@@ -599,7 +617,11 @@ export async function createRecurringBilling(billingData: RecurringBillingData):
     // API expects an ARRAY of billing schedules
     const recurringData = [scheduleObject];
 
-    console.log('🔄 Creating recurring billing schedule:', JSON.stringify(recurringData, null, 2));
+    console.info('[USAePay] creating recurring billing schedule', {
+      amount: scheduleObject.amount,
+      frequency: scheduleObject.frequency,
+      nextDate: scheduleObject.next_date,
+    });
 
     // Try legacy /recurring endpoint as fallback (if billing_schedules endpoint fails)
     // Legacy endpoint may use different format (object instead of array)
@@ -624,23 +646,28 @@ export async function createRecurringBilling(billingData: RecurringBillingData):
       ]
     };
     
-    console.log('🔄 Trying legacy /recurring endpoint:', JSON.stringify(legacyRecurringData, null, 2));
+    console.info('[USAePay] recurring billing legacy fallback prepared', {
+      amount: legacyRecurringData.amount,
+      schedule: legacyRecurringData.schedule,
+      nextDate: legacyRecurringData.next,
+    });
     
     let result;
     try {
       // Try customer-specific endpoint first: /customers/:custkey:/billing_schedules
       result = await usaepayRequest(`/customers/${billingData.customerId}/billing_schedules`, 'POST', recurringData);
-    } catch (error: unknown) {
-      console.warn('⚠️ Customer-specific billing_schedules endpoint failed, trying legacy /recurring endpoint');
-      console.warn('Error:', error instanceof Error ? error.message : String(error));
+    } catch {
+      console.warn('[USAePay] falling back to legacy recurring endpoint');
       // Fall back to legacy /recurring endpoint
       result = await usaepayRequest('/recurring', 'POST', legacyRecurringData);
     }
 
-    console.log('✅ Recurring billing schedule created:', result);
-
     // Response is an array, get the first schedule
     const schedule = Array.isArray(result) ? result[0] : result;
+    console.info('[USAePay] recurring billing schedule created', {
+      hasBillingId: Boolean(schedule.key || schedule.schedulekey),
+      nextDate: schedule.next_date || schedule.next || null,
+    });
 
     return {
       success: true,
@@ -648,8 +675,7 @@ export async function createRecurringBilling(billingData: RecurringBillingData):
       nextBillingDate: schedule.next_date || schedule.next ? new Date(schedule.next_date || schedule.next) : undefined,
     };
   } catch (error) {
-    console.error('❌ Create Recurring Billing Error:', error);
-    console.error('Error details:', error instanceof Error ? error.message : error);
+    console.error('[USAePay] could not create recurring billing schedule');
     return {
       success: false,
       error: error instanceof Error ? error.message : 'Failed to create recurring billing',
