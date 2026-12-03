@@ -516,8 +516,18 @@ export function buildWeeklyProductMarginModel(params: {
 
   const comparisonRows = Object.entries(byEntityWeek)
     .map(([entityKey, rowsByWeek]) => {
-      const current = rowsByWeek[latestWeek];
-      const previous = rowsByWeek[priorWeek];
+      // Retain every SKU with activity inside the selected coverage. A SKU
+      // that did not sell in the global latest week still needs to appear in
+      // the comparison table using its most recent observed week.
+      const activeWeeksForEntity = selectedWeeks.filter((weekStart) =>
+        hasEntitySignal(rowsByWeek[weekStart])
+      );
+      const current =
+        rowsByWeek[latestWeek] ||
+        rowsByWeek[activeWeeksForEntity.at(-1) || ''];
+      const previous =
+        rowsByWeek[priorWeek] ||
+        rowsByWeek[activeWeeksForEntity.at(-2) || ''];
       if (!current) return null;
 
       const fallback = fallbackUnitMetricsByEntity[entityKey] || { weightedPrice: null, weightedCost: null };
