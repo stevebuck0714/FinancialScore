@@ -9709,8 +9709,14 @@ export async function GET(request: NextRequest) {
         // exceed the Vercel function memory limit for large wholesale tenants.
         // Keep the full order-line contract exclusively for Raw Data.
         if (isWholesaleProductsReportRequest && wholesaleProductsReportMode === 'margin') {
+          // Infor and QBD persist invoice/order-line facts at a daily grain.
+          // The comparison report may be requested weekly or monthly, but it
+          // must aggregate those daily facts rather than search for snapshots
+          // that do not exist at the display frequency.
           const marginSnapshotFrequency: 'daily' | 'weekly' | 'monthly' =
-            (normalizedAccountingSystem === 'INFOR_M3' || normalizedAccountingSystem === 'INFOR_CSI') &&
+            (normalizedAccountingSystem === 'INFOR_M3' ||
+              normalizedAccountingSystem === 'INFOR_CSI' ||
+              isQuickBooksCompany) &&
             frequency !== 'daily'
               ? 'daily'
               : frequency;
