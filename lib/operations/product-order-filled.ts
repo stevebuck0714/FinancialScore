@@ -667,34 +667,33 @@ export async function loadProductRawCustomers(companyId: string): Promise<Array<
     byKey.set(key, { customerId, customerName: customerName || customerId });
   };
 
-  const loadSnapshotDay = async (start: Date, end: Date) => {
+  const loadSnapshotCustomers = async () => {
     const snapshotCustomers = await prisma.$queryRaw<Array<{ customerId: string | null; customerName: string | null }>>(Prisma.sql`
-      SELECT DISTINCT s."customerId", s."customerName"
+      SELECT DISTINCT ON (
+        COALESCE(NULLIF(TRIM(s."customerId"), ''), UPPER(TRIM(s."customerName")))
+      )
+        s."customerId",
+        s."customerName"
       FROM "CustomerOrderLineSnapshot" s
       WHERE s."companyId" = ${companyId}
         AND s."frequency" = 'daily'
-        AND s."snapshotDate" >= ${start}
-        AND s."snapshotDate" < ${end}
         AND (
           TRIM(COALESCE(s."customerName", '')) <> ''
           OR TRIM(COALESCE(s."customerId", '')) <> ''
         )
+      ORDER BY
+        COALESCE(NULLIF(TRIM(s."customerId"), ''), UPPER(TRIM(s."customerName"))),
+        s."snapshotDate" DESC
+      LIMIT 2000
     `);
     for (const row of snapshotCustomers) add(row.customerId, row.customerName);
   };
 
   try {
-    const latestSnapshot = await prisma.$queryRaw<Array<{ maxDate: Date | null }>>(Prisma.sql`
-      SELECT MAX("snapshotDate") AS "maxDate"
-      FROM "CustomerOrderLineSnapshot"
-      WHERE "companyId" = ${companyId}
-        AND "frequency" = 'daily'
-    `);
-    const maxDate = latestSnapshot[0]?.maxDate;
-    if (maxDate) {
-      const bounds = storedDayBoundsUtc(maxDate);
-      await loadSnapshotDay(bounds.start, bounds.end);
-    }
+    // Filled history can contain customers that are not present in the most
+    // recent snapshot date. The selector must include them so their SKU lines
+    // remain accessible in the raw-data view.
+    await loadSnapshotCustomers();
   } catch (error) {
     console.warn('[product-raw] snapshot customers failed', error);
   }
