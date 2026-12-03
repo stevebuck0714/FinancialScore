@@ -450,6 +450,100 @@ async function saveProductSales(
   return data.length;
 }
 
+/**
+ * Materialize QBD invoice lines for the customer-product raw-data experience.
+ * The saved invoice ledger can contain repeated pulls of the same invoice, so
+ * dedupe before replacing the QBD-owned daily rows for this company.
+ */
+export async function saveQuickBooksDesktopCustomerOrderLineSnapshots(
+  companyId: string,
+  payload: QbDesktopOperationalPayload,
+): Promise<number> {
+  const invoices = dedupeQbdRecords(payload.__qbdInvoices || [], "invoice");
+  const rows: Array<Record<string, unknown>> = [];
+
+  for (const [invoiceIndex, invoice] of invoices.entries()) {
+    const snapshotDate = normalizeOptionalDate(invoice.TxnDate);
+    if (!snapshotDate) continue;
+
+    const customer = qbdRef(invoice, "CustomerRef");
+    const customerName = customer.name || "Unknown Customer";
+    const customerId = customer.id || null;
+    const orderId = qbdRecordKey(invoice, "invoice", invoiceIndex);
+    const sourceTransaction = `qbd|invoice|${orderId}`;
+    const invoiceLines = Array.isArray(invoice.InvoiceLineRet)
+      ? invoice.InvoiceLineRet
+      : [];
+
+    for (const [lineIndex, line] of invoiceLines.entries()) {
+      const lineRecord =
+        line && typeof line === "object" && !Array.isArray(line)
+          ? (line as Record<string, unknown>)
+          : {};
+      const item = qbdRef(lineRecord, "ItemRef");
+      const itemName =
+        item.name ||
+        asString(lineRecord.FullName) ||
+        asString(lineRecord.Desc) ||
+        null;
+      const itemId = item.id || null;
+      // QBD invoice lines without an item are discounts, subtotals, or
+      // descriptions; they are not client SKU records.
+      if (!itemId && !itemName) continue;
+
+      const quantity = toNumber(lineRecord.Quantity);
+      const amount = toNumber(lineRecord.Amount);
+      rows.push({
+        companyId,
+        snapshotDate,
+        frequency: "daily",
+        customerId,
+        customerName,
+        orderId,
+        lineId: `${orderId}:${lineIndex + 1}`,
+        orderDate: snapshotDate,
+        itemId,
+        itemName: itemName || "Unknown Item",
+        sku: item.name || null,
+        customerPn: null,
+        lineStat: "F",
+        qtyOrdered: quantity,
+        qtyShipped: quantity,
+        qtyInvoiced: quantity,
+        unitPrice: quantity !== 0 ? amount / quantity : 0,
+        contractValue: amount,
+        invoicedAmount: amount,
+        remainingAmount: 0,
+        unbilledAccrual: 0,
+        sourcePlatform: "QUICKBOOKS_DESKTOP",
+        sourceProgram: "InvoiceQuery",
+        sourceTransaction,
+        cono: null,
+        divi: null,
+      });
+    }
+  }
+
+  if (rows.length === 0) return 0;
+
+  await prisma.$transaction(async (tx) => {
+    await tx.customerOrderLineSnapshot.deleteMany({
+      where: {
+        companyId,
+        frequency: "daily",
+        sourcePlatform: "QUICKBOOKS_DESKTOP",
+      },
+    });
+    for (let offset = 0; offset < rows.length; offset += 1000) {
+      await tx.customerOrderLineSnapshot.createMany({
+        data: rows.slice(offset, offset + 1000) as any,
+      });
+    }
+  });
+
+  return rows.length;
+}
+
 async function saveInventory(
   companyId: string,
   snapshotDate: Date,
@@ -1229,6 +1323,18 @@ export async function syncQuickBooksDesktopOperationalPayload(
   } catch (error) {
     errors.push(
       `productSales: ${error instanceof Error ? error.message : "failed to persist"}`,
+    );
+  }
+  try {
+    if (payload.__qbdInvoices?.length) {
+      recordsCreated += await saveQuickBooksDesktopCustomerOrderLineSnapshots(
+        companyId,
+        await loadStoredLedger(),
+      );
+    }
+  } catch (error) {
+    errors.push(
+      `customerOrderLines: ${error instanceof Error ? error.message : "failed to persist"}`,
     );
   }
   try {
