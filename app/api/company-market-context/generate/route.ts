@@ -21,7 +21,19 @@ type CompetitorTableRow = {
   source: string;
 };
 
+class MarketResearchProviderError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number
+  ) {
+    super(message);
+    this.name = 'MarketResearchProviderError';
+  }
+}
+
 const ALLOWED_SCOPES = new Set<CompetitorSearchScope>(['local', 'state', 'regional', 'national']);
+const PERPLEXITY_MAX_ATTEMPTS = 3;
+const PERPLEXITY_CONCURRENCY = 3;
 
 function normalizeScopes(value: unknown): CompetitorSearchScope[] {
   if (!Array.isArray(value)) return ['local', 'state', 'regional', 'national'];
@@ -213,40 +225,90 @@ async function callPerplexity(params: {
   usage: AiUsageTag;
 }): Promise<{ content: string; citations: string[] }> {
   const model = 'sonar-pro';
-  const response = await fetch('https://api.perplexity.ai/chat/completions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${params.apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model,
-      messages: [
-        { role: 'system', content: params.system },
-        { role: 'user', content: params.prompt },
-      ],
-      temperature: 0.1,
-      ...(params.maxTokens ? { max_tokens: params.maxTokens } : {}),
-    }),
-  });
+  let lastError: unknown = null;
 
-  const result = await response.json();
-  void recordAiUsage({
-    tag: params.usage,
-    model: `perplexity/${model}`,
-    outcome: response.ok ? 'ok' : 'error',
-    counts: usageFromResponse(result) ?? emptyAiUsageCounts(),
-  });
-  if (!response.ok) {
-    throw new Error(result?.error?.message || 'Perplexity research request failed.');
+  for (let attempt = 1; attempt <= PERPLEXITY_MAX_ATTEMPTS; attempt += 1) {
+    try {
+      const response = await fetch('https://api.perplexity.ai/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${params.apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: 'system', content: params.system },
+            { role: 'user', content: params.prompt },
+          ],
+          temperature: 0.1,
+          ...(params.maxTokens ? { max_tokens: params.maxTokens } : {}),
+        }),
+        signal: AbortSignal.timeout(45_000),
+      });
+
+      const result = await response.json().catch(() => ({}));
+      void recordAiUsage({
+        tag: params.usage,
+        model: `perplexity/${model}`,
+        outcome: response.ok ? 'ok' : 'error',
+        counts: usageFromResponse(result) ?? emptyAiUsageCounts(),
+      });
+      if (response.ok) {
+        return {
+          content: String(result?.choices?.[0]?.message?.content || '').trim(),
+          citations: Array.isArray(result?.citations)
+            ? result.citations.map((source: unknown) => String(source || '').trim()).filter(Boolean)
+            : [],
+        };
+      }
+
+      const message = String(result?.error?.message || `Perplexity research request failed (HTTP ${response.status}).`);
+      const retryable = response.status === 429 || response.status >= 500;
+      lastError = new MarketResearchProviderError(message, response.status);
+      if (!retryable || attempt === PERPLEXITY_MAX_ATTEMPTS) throw lastError;
+    } catch (error) {
+      lastError = error;
+      const status = error instanceof MarketResearchProviderError ? error.status : undefined;
+      const retryable = status === undefined || status === 429 || status >= 500;
+      if (!retryable || attempt === PERPLEXITY_MAX_ATTEMPTS) throw error;
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 600 * attempt));
   }
 
-  return {
-    content: String(result?.choices?.[0]?.message?.content || '').trim(),
-    citations: Array.isArray(result?.citations)
-      ? result.citations.map((source: unknown) => String(source || '').trim()).filter(Boolean)
-      : [],
+  throw lastError instanceof Error ? lastError : new Error('Perplexity research request failed.');
+}
+
+async function mapWithConcurrency<T, R>(
+  values: T[],
+  limit: number,
+  mapper: (value: T) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(values.length);
+  let nextIndex = 0;
+  const worker = async () => {
+    while (nextIndex < values.length) {
+      const index = nextIndex;
+      nextIndex += 1;
+      results[index] = await mapper(values[index]);
+    }
   };
+  await Promise.all(Array.from({ length: Math.min(limit, values.length) }, worker));
+  return results;
+}
+
+function safeMarketResearchError(error: unknown): string {
+  const status = error instanceof MarketResearchProviderError ? error.status : undefined;
+  if (status === 429) return 'Market research is temporarily rate-limited. Please retry in a minute.';
+  if (status && status >= 500) return 'The market research provider is temporarily unavailable. Please retry shortly.';
+  if (error instanceof Error && /timeout|timed out|abort/i.test(error.message)) {
+    return 'Market research timed out. Please retry; the request will use smaller batches.';
+  }
+  if (error instanceof Error && /valid JSON/i.test(error.message)) {
+    return 'The market research provider returned an unusable response. Please retry.';
+  }
+  return 'Market research could not be completed. Please retry shortly.';
 }
 
 /** This route does not require auth, so usage is only attributed to a company the caller can access. */
@@ -388,8 +450,10 @@ Based on public information, research competitive strengths, vulnerabilities, di
       },
     ];
 
-    const researchResults = await Promise.all(
-      researchPrompts.map(async (item) => ({
+    const researchResults = await mapWithConcurrency(
+      researchPrompts,
+      PERPLEXITY_CONCURRENCY,
+      async (item) => ({
         label: item.label,
         ...(await callPerplexity({
           apiKey,
@@ -397,7 +461,7 @@ Based on public information, research competitive strengths, vulnerabilities, di
           prompt: item.prompt,
           usage: usageTag,
         })),
-      })),
+      })
     );
 
     const allCitations = uniqueStrings(researchResults.flatMap((item) => item.citations));
@@ -557,6 +621,6 @@ Writing requirements:
     });
   } catch (error) {
     console.error('Error generating company market context:', error);
-    return NextResponse.json({ error: 'Failed to generate company market context.' }, { status: 500 });
+    return NextResponse.json({ error: safeMarketResearchError(error) }, { status: 500 });
   }
 }
