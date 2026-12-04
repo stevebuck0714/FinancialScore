@@ -851,6 +851,21 @@ export class QuickBooksAdapter implements AccountingAdapter {
     });
   }
 
+  /**
+   * QuickBooks may repeat a transaction in a paged response. Retain one row
+   * per QBO transaction ID before calculating an as-of open balance.
+   */
+  private uniqueQboTransactions(transactions: unknown[]): unknown[] {
+    const seen = new Set<string>();
+    return transactions.filter((transaction, index) => {
+      const id = String(this.asRecord(transaction).Id || '').trim();
+      const key = id || `missing-id-${index}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+
   private async syncARTransactionFacts(
     startDate: Date,
     asOfDate: Date,
@@ -875,7 +890,7 @@ export class QuickBooksAdapter implements AccountingAdapter {
         );
       }
     }
-    const openInvoices = invoices
+    const openInvoices = this.uniqueQboTransactions(invoices)
       .map((invoice: unknown) => {
         const record = this.asRecord(invoice);
         const originalAmount = Number(record.TotalAmt || 0);
@@ -888,10 +903,18 @@ export class QuickBooksAdapter implements AccountingAdapter {
       where: { companyId: this.config.companyId, frequency, snapshotDate: asOfDate },
     });
 
+    const invoiceNumberCounts = new Map<string, number>();
     const openRows = openInvoices.map(({ invoice, amountDue }, index: number) => {
       const invoiceRecord = this.asRecord(invoice);
       const customerRef = this.asRecord(invoiceRecord.CustomerRef);
       const currencyRef = this.asRecord(invoiceRecord.CurrencyRef);
+      const customerName = customerRef.name ? String(customerRef.name) : `Unknown Customer ${index + 1}`;
+      const invoiceNoBase = String(invoiceRecord.DocNumber || invoiceRecord.Id || `INV-${index + 1}`);
+      const invoiceNumberKey = `${customerName}\u0000${invoiceNoBase}`;
+      const duplicateCount = invoiceNumberCounts.get(invoiceNumberKey) || 0;
+      invoiceNumberCounts.set(invoiceNumberKey, duplicateCount + 1);
+      const invoiceNo =
+        duplicateCount > 0 ? `${invoiceNoBase} [QBO ${String(invoiceRecord.Id || index + 1)}]` : invoiceNoBase;
       const amountDueHome = amountDue;
       const dueDate = this.tryParseDateString(String(invoiceRecord.DueDate || invoiceRecord.TxnDate || ''));
       const buckets = this.computeAgingBuckets(amountDueHome, dueDate, asOfDate);
@@ -900,8 +923,8 @@ export class QuickBooksAdapter implements AccountingAdapter {
         snapshotDate: asOfDate,
         frequency,
         customerId: customerRef.value ? String(customerRef.value) : null,
-        customerName: customerRef.name ? String(customerRef.name) : `Unknown Customer ${index + 1}`,
-        invoiceNo: String(invoiceRecord.DocNumber || invoiceRecord.Id || `INV-${index + 1}`),
+        customerName,
+        invoiceNo,
         invoiceDate: this.tryParseDateString(String(invoiceRecord.TxnDate || '')),
         dueDate,
         status: amountDueHome > 0 ? 'OPEN' : 'CLOSED',
@@ -1093,7 +1116,7 @@ export class QuickBooksAdapter implements AccountingAdapter {
         );
       }
     }
-    const openBills = bills
+    const openBills = this.uniqueQboTransactions(bills)
       .map((bill: unknown) => {
         const record = this.asRecord(bill);
         const originalAmount = Number(record.TotalAmt || 0);
@@ -1106,10 +1129,17 @@ export class QuickBooksAdapter implements AccountingAdapter {
       where: { companyId: this.config.companyId, frequency, snapshotDate: asOfDate },
     });
 
+    const billNumberCounts = new Map<string, number>();
     const openRows = openBills.map(({ bill, amountDue }, index: number) => {
       const billRecord = this.asRecord(bill);
       const vendorRef = this.asRecord(billRecord.VendorRef);
       const currencyRef = this.asRecord(billRecord.CurrencyRef);
+      const vendorName = vendorRef.name ? String(vendorRef.name) : `Unknown Vendor ${index + 1}`;
+      const billNoBase = String(billRecord.DocNumber || billRecord.Id || `BILL-${index + 1}`);
+      const billNumberKey = `${vendorName}\u0000${billNoBase}`;
+      const duplicateCount = billNumberCounts.get(billNumberKey) || 0;
+      billNumberCounts.set(billNumberKey, duplicateCount + 1);
+      const billNo = duplicateCount > 0 ? `${billNoBase} [QBO ${String(billRecord.Id || index + 1)}]` : billNoBase;
       const amountDueHome = amountDue;
       const dueDate = this.tryParseDateString(String(billRecord.DueDate || billRecord.TxnDate || ''));
       const buckets = this.computeAgingBuckets(amountDueHome, dueDate, asOfDate);
@@ -1118,8 +1148,8 @@ export class QuickBooksAdapter implements AccountingAdapter {
         snapshotDate: asOfDate,
         frequency,
         vendorId: vendorRef.value ? String(vendorRef.value) : null,
-        vendorName: vendorRef.name ? String(vendorRef.name) : `Unknown Vendor ${index + 1}`,
-        billNo: String(billRecord.DocNumber || billRecord.Id || `BILL-${index + 1}`),
+        vendorName,
+        billNo,
         billDate: this.tryParseDateString(String(billRecord.TxnDate || '')),
         dueDate,
         status: amountDueHome > 0 ? 'OPEN' : 'CLOSED',
