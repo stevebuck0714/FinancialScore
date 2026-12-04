@@ -37,6 +37,13 @@ async function datasetDataAsOf(dataset: CatalogDataset, companyId: string): Prom
     `);
     return iso(rows[0]?.latest);
   }
+  if (dataset.freshness.kind === 'operational_dataset') {
+    const row = await prisma.operationalDataset.findFirst({
+      where: { id: dataset.freshness.datasetId, companyId },
+      select: { lastSyncedAt: true, updatedAt: true },
+    });
+    return iso(row?.lastSyncedAt || row?.updatedAt);
+  }
   const rows = await prisma.$queryRaw<Array<{ latest: Date | null }>>(Prisma.sql`
     SELECT MAX("lastSyncAt") AS "latest"
     FROM "OperationalSystemConnection"

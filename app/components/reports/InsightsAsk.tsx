@@ -24,7 +24,7 @@ type AskAnswer = {
   summary: string;
   spec: any;
   reportConfig: any;
-  preview: { rows?: any[]; tableRows?: any[]; tableColumns?: any[]; dataAsOf?: string | null };
+  preview: { rows?: any[]; tableRows?: any[]; tableColumns?: any[]; dataAsOf?: string | null; warnings?: string[] };
   showYourWork: ShowYourWork;
   explanation?: InsightExplanation;
 };
@@ -347,7 +347,7 @@ export default function InsightsAsk({
               <div key={item.id} style={{ border: '1px solid #e2e8f0', borderRadius: '12px', overflow: 'hidden', background: '#fff' }}>
                 <div style={{ padding: '8px 12px', fontSize: '12px', color: '#64748b' }}>{answer.summary}</div>
                 <div style={{ height: '120px', padding: '6px', boxSizing: 'border-box', background: '#f8fafc' }}>
-                  <CustomReportPreview config={answer.reportConfig} rows={preview.rows || []} tableRows={preview.tableRows || []} tableColumns={preview.tableColumns || []} currency={currency} locale={locale} compact />
+                <CustomReportPreview config={answer.reportConfig} rows={preview.rows || []} tableRows={preview.tableRows || []} tableColumns={preview.tableColumns || []} currency={currency} locale={locale} compact emptyMessage={preview.warnings?.[0]} />
                 </div>
               </div>
             );
@@ -381,7 +381,7 @@ export default function InsightsAsk({
               </div>
               <div style={{ padding: '14px' }}>
                 <div style={{ fontSize: '13px', color: '#475569' }}>{answer.summary}</div>
-                <CustomReportPreview config={answer.reportConfig} rows={preview.rows || []} tableRows={preview.tableRows || []} tableColumns={preview.tableColumns || []} currency={currency} locale={locale} />
+                <CustomReportPreview config={answer.reportConfig} rows={preview.rows || []} tableRows={preview.tableRows || []} tableColumns={preview.tableColumns || []} currency={currency} locale={locale} emptyMessage={preview.warnings?.[0]} />
                 <InsightsExplanation
                   companyId={companyId}
                   spec={answer.spec}

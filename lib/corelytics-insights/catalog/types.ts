@@ -4,7 +4,8 @@ export type CatalogAggregation = 'sum' | 'avg' | 'min' | 'max' | 'count' | 'coun
 
 export type CatalogFieldRole = 'dimension' | 'measure' | 'date';
 
-export type CatalogSensitivity = 'normal' | 'sensitive';
+/** `restricted` fields are never exposed to the planner or query specification. */
+export type CatalogSensitivity = 'normal' | 'sensitive' | 'restricted';
 
 /** How a financial value rolls up across periods. */
 export type CatalogPeriodBehavior = 'flow' | 'balance' | 'ratio';
@@ -40,7 +41,8 @@ export type CatalogDatasetKind =
 export type CatalogFreshness =
   | { kind: 'table_created_at'; table: string }
   | { kind: 'financial' }
-  | { kind: 'bamboohr' };
+  | { kind: 'bamboohr' }
+  | { kind: 'operational_dataset'; datasetId: string };
 
 export type CatalogEntityFilter = { field: string; entityType: string; synonyms: string[] };
 
@@ -60,6 +62,8 @@ export type CatalogDataset = {
   synonyms: string[];
   kind: CatalogDatasetKind;
   table?: string;
+  /** A registry-defined predicate applied in addition to the company boundary. */
+  scope?: { field: string; value: string };
   dateField?: string;
   frequencyField?: string;
   snapshot?: CatalogSnapshot;

@@ -15,6 +15,7 @@ export type PlannerInput = {
   previousSpec: VisualizationSpec | null;
   preferredChartType: string | null;
   availableDatasetIds: Set<string>;
+  catalog: CatalogDataset[];
 };
 
 export type PlannerResult =
@@ -65,12 +66,13 @@ export function extractPlannedSpec(response: any): unknown {
 }
 
 /** Maps key names models commonly substitute onto the spec's names. */
-export function normalizePlannedSpec(raw: unknown): Record<string, unknown> {
+export function normalizePlannedSpec(raw: unknown, catalog: CatalogDataset[] | null = null): Record<string, unknown> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const spec: Record<string, any> = { ...(raw as Record<string, unknown>) };
   if (!spec.dataset && typeof spec.datasetId === 'string') spec.dataset = spec.datasetId;
   delete spec.datasetId;
-  const dateField = getCatalogDataset(String(spec.dataset || ''))?.dateField;
+  const dateField = (catalog || []).find((dataset) => dataset.id === String(spec.dataset || ''))?.dateField
+    || getCatalogDataset(String(spec.dataset || ''))?.dateField;
   const isTimeKey = (key: unknown) => key === 'period' || key === 'month' || (Boolean(dateField) && key === dateField);
   if (Array.isArray(spec.dimensions)) {
     const timeDimension = spec.dimensions.some(isTimeKey);
@@ -115,7 +117,7 @@ export function checkPlannedSpec(spec: VisualizationSpec, dataset: CatalogDatase
   }
   referencedFields(spec).forEach((key) => {
     if (key === 'period') return;
-    if (getCatalogField(dataset, key)?.sensitivity === 'sensitive') errors.push(`${key}: this field cannot be used here`);
+    if (getCatalogField(dataset, key)?.sensitivity !== 'normal') errors.push(`${key}: this field cannot be used here`);
   });
   const type = spec.visualization.type;
   if (spec.mode === 'detail' && type !== 'table') errors.push('visualization.type: detail specs must use "table"');
@@ -146,7 +148,7 @@ async function callPlanner(input: PlannerInput, repair: { attempt: unknown; erro
     usage: { feature: 'custom_reports', companyId: input.companyId, userId: input.userId, route: '/api/corelytics-insights/ask' },
     messages: [
       { role: 'system', content: SYSTEM_PROMPT },
-      { role: 'system', content: `Catalog:\n${JSON.stringify(getPlannerCatalog(input.availableDatasetIds))}` },
+      { role: 'system', content: `Catalog:\n${JSON.stringify(getPlannerCatalog(input.availableDatasetIds, input.catalog))}` },
       { role: 'user', content: JSON.stringify(payload) },
     ],
   });
@@ -162,8 +164,8 @@ export async function planVisualization(input: PlannerInput): Promise<PlannerRes
       return { status: response.status, message: String(response.message || 'Try rephrasing the question.').slice(0, 500) };
     }
     const plannedSpec = extractPlannedSpec(response);
-    const candidate = { ...normalizePlannedSpec(plannedSpec), specVersion: SPEC_VERSION, question: input.question };
-    const validation = validateSpec(candidate);
+    const candidate = { ...normalizePlannedSpec(plannedSpec, input.catalog), specVersion: SPEC_VERSION, question: input.question };
+    const validation = validateSpec(candidate, input.catalog);
     const errors = 'errors' in validation
       ? validation.errors
       : checkPlannedSpec(validation.spec, validation.dataset, input.availableDatasetIds);

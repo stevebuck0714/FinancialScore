@@ -17,6 +17,9 @@ export const INCOME_STATEMENT_BENCHMARK_DATASET_ID = 'income_statement_benchmark
 export const VENDOR_DUTIES_TARIFFS_DATASET_ID = 'vendor_duties_tariffs';
 export const PRODUCT_MONTHLY_REVENUE_DATASET_ID = 'product_monthly_revenue';
 export const PRODUCT_MONTHLY_FORECAST_DATASET_ID = 'product_monthly_forecast';
+export const CUSTOMER_ORDER_HISTORY_DATASET_ID = 'customer_order_history';
+export const GL_TRANSACTION_DATASET_ID = 'gl_transactions';
+export const AP_TRANSACTION_DATASET_ID = 'ap_transactions';
 export const HUBSPOT_DATASET_IDS = {
   deals: 'hubspot_deals',
   companies: 'hubspot_companies',
@@ -268,6 +271,94 @@ function buildVendorDutiesTariffsDataset(): CatalogDataset {
   };
 }
 
+/**
+ * CustomerOrderLineSnapshot represents the current open-order backlog. Filled
+ * lines are moved to this table by the Infor sync and retain their order date,
+ * so it is the reliable source for historical order trends.
+ */
+function buildCustomerOrderHistoryDataset(): CatalogDataset {
+  const orderColumns = reportDatasets.find((dataset) => dataset.id === 'customer_orders')?.columns || [];
+  return {
+    id: CUSTOMER_ORDER_HISTORY_DATASET_ID,
+    label: 'Completed Customer Orders',
+    description: 'Historical completed customer order lines, dated by order date, including order values and order identifiers.',
+    synonyms: ['completed orders', 'filled orders', 'historical orders', 'order history'],
+    kind: 'table',
+    table: 'CustomerOrderLineFilled',
+    dateField: 'orderDate',
+    fields: orderColumns
+      .filter((column) => column.key !== 'snapshotDate' && column.key !== 'frequency')
+      .map((column) => toCatalogField({ id: CUSTOMER_ORDER_HISTORY_DATASET_ID } as ReportDataset, column)),
+    entityFilters: [{ field: 'customerName', entityType: 'customer', synonyms: ['customer', 'client', 'account'] }],
+    defaults: {
+      columns: ['orderId', 'lineId', 'orderDate', 'customerName', 'itemName', 'sku', 'contractValue'],
+      sort: [{ field: 'orderDate', direction: 'desc' }],
+      limit: 250,
+      maxLimit: 500,
+    },
+    supportsAggregate: true,
+    supportsDetail: true,
+    listed: true,
+    freshness: { kind: 'table_created_at', table: 'CustomerOrderLineFilled' },
+  };
+}
+
+function buildGlTransactionDataset(): CatalogDataset {
+  return {
+    id: GL_TRANSACTION_DATASET_ID,
+    label: 'General Ledger Transactions',
+    description: 'Posted general-ledger activity by accounting date, account, category, site, and debit/credit amounts.',
+    synonyms: ['general ledger', 'gl', 'ledger transactions', 'journal entries'],
+    kind: 'table',
+    table: 'GLTransactionFact',
+    dateField: 'transDate',
+    fields: [
+      { key: 'transDate', label: 'Transaction Date', type: 'date', role: 'date', synonyms: ['date', 'accounting date'], sensitivity: 'normal', aggregations: [] },
+      { key: 'accountId', label: 'Account ID', type: 'text', role: 'dimension', synonyms: ['account', 'account number'], sensitivity: 'normal', aggregations: ['count', 'count_distinct'] },
+      { key: 'accountName', label: 'Account', type: 'text', role: 'dimension', synonyms: ['account name'], sensitivity: 'normal', aggregations: ['count', 'count_distinct'] },
+      { key: 'accountType', label: 'Account Type', type: 'text', role: 'dimension', synonyms: ['account type'], sensitivity: 'normal', aggregations: ['count', 'count_distinct'] },
+      { key: 'accountCategory', label: 'Account Category', type: 'text', role: 'dimension', synonyms: ['account category', 'category'], sensitivity: 'normal', aggregations: ['count', 'count_distinct'] },
+      { key: 'site', label: 'Site', type: 'text', role: 'dimension', synonyms: ['site', 'location'], sensitivity: 'normal', aggregations: ['count', 'count_distinct'] },
+      { key: 'signedAmount', label: 'Signed Amount', type: 'currency', role: 'measure', synonyms: ['amount', 'net amount'], sensitivity: 'normal', aggregations: ['sum', 'avg', 'min', 'max', 'count'], defaultAggregation: 'sum', format: 'currency' },
+      { key: 'debitAmount', label: 'Debit Amount', type: 'currency', role: 'measure', synonyms: ['debit', 'debits'], sensitivity: 'normal', aggregations: ['sum', 'avg', 'min', 'max', 'count'], defaultAggregation: 'sum', format: 'currency' },
+      { key: 'creditAmount', label: 'Credit Amount', type: 'currency', role: 'measure', synonyms: ['credit', 'credits'], sensitivity: 'normal', aggregations: ['sum', 'avg', 'min', 'max', 'count'], defaultAggregation: 'sum', format: 'currency' },
+    ],
+    entityFilters: [{ field: 'accountName', entityType: 'account', synonyms: ['account'] }, { field: 'site', entityType: 'site', synonyms: ['site', 'location'] }],
+    defaults: { columns: ['transDate', 'accountName', 'signedAmount'], sort: [{ field: 'transDate', direction: 'desc' }], limit: 250, maxLimit: 500 },
+    supportsAggregate: true,
+    supportsDetail: true,
+    listed: true,
+    freshness: { kind: 'table_created_at', table: 'GLTransactionFact' },
+  };
+}
+
+function buildApTransactionDataset(): CatalogDataset {
+  return {
+    id: AP_TRANSACTION_DATASET_ID,
+    label: 'AP Transactions',
+    description: 'Accounts-payable voucher, payment, and adjustment events by accounting date and vendor.',
+    synonyms: ['ap transactions', 'payable transactions', 'vendor invoices', 'vendor payments'],
+    kind: 'table',
+    table: 'APTransactionFact',
+    dateField: 'eventDate',
+    fields: [
+      { key: 'eventDate', label: 'Event Date', type: 'date', role: 'date', synonyms: ['date', 'accounting date'], sensitivity: 'normal', aggregations: [] },
+      { key: 'vendorId', label: 'Vendor ID', type: 'text', role: 'dimension', synonyms: ['vendor number'], sensitivity: 'normal', aggregations: ['count', 'count_distinct'] },
+      { key: 'vendorName', label: 'Vendor', type: 'text', role: 'dimension', synonyms: ['vendor', 'supplier'], sensitivity: 'normal', aggregations: ['count', 'count_distinct'] },
+      { key: 'transType', label: 'Transaction Type', type: 'text', role: 'dimension', synonyms: ['type'], sensitivity: 'normal', aggregations: ['count', 'count_distinct'] },
+      { key: 'apAcct', label: 'AP Account', type: 'text', role: 'dimension', synonyms: ['ap account'], sensitivity: 'normal', aggregations: ['count', 'count_distinct'] },
+      { key: 'invoiceAmount', label: 'Invoice Amount', type: 'currency', role: 'measure', synonyms: ['invoice amount', 'amount'], sensitivity: 'normal', aggregations: ['sum', 'avg', 'min', 'max', 'count'], defaultAggregation: 'sum', format: 'currency' },
+      { key: 'normalizedAmount', label: 'Normalized Amount', type: 'currency', role: 'measure', synonyms: ['signed amount', 'net amount'], sensitivity: 'normal', aggregations: ['sum', 'avg', 'min', 'max', 'count'], defaultAggregation: 'sum', format: 'currency' },
+    ],
+    entityFilters: [{ field: 'vendorName', entityType: 'vendor', synonyms: ['vendor', 'supplier'] }],
+    defaults: { columns: ['eventDate', 'vendorName', 'transType', 'invoiceAmount'], sort: [{ field: 'eventDate', direction: 'desc' }], limit: 250, maxLimit: 500 },
+    supportsAggregate: true,
+    supportsDetail: true,
+    listed: true,
+    freshness: { kind: 'table_created_at', table: 'APTransactionFact' },
+  };
+}
+
 function buildProductMonthlyRevenueDataset(): CatalogDataset {
   return {
     id: PRODUCT_MONTHLY_REVENUE_DATASET_ID,
@@ -369,6 +460,9 @@ const catalog: CatalogDataset[] = [
   buildFinancialDataset(),
   buildIncomeStatementBenchmarkDataset(),
   buildVendorDutiesTariffsDataset(),
+  buildCustomerOrderHistoryDataset(),
+  buildGlTransactionDataset(),
+  buildApTransactionDataset(),
   buildProductMonthlyRevenueDataset(),
   buildProductMonthlyForecastDataset(),
   ...hubSpotDatasets,
@@ -390,8 +484,8 @@ export function getCatalogField(dataset: CatalogDataset, key: string | null | un
 }
 
 /** Catalog metadata safe to show the AI planner: listed datasets, no sensitive fields, no SQL. */
-export function getPlannerCatalog(availableDatasetIds?: Set<string>) {
-  return catalog
+export function getPlannerCatalog(availableDatasetIds?: Set<string>, sourceCatalog: CatalogDataset[] = catalog) {
+  return sourceCatalog
     .filter((dataset) => dataset.listed && (!availableDatasetIds || availableDatasetIds.has(dataset.id)))
     .map((dataset) => ({
       id: dataset.id,

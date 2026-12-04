@@ -1,4 +1,5 @@
 import { FINANCIAL_DATASET_ID, getCatalogDataset } from '../catalog';
+import { loadCompanyCatalogDataset } from '../catalog/company';
 import { loadFreshness } from './freshness';
 import { savedInsightSpec } from '../spec/saved';
 import { toLegacyPreviewPayload } from './legacy-payload';
@@ -12,13 +13,14 @@ import { runSpec } from './run';
 export async function buildSavedSpecPreview(companyId: string, config: unknown): Promise<Record<string, unknown> | null> {
   const spec = savedInsightSpec(config);
   if (!spec) return null;
-  const dataset = getCatalogDataset(spec.dataset);
+  const dataset = await loadCompanyCatalogDataset(companyId, spec.dataset);
   if (!dataset) return null;
   try {
     const result = await runSpec(companyId, spec);
     return {
       ...toLegacyPreviewPayload(spec, dataset, result),
       dataAsOf: result.meta.dataAsOf,
+      warnings: result.meta.warnings,
     };
   } catch (error) {
     console.warn('[corelytics-insights] saved spec preview failed; using legacy preview', error);
@@ -29,7 +31,7 @@ export async function buildSavedSpecPreview(companyId: string, config: unknown):
 /** When the data behind a legacy Custom Reports config was last loaded. */
 export async function legacyConfigDataAsOf(companyId: string, config: unknown): Promise<string | null> {
   const record = (config && typeof config === 'object' ? config : {}) as Record<string, unknown>;
-  const dataset = getCatalogDataset(String(record.dataset || '')) || getCatalogDataset(FINANCIAL_DATASET_ID);
+  const dataset = await loadCompanyCatalogDataset(companyId, String(record.dataset || '')) || getCatalogDataset(FINANCIAL_DATASET_ID);
   if (!dataset) return null;
   try {
     return (await loadFreshness(dataset, companyId)).dataAsOf;

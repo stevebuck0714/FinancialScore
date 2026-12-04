@@ -1,4 +1,5 @@
 import {
+  CUSTOMER_ORDER_HISTORY_DATASET_ID,
   getCatalogDataset,
   INCOME_STATEMENT_BENCHMARK_DATASET_ID,
   PRODUCT_MONTHLY_FORECAST_DATASET_ID,
@@ -6,6 +7,7 @@ import {
   VENDOR_DUTIES_TARIFFS_DATASET_ID,
 } from './catalog';
 import { loadAvailableDatasetIds } from './catalog/availability';
+import { loadCompanyCatalog } from './catalog/company';
 import { planVisualization } from './ai/planner';
 import { suggestedQuestions } from './ai/suggestions';
 import { toLegacyPreviewPayload } from './engine/legacy-payload';
@@ -95,6 +97,47 @@ export function topCustomersRevenueTrendSpec(question: string): VisualizationSpe
     visualization: { type: 'multi_line' },
     sort: [],
     limit,
+  };
+}
+
+export function monthlyCustomerOrderTrendSpec(question: string, previous: VisualizationSpec | null): VisualizationSpec | null {
+  const normalized = question.toLowerCase();
+  const months = /\b(?:last|past|previous)\s+(\d+)\s+months?\b/.exec(normalized);
+  const asksForMonthlyOrders =
+    /\b(monthly|by month|month by month)\b/.test(normalized)
+    && /\borders?\b/.test(normalized)
+    && /\b(order value|order count|distinct orders?|number of orders?)\b/.test(normalized);
+  const previousIsOrderTrend = previous?.mode === 'aggregate'
+    && (previous.dataset === 'customer_orders' || previous.dataset === CUSTOMER_ORDER_HISTORY_DATASET_ID)
+    && previous.timeGrain === 'month'
+    && previous.measures.some((measure) => measure.field === 'contractValue' && measure.aggregation === 'sum')
+    && previous.measures.some((measure) => measure.field === 'orderId' && measure.aggregation === 'count_distinct')
+    && previous.filters.some((filter) => filter.field === 'customerName' && filter.operator === 'contains');
+  if (!asksForMonthlyOrders && !(months && previousIsOrderTrend)) return null;
+
+  const customer = previousIsOrderTrend
+    ? String(previous.filters.find((filter) => filter.field === 'customerName')?.value || '').trim()
+    : /\bfor\s+(.+?)\s+(?:over\s+)?(?:the\s+)?(?:last|past|previous)\s+\d+\s+months?\b/i.exec(question)?.[1]?.trim();
+  const amount = Math.min(Math.max(Number(months?.[1] || 12), 1), 120);
+  if (!customer) return null;
+  return {
+    specVersion: SPEC_VERSION,
+    title: `Monthly Orders – ${customer} (${amount} Months)`.slice(0, 120),
+    description: `Monthly order value and distinct order count for ${customer} over the last ${amount} months of available data, shown as bars.`,
+    question,
+    dataset: CUSTOMER_ORDER_HISTORY_DATASET_ID,
+    mode: 'aggregate',
+    filters: [{ field: 'customerName', operator: 'contains', value: customer }],
+    measures: [
+      { field: 'contractValue', aggregation: 'sum', label: 'Order value', axis: 'left' },
+      { field: 'orderId', aggregation: 'count_distinct', label: 'Distinct orders', axis: 'right' },
+    ],
+    dimensions: [],
+    timeGrain: 'month',
+    dateRange: { type: 'relative', amount, unit: 'month', anchor: 'latest_data' },
+    visualization: { type: 'bar' },
+    sort: [],
+    limit: amount,
   };
 }
 
@@ -190,13 +233,17 @@ export async function answerQuestion(request: AskRequest): Promise<AskAnswer> {
   const previous = request.previousSpec ? validateSpec(request.previousSpec) : null;
   const preferredChartType = CHART_TYPES.has(String(request.preferredChartType)) ? String(request.preferredChartType) : null;
 
-  const availableDatasetIds = await loadAvailableDatasetIds(request.companyId);
+  const [availableDatasetIds, catalog] = await Promise.all([
+    loadAvailableDatasetIds(request.companyId),
+    loadCompanyCatalog(request.companyId),
+  ]);
   const benchmarkSpec = currentIncomeStatementBenchmarkSpec(question);
   const customerTrendSpec = topCustomersRevenueTrendSpec(question);
+  const orderTrendSpec = monthlyCustomerOrderTrendSpec(question, previous && previous.ok ? previous.spec : null);
   const productTrendSpec = topProductsRevenueTrendSpec(question);
   const productForecastTrendSpec = productForecastActualTrendSpec(question);
   const vendorDutiesTariffsSpec = topVendorDutiesTariffsSpec(question);
-  const directSpec = benchmarkSpec || customerTrendSpec || productTrendSpec || productForecastTrendSpec || vendorDutiesTariffsSpec;
+  const directSpec = benchmarkSpec || customerTrendSpec || orderTrendSpec || productTrendSpec || productForecastTrendSpec || vendorDutiesTariffsSpec;
   const plan = directSpec
     ? {
         status: 'ok' as const,
@@ -205,6 +252,8 @@ export async function answerQuestion(request: AskRequest): Promise<AskAnswer> {
           ? 'Latest available income statement benchmark comparison: every statement line, company versus industry, as a percentage of revenue.'
           : customerTrendSpec
             ? `Monthly revenue trend for the top ${customerTrendSpec.limit} customers over the requested period.`
+            : orderTrendSpec
+              ? `Monthly order value and distinct order count for the selected customer over the requested period.`
             : productTrendSpec
               ? `Monthly actual-revenue trend for the top ${productTrendSpec.limit} products over the requested period.`
               : productForecastTrendSpec
@@ -219,12 +268,13 @@ export async function answerQuestion(request: AskRequest): Promise<AskAnswer> {
         previousSpec: previous && previous.ok ? previous.spec : null,
         preferredChartType,
         availableDatasetIds,
+        catalog,
       });
   if (plan.status !== 'ok') return plan;
 
   const conversation = [...history, question].join(' · ').slice(0, MAX_SAVED_REQUEST_LENGTH);
   const spec: VisualizationSpec = { ...plan.spec, question: conversation };
-  const dataset = getCatalogDataset(spec.dataset)!;
+  const dataset = catalog.find((item) => item.id === spec.dataset) || getCatalogDataset(spec.dataset)!;
   const result = await runSpec(request.companyId, spec);
   const reportConfig = specToReportConfig(spec, dataset, conversation);
   if (spec.mode === 'aggregate' && spec.timeGrain && spec.dimensions.length === 1) {
@@ -245,7 +295,7 @@ export async function answerQuestion(request: AskRequest): Promise<AskAnswer> {
     summary: plan.summary,
     spec,
     reportConfig,
-    preview: { ...toLegacyPreviewPayload(spec, dataset, result), dataAsOf: result.meta.dataAsOf },
+    preview: { ...toLegacyPreviewPayload(spec, dataset, result), dataAsOf: result.meta.dataAsOf, warnings: result.meta.warnings },
     showYourWork: describeSpec(spec, dataset, result),
   };
 }

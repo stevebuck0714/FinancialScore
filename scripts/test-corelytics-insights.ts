@@ -23,7 +23,7 @@ function parsePrismaModels(schema: string): Map<string, Set<string>> {
 }
 
 async function main() {
-  const { getCatalog, getCatalogDataset, getPlannerCatalog, FINANCIAL_DATASET_ID } = await import('../lib/corelytics-insights/catalog');
+  const { getCatalog, getCatalogDataset, getPlannerCatalog, FINANCIAL_DATASET_ID, CUSTOMER_ORDER_HISTORY_DATASET_ID } = await import('../lib/corelytics-insights/catalog');
   const { validateSpec } = await import('../lib/corelytics-insights/spec/validate');
   const { resolveRelativeWindow, resolveFixedWindow } = await import('../lib/corelytics-insights/engine/dates');
   const { compileAggregateQuery, compileDetailQuery, compileFilterClauses } = await import('../lib/corelytics-insights/engine/sql');
@@ -32,6 +32,8 @@ async function main() {
   const { resolveDatasetDateRange } = await import('../lib/custom-reports/legacy-preview');
   const { legacyConfigFingerprint, savedInsightSpec } = await import('../lib/corelytics-insights/spec/saved');
   const { checkPlannedSpec, extractPlannedSpec, normalizePlannedSpec } = await import('../lib/corelytics-insights/ai/planner');
+  const { monthlyCustomerOrderTrendSpec } = await import('../lib/corelytics-insights/ask');
+  const { operationalDatasetToCatalog } = await import('../lib/corelytics-insights/catalog/company');
   const { specToReportConfig, describeSpec } = await import('../lib/corelytics-insights/spec/display');
   const { buildExplainInput, computeFacts, deterministicSummary } = await import('../lib/corelytics-insights/explain/facts');
   const { unverifiedNumbers } = await import('../lib/corelytics-insights/explain/verify');
@@ -89,6 +91,28 @@ async function main() {
     ['ar_aging'],
     'planner catalog respects dataset availability'
   );
+  assert.ok(getCatalogDataset('gl_transactions'), 'general-ledger activity is covered');
+  assert.ok(getCatalogDataset('ap_transactions'), 'AP event activity is covered');
+
+  // Company-owned dynamic operational datasets are translated to a safe,
+  // scoped catalog entry. The generated JSON projections are registry-owned.
+  const dynamicCatalog = operationalDatasetToCatalog({
+    id: 'ops-dataset-1',
+    datasetKey: 'foodready.production',
+    label: 'Production',
+    description: 'Production output by day.',
+    grain: 'flow',
+    schema: {
+      dimensions: [{ name: 'line', type: 'string' }, { name: 'companyId', type: 'string' }],
+      measures: [{ name: 'unitsProduced', type: 'number' }],
+      attributes: [{ name: 'shift', type: 'string' }],
+    },
+  });
+  assert.equal(dynamicCatalog?.id, 'operational_foodready_production');
+  assert.deepEqual(dynamicCatalog?.scope, { field: 'datasetId', value: 'ops-dataset-1' });
+  assert.ok(dynamicCatalog?.fields.some((field) => field.key === 'unitsProduced' && field.role === 'measure'));
+  assert.ok(dynamicCatalog?.fields.some((field) => field.key === 'shift' && field.role === 'dimension'));
+  assert.ok(!dynamicCatalog?.fields.some((field) => field.key === 'companyId'), 'dynamic schemas cannot expose tenant keys');
 
   // Date windows match the original Custom Reports behavior.
   const anchors = ['2026-11-30T15:00:00.000Z', '2026-01-01T00:00:00.000Z', '2025-03-31T23:59:59.000Z', '2024-02-29T12:00:00.000Z'];
@@ -126,6 +150,17 @@ async function main() {
   assert.equal(validateSpec({ ...baseAggregate, dataset: 'workforce_employee_roster' }).ok, false);
   assert.equal(validateSpec({ ...baseAggregate, measures: [{ field: 'days90plus; DROP TABLE x', aggregation: 'sum' }] }).ok, false);
   assert.equal(validateSpec({ ...baseAggregate, companyId: 'other-company' }).ok, true, 'unknown keys are stripped, not trusted');
+  assert.equal(validateSpec({
+    specVersion: 1,
+    title: 'Cash accounts',
+    dataset: 'cash_accounts',
+    mode: 'aggregate',
+    measures: [{ field: 'accountNumber', aggregation: 'count_distinct' }],
+    dimensions: [],
+    timeGrain: 'month',
+    visualization: { type: 'line' },
+    sort: [],
+  }).ok, false, 'sensitive fields cannot be queried through Insights');
 
   // Compiler: company scope comes from context, values are bound parameters.
   const arDataset = getCatalogDataset('customer_open_invoices')!;
@@ -148,6 +183,28 @@ async function main() {
   assert.ok(sql.text.includes('SUM("days90plus")::double precision AS "days90plus"'));
   assert.ok(sql.text.includes('ORDER BY "days90plus" DESC'));
   assert.ok(sql.values.includes(10), 'dimension charts default to top 10');
+  const dynamicSpec = validateSpec({
+    specVersion: 1,
+    title: 'Production by day',
+    dataset: 'operational_foodready_production',
+    mode: 'aggregate',
+    measures: [{ field: 'unitsProduced', aggregation: 'sum' }],
+    dimensions: [],
+    timeGrain: 'day',
+    visualization: { type: 'line' },
+    sort: [],
+  }, [...getCatalog(), dynamicCatalog!]);
+  assert.ok(dynamicSpec.ok);
+  const dynamicSql = compileAggregateQuery(dynamicSpec.spec as any, dynamicCatalog!, {
+    companyId: 'company-123',
+    window: null,
+    windowField: null,
+    frequency: null,
+  });
+  assert.ok(dynamicSql.text.includes('"companyId" = $'), 'dynamic datasets retain the company boundary');
+  assert.ok(dynamicSql.text.includes('"datasetId" = $'), 'dynamic datasets retain their owned dataset boundary');
+  assert.ok(dynamicSql.values.includes('company-123'));
+  assert.ok(dynamicSql.values.includes('ops-dataset-1'));
 
   const productDataset = getCatalogDataset('product_unit_economics')!;
   const detail = validateSpec({
@@ -217,6 +274,48 @@ async function main() {
     windowField: null,
     frequency: 'daily',
   }).text.includes('DISTINCT ON'), 'order line totals are not multiplied by snapshot count');
+
+  // Historical order trends use completed lines instead of the current open-order snapshot.
+  const orderHistoryDataset = getCatalogDataset(CUSTOMER_ORDER_HISTORY_DATASET_ID)!;
+  assert.equal(orderHistoryDataset.table, 'CustomerOrderLineFilled');
+  assert.equal(orderHistoryDataset.dateField, 'orderDate');
+  assert.equal(orderHistoryDataset.snapshot, undefined);
+  const orderHistoryTrend = validateSpec({
+    specVersion: 1,
+    title: 'Monthly Orders – Daikin Group (24 Months)',
+    dataset: CUSTOMER_ORDER_HISTORY_DATASET_ID,
+    mode: 'aggregate',
+    filters: [{ field: 'customerName', operator: 'contains', value: 'Daikin Group' }],
+    measures: [
+      { field: 'contractValue', aggregation: 'sum', axis: 'left' },
+      { field: 'orderId', aggregation: 'count_distinct', axis: 'right' },
+    ],
+    dimensions: [],
+    timeGrain: 'month',
+    dateRange: { type: 'relative', amount: 24, unit: 'month', anchor: 'latest_data' },
+    visualization: { type: 'bar' },
+    sort: [],
+    limit: 24,
+  });
+  assert.ok(orderHistoryTrend.ok);
+  const orderHistorySql = compileAggregateQuery(orderHistoryTrend.spec as any, orderHistoryDataset, {
+    companyId: 'company-123',
+    window: { start: new Date('2024-01-01T00:00:00.000Z'), end: new Date('2026-01-31T23:59:59.999Z') },
+    windowField: orderHistoryDataset.fields.find((field) => field.key === 'orderDate')!,
+    frequency: null,
+  });
+  assert.ok(orderHistorySql.text.includes('COUNT(DISTINCT "orderId")'), 'order history counts unique order IDs');
+  assert.ok(!orderHistorySql.text.includes('DISTINCT ON'), 'order history is not collapsed as a snapshot');
+  const daikinOrderTrend = monthlyCustomerOrderTrendSpec(
+    'Monthly order value and number of distinct orders for Daikin Group over the last 24 months.',
+    null,
+  );
+  assert.equal(daikinOrderTrend?.dataset, CUSTOMER_ORDER_HISTORY_DATASET_ID);
+  assert.equal(daikinOrderTrend?.visualization.type, 'bar');
+  assert.deepEqual(daikinOrderTrend?.measures.map((measure) => [measure.field, measure.aggregation]), [
+    ['contractValue', 'sum'],
+    ['orderId', 'count_distinct'],
+  ]);
 
   const inventoryDataset = getCatalogDataset('inventory')!;
   assert.equal(inventoryDataset.snapshot?.latest, 'latest_date');

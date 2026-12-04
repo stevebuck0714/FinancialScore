@@ -23,6 +23,7 @@ import {
   type CatalogDataset,
   type CatalogField,
 } from '../catalog';
+import { loadCompanyCatalog } from '../catalog/company';
 import type { AggregateSpec, DetailSpec, VisualizationSpec } from '../spec/schema';
 import { validateSpec } from '../spec/validate';
 import { estTodayAnchor, resolveFixedWindow, resolveRelativeWindow, toYmd, type DateWindow } from './dates';
@@ -672,7 +673,8 @@ export async function runSpec(
   input: unknown,
   options: { cache?: boolean } = {}
 ): Promise<EngineResult> {
-  const validation = validateSpec(input);
+  const catalog = await loadCompanyCatalog(companyId);
+  const validation = validateSpec(input, catalog);
   if ('errors' in validation) throw new SpecValidationError(validation.errors);
   const { spec, dataset } = validation;
   const useCache = options.cache !== false;

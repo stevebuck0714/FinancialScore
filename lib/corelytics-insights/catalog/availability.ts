@@ -39,6 +39,10 @@ export async function loadAvailableDatasetIds(companyId: string): Promise<Set<st
   ]);
   const sources = new Set(rows.map((row) => row.source));
   const availableHubSpot = new Set(hubSpotDatasets.map((dataset) => `hubspot_${dataset.datasetKey.split('.')[1]}`));
+  const operationalDatasets = await prisma.operationalDataset.findMany({
+    where: { companyId, rowCount: { gt: 0 } },
+    select: { datasetKey: true },
+  });
 
   return new Set(catalog
     .filter((dataset) => {
@@ -47,5 +51,6 @@ export async function loadAvailableDatasetIds(companyId: string): Promise<Set<st
       if (dataset.kind === 'table') return Boolean(dataset.table && sources.has(dataset.table));
       return sources.has('bamboohr');
     })
-    .map((dataset) => dataset.id));
+    .map((dataset) => dataset.id)
+    .concat(operationalDatasets.map((dataset) => `operational_${dataset.datasetKey.replace(/[^A-Za-z0-9_]/g, '_')}`)));
 }

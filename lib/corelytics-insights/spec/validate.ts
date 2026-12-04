@@ -1,11 +1,11 @@
-import { getCatalogDataset, getCatalogField, type CatalogDataset } from '../catalog';
+import { getCatalog, getCatalogField, type CatalogDataset } from '../catalog';
 import { visualizationSpecSchema, type VisualizationSpec } from './schema';
 
 export type SpecValidationResult =
   | { ok: true; spec: VisualizationSpec; dataset: CatalogDataset }
   | { ok: false; errors: string[] };
 
-export function validateSpec(input: unknown): SpecValidationResult {
+export function validateSpec(input: unknown, catalog: CatalogDataset[] = getCatalog()): SpecValidationResult {
   const parsed = visualizationSpecSchema.safeParse(input);
   if (!parsed.success) {
     return {
@@ -14,13 +14,14 @@ export function validateSpec(input: unknown): SpecValidationResult {
     };
   }
   const spec = parsed.data;
-  const dataset = getCatalogDataset(spec.dataset);
+  const dataset = catalog.find((item) => item.id === spec.dataset);
   if (!dataset) return { ok: false, errors: [`dataset: unknown dataset "${spec.dataset}"`] };
 
   const errors: string[] = [];
   const requireField = (path: string, key: string) => {
     const field = getCatalogField(dataset, key);
     if (!field) errors.push(`${path}: unknown field "${key}" in ${dataset.id}`);
+    else if (field.sensitivity !== 'normal') errors.push(`${path}: "${key}" is not available in Insights`);
     return field;
   };
 

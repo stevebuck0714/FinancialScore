@@ -81,6 +81,7 @@ export default function CustomReportPreview({
   currency = 'USD',
   locale,
   compact = false,
+  emptyMessage,
 }: {
   config: any;
   rows: any[];
@@ -89,6 +90,7 @@ export default function CustomReportPreview({
   currency?: string;
   locale?: string;
   compact?: boolean;
+  emptyMessage?: string;
 }) {
   const fmt = (value: number, format?: string) => formatValue(value, format, currency, locale);
   const series = Array.isArray(config?.series) ? config.series : [];
@@ -119,7 +121,7 @@ export default function CustomReportPreview({
         ? { height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94a3b8', fontSize: '12px' }
         : { marginTop: '18px', padding: '18px', border: '1px dashed #cbd5e1', borderRadius: '12px', color: '#64748b', fontSize: '13px' }}
       >
-        No preview data is available for this report yet.
+        {emptyMessage || 'No preview data is available for this report yet.'}
       </div>
     );
   }

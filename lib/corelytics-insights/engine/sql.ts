@@ -103,6 +103,7 @@ export function compileFilterClauses(dataset: CatalogDataset, filters: SpecFilte
 
 function baseWhereClauses(dataset: CatalogDataset, filters: SpecFilter[], context: CompileContext): Prisma.Sql[] {
   const clauses: Prisma.Sql[] = [Prisma.sql`"companyId" = ${context.companyId}`];
+  if (dataset.scope) clauses.push(Prisma.sql`${quoteIdentifier(dataset.scope.field)} = ${dataset.scope.value}`);
   if (context.window && context.windowField) {
     const column = fieldSql(context.windowField);
     if (context.window.start) clauses.push(Prisma.sql`${column} >= ${context.window.start}`);
@@ -116,6 +117,7 @@ function baseWhereClauses(dataset: CatalogDataset, filters: SpecFilter[], contex
 
 function snapshotScopeClauses(dataset: CatalogDataset, context: CompileContext): Prisma.Sql[] {
   const clauses: Prisma.Sql[] = [Prisma.sql`"companyId" = ${context.companyId}`];
+  if (dataset.scope) clauses.push(Prisma.sql`${quoteIdentifier(dataset.scope.field)} = ${dataset.scope.value}`);
   if (context.frequency && dataset.frequencyField) {
     clauses.push(Prisma.sql`${fieldSql(requireField(dataset, dataset.frequencyField))} = ${context.frequency}`);
   }
