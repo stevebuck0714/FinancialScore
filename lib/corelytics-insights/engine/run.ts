@@ -598,9 +598,20 @@ async function runProductMonthlyForecastSpec(spec: AggregateSpec, dataset: Catal
     where: { companyId },
     select: { year: true, customerName: true, customerGroup: true, itemSku: true, productionType: true, statusFlag: true, forecastQty: true, sgpForecastQty: true, adjustedQty: true, actualQty: true },
   });
-  const source = lines.flatMap((line) => Object.keys(normalizeMonthQtyMap(line.forecastQty)).map((month) => {
+  const source = lines.flatMap((line) => {
+    const forecastQty = normalizeMonthQtyMap(line.forecastQty);
+    const sgpForecastQty = normalizeMonthQtyMap(line.sgpForecastQty);
+    const adjustedQty = normalizeMonthQtyMap(line.adjustedQty);
+    const actualQty = normalizeMonthQtyMap(line.actualQty);
+    const months = new Set([
+      ...Object.keys(forecastQty),
+      ...Object.keys(sgpForecastQty),
+      ...Object.keys(adjustedQty),
+      ...Object.keys(actualQty),
+    ]);
+    return Array.from(months).map((month) => {
     const monthIndex = Number(month);
-    const value = (map: unknown) => normalizeMonthQtyMap(map)[month] || 0;
+    const value = (map: Record<string, number>) => map[month] || 0;
     return {
       monthDate: new Date(Date.UTC(line.year, monthIndex - 1, 1)),
       customerName: String(line.customerName || 'Unassigned'),
@@ -608,12 +619,13 @@ async function runProductMonthlyForecastSpec(spec: AggregateSpec, dataset: Catal
       itemSku: String(line.itemSku || 'Unassigned'),
       productionType: String(line.productionType || 'Unassigned'),
       statusFlag: String(line.statusFlag || 'Unassigned'),
-      forecastQty: value(line.forecastQty),
-      sgpForecastQty: value(line.sgpForecastQty),
-      adjustedQty: value(line.adjustedQty),
-      actualQty: value(line.actualQty),
+      forecastQty: value(forecastQty),
+      sgpForecastQty: value(sgpForecastQty),
+      adjustedQty: value(adjustedQty),
+      actualQty: value(actualQty),
     } satisfies ProductForecastMonth;
-  }));
+    });
+  });
   let window: DateWindow | null = null;
   if (spec.dateRange?.type === 'fixed') window = resolveFixedWindow(spec.dateRange.start, spec.dateRange.end);
   else if (spec.dateRange?.type === 'relative' && source.length > 0) {
