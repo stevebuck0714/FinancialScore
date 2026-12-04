@@ -35,6 +35,7 @@
     "test:business-valuation": "tsx scripts/test-business-valuation-fiscal-years.ts && tsx scripts/test-business-valuation-deal-terms.ts && tsx scripts/test-business-valuation-earnings-base.ts && tsx scripts/test-business-valuation-income-approach.ts && tsx scripts/test-business-valuation-asset-approach.ts && tsx scripts/test-business-valuation-market-approach.ts && tsx scripts/test-business-valuation-diligence.ts && tsx scripts/test-business-valuation-outlook.ts && tsx scripts/test-business-valuation-benchmarking.ts && tsx scripts/test-business-valuation-debt-service.ts && tsx scripts/test-business-valuation-reconciliation.ts && tsx scripts/test-business-valuation-report.ts && tsx scripts/test-business-valuation-industry-outlook-ai.ts",
     "ops:chart-readiness": "tsx scripts/check-operational-chart-readiness.ts",
     "test:corelytics-insights": "tsx scripts/test-corelytics-insights.ts",
+    "test:loan-api-performance": "tsx scripts/test-loan-api-performance.ts",
     "insights:migrate-specs": "tsx scripts/migrate-custom-reports-to-insight-specs.ts",
     "worker:sync": "tsx lib/workers/sync-drain.ts"
   },

@@ -534,12 +534,10 @@ export default function LoansTab({ selectedCompanyId, companyName, currentUser =
       const nextInstruments = Array.isArray(data?.instruments) ? data.instruments : [];
       setInstruments(nextInstruments);
       setSelectedInstrumentKey((currentKey) => {
-        const selectable = showClosedInstruments
-          ? nextInstruments
-          : nextInstruments.filter((instrument: LoanInstrument) => !isClosedInstrument(instrument));
         const nextSelected =
-          selectable.find((instrument: LoanInstrument) => instrument.instrumentKey === currentKey) ||
-          selectable[0] ||
+          nextInstruments.find((instrument: LoanInstrument) => instrument.instrumentKey === currentKey) ||
+          nextInstruments.find((instrument: LoanInstrument) => !isClosedInstrument(instrument)) ||
+          nextInstruments[0] ||
           null;
         setTermsDraft(nextSelected ? buildTerms(nextSelected) : emptyTerms);
         return nextSelected?.instrumentKey || '';
@@ -549,7 +547,7 @@ export default function LoansTab({ selectedCompanyId, companyName, currentUser =
     } finally {
       setLoading(false);
     }
-  }, [selectedCompanyId, showClosedInstruments]);
+  }, [selectedCompanyId]);
 
   useEffect(() => {
     void loadLoans();
@@ -604,7 +602,6 @@ export default function LoansTab({ selectedCompanyId, companyName, currentUser =
       );
       setTermsDraft((current) => ({ ...current, ...savedTerm, instrumentKey: selectedInstrument.instrumentKey }));
       setSaveMessage('Loan terms saved.');
-      await loadLoans(true);
     } catch (err: any) {
       setError(err?.message || 'Failed to save loan terms');
     } finally {

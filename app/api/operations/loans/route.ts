@@ -15,7 +15,8 @@ import {
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
 
-const LOAN_ACTIVITY_CACHE_VERSION = 37;
+const LOAN_ACTIVITY_CACHE_VERSION = 38;
+const LOAN_ACTIVITY_CACHE_TTL_MS = 10 * 60 * 1000;
 const STALE_LOAN_ACTIVITY_MONTHS = 13;
 
 type LoanTermInput = {
@@ -38,6 +39,7 @@ type LoanTermInput = {
 
 const DAY_COUNT_CONVENTIONS = new Set(['30/360', 'actual/365', 'actual/360']);
 const SCHEDULE_ACTIVITY_LIMIT = 600;
+const DETAIL_ACTIVITY_QUERY_LIMIT = 2400;
 
 const DEBT_ACCOUNT_NAME_PATTERN = [
   'loan',
@@ -88,61 +90,7 @@ async function requireCompanyAccess(companyId: string, action: string) {
   return true;
 }
 
-async function ensureLoanTermsTable() {
-  await prisma.$executeRawUnsafe(`
-    CREATE TABLE IF NOT EXISTS "LoanInstrumentTerm" (
-      "id" TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
-      "companyId" TEXT NOT NULL,
-      "instrumentKey" TEXT NOT NULL,
-      "displayName" TEXT,
-      "loanType" TEXT,
-      "lender" TEXT,
-      "originalBalance" NUMERIC(18, 2),
-      "loanOriginationDate" DATE,
-      "currentBalance" NUMERIC(18, 2),
-      "interestRatePct" NUMERIC(9, 4),
-      "maturityDate" DATE,
-      "amortizationTermMonths" INTEGER,
-      "paymentFrequency" TEXT,
-      "notes" TEXT,
-      "closed" BOOLEAN NOT NULL DEFAULT false,
-      "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      CONSTRAINT "LoanInstrumentTerm_company_instrument_key" UNIQUE ("companyId", "instrumentKey")
-    );
-  `);
-  await prisma.$executeRawUnsafe(`
-    CREATE INDEX IF NOT EXISTS "LoanInstrumentTerm_company_idx"
-      ON "LoanInstrumentTerm" ("companyId");
-  `);
-  await prisma.$executeRawUnsafe(`
-    ALTER TABLE "LoanInstrumentTerm"
-      ADD COLUMN IF NOT EXISTS "loanOriginationDate" DATE;
-  `);
-  await prisma.$executeRawUnsafe(`
-    ALTER TABLE "LoanInstrumentTerm"
-      ADD COLUMN IF NOT EXISTS "closed" BOOLEAN NOT NULL DEFAULT false;
-  `);
-  await prisma.$executeRawUnsafe(`
-    ALTER TABLE "LoanInstrumentTerm"
-      ADD COLUMN IF NOT EXISTS "firstPaymentDate" DATE,
-      ADD COLUMN IF NOT EXISTS "dayCountConvention" TEXT;
-  `);
-}
-
-async function ensureLoanActivityCacheTable() {
-  await prisma.$executeRawUnsafe(`
-    CREATE TABLE IF NOT EXISTS "LoanActivityCache" (
-      "companyId" TEXT PRIMARY KEY,
-      "payload" JSONB NOT NULL,
-      "generatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-  `);
-}
-
 async function readLoanActivityCache(companyId: string): Promise<{ payload: any; generatedAt: string } | null> {
-  await ensureLoanActivityCacheTable();
   const rows = await prisma.$queryRawUnsafe<Array<{ payload: any; generatedAt: Date }>>(
     `
       SELECT "payload", "generatedAt"
@@ -157,63 +105,11 @@ async function readLoanActivityCache(companyId: string): Promise<{ payload: any;
   if (Number(row.payload?.cacheVersion || 0) !== LOAN_ACTIVITY_CACHE_VERSION) return null;
   const generatedAt = row.generatedAt instanceof Date ? row.generatedAt : new Date(row.generatedAt);
   if (Number.isNaN(generatedAt.getTime())) return null;
-  const todayUtc = new Date();
-  todayUtc.setUTCHours(0, 0, 0, 0);
-  if (generatedAt.getTime() < todayUtc.getTime()) return null;
-  const latestSourceUpdatedAt = await loadLatestLoanSourceUpdatedAt(companyId);
-  if (latestSourceUpdatedAt && latestSourceUpdatedAt.getTime() > generatedAt.getTime() + 1000) return null;
+  if (Date.now() - generatedAt.getTime() > LOAN_ACTIVITY_CACHE_TTL_MS) return null;
   return {
     payload: row.payload,
     generatedAt: generatedAt.toISOString(),
   };
-}
-
-async function loadLatestLoanSourceUpdatedAt(companyId: string): Promise<Date | null> {
-  const rows = await prisma.$queryRawUnsafe<Array<{ sourceUpdatedAt: Date | null }>>(
-    `
-      SELECT MAX("sourceUpdatedAt") AS "sourceUpdatedAt"
-      FROM (
-        SELECT MAX(GREATEST("updatedAt", "createdAt")) AS "sourceUpdatedAt"
-        FROM "DailyFinancialSnapshot"
-        WHERE "companyId" = $1
-
-        UNION ALL
-
-        SELECT MAX("updatedAt") AS "sourceUpdatedAt"
-        FROM "BalanceSheetAccountAnchor"
-        WHERE "companyId" = $1
-
-        UNION ALL
-
-        SELECT MAX("createdAt") AS "sourceUpdatedAt"
-        FROM "QuickBooksDesktopBackfillPage"
-        WHERE "companyId" = $1
-          AND "requestName" = 'BalanceSheetStandardReportQuery'
-
-        UNION ALL
-
-        SELECT MAX("updatedAt") AS "sourceUpdatedAt"
-        FROM "AccountMapping"
-        WHERE "companyId" = $1
-          AND (
-            COALESCE("targetField", '') IN ('loc', 'ltd')
-            OR COALESCE("accountName", '') ~* $2
-          )
-
-        UNION ALL
-
-        SELECT MAX("updatedAt") AS "sourceUpdatedAt"
-        FROM "LoanInstrumentTerm"
-        WHERE "companyId" = $1
-      ) source_updates
-    `,
-    companyId,
-    DEBT_ACCOUNT_NAME_PATTERN
-  );
-  const value = rows[0]?.sourceUpdatedAt;
-  if (!value) return null;
-  const parsed = value instanceof Date ? value : new Date(value);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
 async function loadLoanAccountMetadata(companyId: string, accountIds: string[]): Promise<Map<string, {
@@ -331,7 +227,6 @@ async function loadLatestMonthlyFinancialDebtSnapshot(companyId: string): Promis
 }
 
 async function writeLoanActivityCache(companyId: string, payload: any) {
-  await ensureLoanActivityCacheTable();
   await prisma.$executeRawUnsafe(
     `
       INSERT INTO "LoanActivityCache" ("companyId", "payload", "generatedAt", "updatedAt")
@@ -726,7 +621,6 @@ function loanMatchTokens(value: string): string[] {
 }
 
 async function loadLoanTerms(companyId: string) {
-  await ensureLoanTermsTable();
   const rows = await prisma.$queryRawUnsafe<any[]>(
     `
       SELECT
@@ -753,6 +647,10 @@ async function loadLoanTerms(companyId: string) {
     companyId
   );
   return rows.map(normalizeLoanTerms);
+}
+
+async function invalidateLoanActivityCache(companyId: string) {
+  await prisma.$executeRawUnsafe(`DELETE FROM "LoanActivityCache" WHERE "companyId" = $1`, companyId);
 }
 
 async function loadAccountNameFallbacks(companyId: string, accountIds: string[]): Promise<Map<string, string>> {
@@ -815,6 +713,8 @@ async function loadInforRawLoanActivity(companyId: string, accountIds: string[])
           AND l.platform = 'INFOR_M3'
           AND l.status = 'success'
           AND jsonb_typeof(l."errorDetails"->'response'->'Items') = 'array'
+        ORDER BY l."createdAt" DESC
+        LIMIT 25
       ),
       raw_rows AS (
         SELECT x.value AS item
@@ -926,6 +826,8 @@ async function loadInforRawLoanInterestActivity(companyId: string): Promise<Map<
           AND l.platform = 'INFOR_M3'
           AND l.status = 'success'
           AND jsonb_typeof(l."errorDetails"->'response'->'Items') = 'array'
+        ORDER BY l."createdAt" DESC
+        LIMIT 25
       ),
       raw_rows AS (
         SELECT x.value AS item
@@ -1206,34 +1108,32 @@ async function loadLoanActivity(companyId: string) {
       return true;
     }),
   ];
-  const rawInforActivityByAccount = await loadInforRawLoanActivity(
-    companyId,
-    principalRows.map((row) => row.accountId)
-  );
-  const rawInforInterestByAccount = await loadInforRawLoanInterestActivity(companyId);
-  const qbdInterestByAccount = await loadQuickBooksDesktopLoanInterestActivity(companyId, principalRows);
-  const accountMetadata = await loadLoanAccountMetadata(
-    companyId,
-    principalRows.map((row) => row.accountId)
-  );
-  const latestDailySnapshot = await loadLatestDailyFinancialSnapshot(companyId);
-  const latestMonthlyDebtSnapshot = await loadLatestMonthlyFinancialDebtSnapshot(companyId);
+  const principalAccountIds = principalRows.map((row) => row.accountId);
+  const [
+    rawInforActivityByAccount,
+    rawInforInterestByAccount,
+    qbdInterestByAccount,
+    accountMetadata,
+    latestDailySnapshot,
+    latestMonthlyDebtSnapshot,
+  ] = await Promise.all([
+    loadInforRawLoanActivity(companyId, principalAccountIds),
+    loadInforRawLoanInterestActivity(companyId),
+    loadQuickBooksDesktopLoanInterestActivity(companyId, principalRows),
+    loadLoanAccountMetadata(companyId, principalAccountIds),
+    loadLatestDailyFinancialSnapshot(companyId),
+    loadLatestMonthlyFinancialDebtSnapshot(companyId),
+  ]);
   const latestActivityDate = maxValidDate([
     ...principalRows.map((row) => row.lastDate),
     ...Array.from(rawInforActivityByAccount.values()).map((row) => row?.lastDate),
   ]);
   const reportAsOfDate = latestDailySnapshot?.snapshotDate || latestMonthlyDebtSnapshot?.snapshotDate || latestActivityDate || new Date();
   const priorAsOfDate = previousMonthEnd(reportAsOfDate);
-  const accountBalanceSnapshots = await loadLoanAccountBalanceSnapshots(
-    companyId,
-    principalRows.map((row) => row.accountId),
-    reportAsOfDate,
-    priorAsOfDate
-  );
-  const lastPrincipalPaymentByAccount = await loadLastPrincipalPaymentDates(
-    companyId,
-    principalRows.map((row) => row.accountId)
-  );
+  const [accountBalanceSnapshots, lastPrincipalPaymentByAccount] = await Promise.all([
+    loadLoanAccountBalanceSnapshots(companyId, principalAccountIds, reportAsOfDate, priorAsOfDate),
+    loadLastPrincipalPaymentDates(companyId, principalAccountIds),
+  ]);
 
   const liveAccountName = (row: { accountId?: string | null; accountName?: string | null }) => {
     const accountId = String(row.accountId || '').trim();
@@ -1305,10 +1205,11 @@ async function loadLoanActivity(companyId: string) {
         )
         AND NOT (TRIM("accountId") ~ '^10[0-9]' AND COALESCE("accountName", '') !~* 'interest')
       ORDER BY "transDate" DESC
-      LIMIT 5000
+      LIMIT $3
     `,
     companyId,
-    mappedDebtAccountIds
+    mappedDebtAccountIds,
+    DETAIL_ACTIVITY_QUERY_LIMIT
   )
     : [];
 
@@ -1697,7 +1598,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Forbidden: Access to this company denied' }, { status: 403 });
     }
 
-    await ensureLoanTermsTable();
     const input = (body?.terms || {}) as LoanTermInput;
     const instrumentKey = safeInstrumentKey(input.instrumentKey || body?.instrumentKey);
     if (!instrumentKey) {
@@ -1780,13 +1680,11 @@ export async function POST(request: NextRequest) {
       dayCountConvention
     );
 
-    const payload = await buildLoanActivityPayload(companyId);
-    await writeLoanActivityCache(companyId, payload);
+    await invalidateLoanActivityCache(companyId);
 
     return NextResponse.json({
       ok: true,
       term: normalizeLoanTerms(rows[0]) || null,
-      payload,
       updatedBy: authContext.email || authContext.userId || null,
     });
   } catch (error: any) {
