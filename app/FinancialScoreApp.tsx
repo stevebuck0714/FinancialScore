@@ -4624,6 +4624,15 @@ function FinancialScorePage() {
   const [qbLastSync, setQbLastSync] = useState<Date | null>(null);
   const [qbSyncing, setQbSyncing] = useState(false);
   const [qbError, setQbError] = useState<string | null>(null);
+  const [qboOperationalBackfill, setQboOperationalBackfill] = useState<{
+    status: 'idle' | 'queued' | 'running' | 'completed' | 'failed';
+    cursorMonth?: string;
+    endMonth?: string;
+    startedAt?: string;
+    updatedAt?: string;
+    completedAt?: string;
+    error?: string;
+  } | null>(null);
   const operationalWorkbookFileInputRef = useRef<HTMLInputElement | null>(null);
   const platosInventoryWorkbookFileInputRef = useRef<HTMLInputElement | null>(null);
   const cogentRateCardFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -8507,6 +8516,7 @@ function FinancialScorePage() {
       if (data.connected) {
         setQbConnected(true);
         setQbStatus(data.status);
+        setQboOperationalBackfill(data.qboOperationalBackfill || null);
         // Keep the same Date instance when the sync time is unchanged. A new instance
         // re-runs every qbLastSync effect, which reloads company data and resets pages.
         // Compare against the latest state: this function is also called from a
@@ -8523,6 +8533,7 @@ function FinancialScorePage() {
         setQbStatus('NOT_CONNECTED');
         setQbLastSync((prev) => (prev === null ? prev : null));
         setQbError(null);
+        setQboOperationalBackfill(null);
       }
     } catch (error) {
       console.error('Failed to check QuickBooks status:', error);
@@ -8552,6 +8563,27 @@ function FinancialScorePage() {
       window.removeEventListener('focus', refreshStatus);
     };
   }, [selectedCompanyId, companies]);
+
+  useEffect(() => {
+    const company = Array.isArray(companies) ? companies.find((item) => item.id === selectedCompanyId) : null;
+    if (
+      !selectedCompanyId ||
+      String(company?.accountingSystem || '').toUpperCase() !== 'QUICKBOOKS' ||
+      !['queued', 'running'].includes(String(qboOperationalBackfill?.status || ''))
+    ) {
+      return;
+    }
+
+    const refreshStatus = () => {
+      if (document.visibilityState === 'visible') void checkQBStatus(selectedCompanyId);
+    };
+    const interval = window.setInterval(refreshStatus, 30_000);
+    window.addEventListener('focus', refreshStatus);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', refreshStatus);
+    };
+  }, [selectedCompanyId, companies, qboOperationalBackfill?.status]);
 
   const loadCompanyOperationalSources = async (companyId: string) => {
     if (!companyId) return;
@@ -17278,6 +17310,45 @@ function FinancialScorePage() {
                     </div>
                   </div>
                 </div>
+
+                {qboOperationalBackfill && (() => {
+                  const status = qboOperationalBackfill.status;
+                  const isFailed = status === 'failed';
+                  const isComplete = status === 'completed';
+                  const isActive = status === 'queued' || status === 'running';
+                  const color = isFailed ? '#b91c1c' : isComplete ? '#047857' : isActive ? '#1d4ed8' : '#475569';
+                  const background = isFailed ? '#fef2f2' : isComplete ? '#ecfdf5' : isActive ? '#eff6ff' : '#f8fafc';
+                  const border = isFailed ? '#fecaca' : isComplete ? '#a7f3d0' : isActive ? '#bfdbfe' : '#e2e8f0';
+                  const statusLabel = status === 'queued'
+                    ? 'Queued'
+                    : status === 'running'
+                      ? 'Running'
+                      : status === 'completed'
+                        ? 'Complete'
+                        : status === 'failed'
+                          ? 'Failed'
+                          : 'Idle';
+                  return (
+                    <div style={{ marginBottom: '12px', padding: '12px', borderRadius: '8px', background, border: `1px solid ${border}` }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', alignItems: 'baseline' }}>
+                        <span style={{ fontSize: '12px', fontWeight: 700, color }}>Operational AR/AP backfill</span>
+                        <span style={{ fontSize: '12px', fontWeight: 700, color }}>{statusLabel}</span>
+                      </div>
+                      {qboOperationalBackfill.cursorMonth && qboOperationalBackfill.endMonth && (
+                        <div style={{ marginTop: '4px', fontSize: '12px', color }}>
+                          Processing {qboOperationalBackfill.cursorMonth.slice(0, 7)} through {qboOperationalBackfill.endMonth.slice(0, 7)}
+                        </div>
+                      )}
+                      {qboOperationalBackfill.error ? (
+                        <div style={{ marginTop: '4px', fontSize: '12px', color }}>{qboOperationalBackfill.error}</div>
+                      ) : qboOperationalBackfill.updatedAt ? (
+                        <div style={{ marginTop: '4px', fontSize: '12px', color }}>
+                          Updated {formatEstDateTime(qboOperationalBackfill.updatedAt)}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })()}
 
                 <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '10px' }}>
                   <span style={{ fontSize: '12px', fontWeight: '600', color: '#334155' }}>Through month</span>

@@ -433,6 +433,20 @@ export class QuickBooksAdapter implements AccountingAdapter {
     return null;
   }
 
+  private assertAgingReportAsOfDate(report: unknown, requestedDate: Date, reportName: string): void {
+    const header = this.asRecord(this.asRecord(report).Header);
+    const reported = ['EndPeriod', 'AsOfDate', 'AsOfDateTime']
+      .map((key) => (typeof header[key] === 'string' ? this.tryParseDateString(header[key] as string) : null))
+      .find((date): date is Date => date !== null);
+    if (!reported) return;
+
+    const requested = this.formatDate(requestedDate);
+    const received = this.formatDate(reported);
+    if (received !== requested) {
+      throw new Error(`${reportName} report returned ${received}, not requested as-of date ${requested}.`);
+    }
+  }
+
   private normalizeDay(date: Date): Date {
     const copy = new Date(date);
     copy.setHours(0, 0, 0, 0);
@@ -576,6 +590,7 @@ export class QuickBooksAdapter implements AccountingAdapter {
         `/reports/AgedReceivables?as_of_date=${dateStr}&aging_period=30&minorversion=65`
       );
       const data = await response.json();
+      this.assertAgingReportAsOfDate(data, date, 'Aged receivables');
       
       // Parse the report data (QuickBooks returns complex nested structure)
       const rows = data.Rows?.Row || [];
@@ -609,6 +624,7 @@ export class QuickBooksAdapter implements AccountingAdapter {
         `/reports/AgedPayables?as_of_date=${dateStr}&aging_period=30&minorversion=65`
       );
       const data = await response.json();
+      this.assertAgingReportAsOfDate(data, date, 'Aged payables');
       
       const rows = data.Rows?.Row || [];
       const totals = this.extractAgingTotals(rows);

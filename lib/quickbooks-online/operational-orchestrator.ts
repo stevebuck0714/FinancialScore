@@ -71,6 +71,12 @@ function lastDayOfMonthUtc(ymd: string): Date {
   return new Date(Date.UTC(y, m, 0, 23, 59, 59, 999));
 }
 
+function backfillAsOfDate(monthStart: string): Date {
+  const monthEnd = lastDayOfMonthUtc(monthStart);
+  const today = new Date(`${formatEstDate()}T23:59:59.999Z`);
+  return monthEnd > today ? today : monthEnd;
+}
+
 function computeBackfillMonthBounds(metadata: unknown): { startMonth: string; endMonth: string } {
   const root = asRecord(metadata);
   const settings =
@@ -342,10 +348,34 @@ export async function processQuickBooksOperationalBackfillStep(): Promise<{
     return { processed: true, companyId: running.companyId, done: true };
   }
 
-  const monthEnd = lastDayOfMonthUtc(cursor);
+  // Never create a future-dated snapshot for the current month. QBO cannot
+  // report an aging position beyond today's EST business date.
+  const monthEnd = backfillAsOfDate(cursor);
   const monthStart = new Date(`${cursor.slice(0, 10)}T00:00:00Z`);
 
   try {
+    // A prior implementation used the calendar month-end for the current
+    // month, which could persist future AR/AP aging snapshots. Remove those
+    // impossible dates before saving the corrected as-of position.
+    const calendarMonthEnd = lastDayOfMonthUtc(cursor);
+    if (monthEnd < calendarMonthEnd) {
+      await prisma.$transaction([
+        prisma.aRAgingSnapshot.deleteMany({
+          where: {
+            companyId: running.companyId,
+            frequency: 'daily',
+            snapshotDate: { gt: monthEnd, lte: calendarMonthEnd },
+          },
+        }),
+        prisma.aPAgingSnapshot.deleteMany({
+          where: {
+            companyId: running.companyId,
+            frequency: 'daily',
+            snapshotDate: { gt: monthEnd, lte: calendarMonthEnd },
+          },
+        }),
+      ]);
+    }
     await deleteQuickBooksOperationalDataInRange(running.companyId, monthStart, monthEnd);
 
     const adapter = await AdapterFactory.createFromConnection(running.id, {
