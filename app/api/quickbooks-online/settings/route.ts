@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { requireSiteAdminAuthorizedInforCompany } from '@/lib/infor-m3/route-guards';
 import { readQboOperationalBackfill, readQboOperationalPendingLoad } from '@/lib/quickbooks-online/qbo-operational-metadata';
+import { orchestrateQuickBooksOnlineOperationalSync } from '@/lib/quickbooks-online/operational-orchestrator';
 
 export const dynamic = 'force-dynamic';
 
@@ -187,6 +188,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const { companyId } = await requireSiteAdminAuthorizedInforCompany(request, body);
+    const restartBackfill = body.restartBackfill === true;
     const company = await prisma.company.findUnique({
       where: { id: companyId },
       select: { accountingSystem: true },
@@ -204,6 +206,12 @@ export async function POST(request: NextRequest) {
 
     const settings = sanitizeSettings(body.settings || defaultSettings);
     const programs = sanitizePrograms(body.programs || defaultPrograms);
+    if (restartBackfill && settings.operationalLoadMode !== 'backfill_3y') {
+      return NextResponse.json(
+        { ok: false, error: 'Select the 3-year backfill operational load before restarting it.' },
+        { status: 400 }
+      );
+    }
 
     const existing = await prisma.accountingConnection.findUnique({
       where: {
@@ -231,6 +239,10 @@ export async function POST(request: NextRequest) {
       operationalPullTime: settings.syncTime || '08:00',
       operationalSyncMode: settings.operationalSyncMode,
       qboOperationalPendingLoad: settings.operationalLoadMode === 'backfill_3y' ? 'backfill_3y' : null,
+      // A retry is explicitly user initiated. Do not retry failed historical
+      // loads on every normal sync, but let this action replace a stale failed
+      // state with a fresh run.
+      ...(restartBackfill ? { qboOperationalBackfill: null } : {}),
       operationalScheduleUpdatedAt: new Date().toISOString(),
       quickbooksOnlineLastUpdatedAt: new Date().toISOString(),
     };
@@ -263,12 +275,21 @@ export async function POST(request: NextRequest) {
       },
     });
 
+    const operationalSync = restartBackfill
+      ? await orchestrateQuickBooksOnlineOperationalSync(companyId)
+      : null;
+
     return NextResponse.json({
       ok: true,
       companyId,
-      message: 'QuickBooks Online settings saved for this company.',
+      message: restartBackfill
+        ? operationalSync?.kind === 'backfill_started'
+          ? 'QuickBooks Online 3-year backfill restarted.'
+          : 'QuickBooks Online backfill restart was requested.'
+        : 'QuickBooks Online settings saved for this company.',
       settings,
       programs,
+      operationalSync,
     });
   } catch (error: any) {
     const message = error?.message || 'Failed to save QuickBooks Online settings';

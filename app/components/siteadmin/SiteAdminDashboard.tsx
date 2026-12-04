@@ -3769,6 +3769,7 @@ export default function SiteAdminDashboard(props: any) {
   const [qboProgramsByCompany, setQboProgramsByCompany] = React.useState<
     Record<string, Array<{ dataDomain: string; qboEntity: string; enabled: boolean }>>
   >({});
+  const [restartingQboBackfillCompanyId, setRestartingQboBackfillCompanyId] = React.useState<string | null>(null);
   const [bambooHrSettingsByCompany, setBambooHrSettingsByCompany] = React.useState<
     Record<
       string,
@@ -5528,6 +5529,32 @@ export default function SiteAdminDashboard(props: any) {
       alert('QuickBooks Online settings saved for this company.');
     } catch (error: any) {
       alert(`Failed to save QuickBooks Online settings: ${error?.message || 'Unknown error'}`);
+    }
+  };
+
+  const restartQboBackfill = async (companyId: string) => {
+    try {
+      setRestartingQboBackfillCompanyId(companyId);
+      const response = await fetch('/api/quickbooks-online/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          companyId,
+          settings: getQboSettings(companyId),
+          programs: getQboPrograms(companyId),
+          restartBackfill: true,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data?.ok) {
+        throw new Error(data?.details || data?.error || 'Failed to restart QuickBooks Online backfill');
+      }
+      await loadQboSettings(companyId);
+      alert(data?.message || 'QuickBooks Online 3-year backfill restarted.');
+    } catch (error: any) {
+      alert(`Failed to restart QuickBooks Online backfill: ${error?.message || 'Unknown error'}`);
+    } finally {
+      setRestartingQboBackfillCompanyId((current) => (current === companyId ? null : current));
     }
   };
 
@@ -8704,6 +8731,26 @@ export default function SiteAdminDashboard(props: any) {
                                                     >
                                                       Run Ops Sync Now
                                                     </button>
+                                                    {getQboSettings(company.id).operationalLoadMode === 'backfill_3y' && (
+                                                      <button
+                                                        type="button"
+                                                        onClick={() => restartQboBackfill(company.id)}
+                                                        disabled={restartingQboBackfillCompanyId === company.id}
+                                                        title="Starts the configured 3-year historical QBO operational backfill again after a failed run."
+                                                        style={{
+                                                          padding: '8px 12px',
+                                                          background: restartingQboBackfillCompanyId === company.id ? '#cbd5e1' : '#b45309',
+                                                          color: 'white',
+                                                          border: 'none',
+                                                          borderRadius: '6px',
+                                                          fontSize: '12px',
+                                                          fontWeight: '600',
+                                                          cursor: restartingQboBackfillCompanyId === company.id ? 'not-allowed' : 'pointer',
+                                                        }}
+                                                      >
+                                                        {restartingQboBackfillCompanyId === company.id ? 'Restarting...' : 'Restart 3-Year Backfill'}
+                                                      </button>
+                                                    )}
                                                   </div>
                                                 )}
                                                 {company.accountingSystem === 'QUICKBOOKS' && (
