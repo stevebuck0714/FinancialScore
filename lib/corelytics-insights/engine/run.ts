@@ -5,6 +5,7 @@ import { formatEstDate } from '@/lib/time/eastern';
 import { benchmarkValuesByMonth, isBenchmarkField } from '@/lib/benchmarks/insights-fields';
 import { loadCompanyBenchmarkContext } from '@/lib/benchmarks/company-benchmarks';
 import { loadPrimaryVendorByItem } from '@/lib/operations/vendor-monthly-forecast-db';
+import { loadCustomerGroups, resolveCustomerGroup } from '@/lib/operations/customer-groups';
 import { normalizeMonthQtyMap } from '@/lib/operations/product-revenue-forecast';
 import { shiftMonth } from '@/lib/business-valuation/fiscal-years';
 import {
@@ -19,6 +20,7 @@ import {
   INCOME_STATEMENT_BENCHMARK_DATASET_ID,
   PRODUCT_MONTHLY_FORECAST_DATASET_ID,
   PRODUCT_MONTHLY_REVENUE_DATASET_ID,
+  CUSTOMER_GROUP_ORDER_HISTORY_DATASET_ID,
   VENDOR_DUTIES_TARIFFS_DATASET_ID,
   type CatalogDataset,
   type CatalogField,
@@ -536,6 +538,48 @@ async function runProductMonthlyRevenueSpec(spec: AggregateSpec, dataset: Catalo
   };
 }
 
+async function runCustomerGroupOrderHistorySpec(spec: AggregateSpec, dataset: CatalogDataset, companyId: string): Promise<EngineResult> {
+  const { window } = await resolveTableWindow(dataset, spec, companyId, null);
+  const [groups, lines] = await Promise.all([
+    loadCustomerGroups(companyId),
+    prisma.customerOrderLineFilled.findMany({
+      where: {
+        companyId,
+        orderDate: {
+          ...(window?.start ? { gte: window.start } : {}),
+          ...(window?.end ? { lte: window.end } : {}),
+        },
+      },
+      select: { orderDate: true, customerId: true, customerName: true, orderId: true, contractValue: true },
+    }),
+  ]);
+  const matches = (row: Record<string, unknown>) => spec.filters.every((filter) => {
+    const value = String(row[filter.field] || '').toLowerCase();
+    return filter.operator === 'contains' ? value.includes(String(filter.value).toLowerCase()) : true;
+  });
+  const grouped = new Map<string, Array<{ orderId: string; contractValue: number }>>();
+  lines.forEach((line) => {
+    if (!line.orderDate) return;
+    const customerGroup = resolveCustomerGroup(groups, line.customerId, line.customerName);
+    const row = { customerGroup, customerName: line.customerName, orderId: line.orderId };
+    if (!matches(row)) return;
+    const period = line.orderDate.toISOString().slice(0, 7);
+    const key = `${period}|${customerGroup}`;
+    grouped.set(key, [...(grouped.get(key) || []), { orderId: line.orderId, contractValue: Number(line.contractValue || 0) }]);
+  });
+  const rows = Array.from(grouped.entries()).map(([key, values]) => {
+    const [month, customerGroup] = key.split('|');
+    const row: Record<string, EngineValue> = { [PERIOD_KEY]: `${month}-01T00:00:00.000Z`, customerGroup };
+    spec.measures.forEach((measure) => {
+      row[measure.field] = measure.aggregation === 'count_distinct'
+        ? new Set(values.map((value) => value.orderId)).size
+        : values.reduce((total, value) => total + value.contractValue, 0);
+    });
+    return row;
+  }).sort((left, right) => String(left[PERIOD_KEY]).localeCompare(String(right[PERIOD_KEY])));
+  return { columns: buildColumns(spec, dataset), rows, meta: { datasetId: dataset.id, mode: 'aggregate', resolvedDateRange: resolvedRange(window), snapshotFrequency: null, rowCount: rows.length, dataAsOf: null, warnings: rows.length ? [] : ['No completed orders matched this customer group and date range.'] } };
+}
+
 type ProductForecastMonth = {
   monthDate: Date;
   customerName: string;
@@ -653,6 +697,7 @@ async function dispatch(spec: VisualizationSpec, dataset: CatalogDataset, compan
   if (dataset.id === INCOME_STATEMENT_BENCHMARK_DATASET_ID) return runIncomeStatementBenchmarkSpec(dataset, companyId);
   if (dataset.id === VENDOR_DUTIES_TARIFFS_DATASET_ID) return runVendorDutiesTariffsSpec(spec as AggregateSpec, dataset, companyId);
   if (dataset.id === PRODUCT_MONTHLY_REVENUE_DATASET_ID) return runProductMonthlyRevenueSpec(spec as AggregateSpec, dataset, companyId);
+  if (dataset.id === CUSTOMER_GROUP_ORDER_HISTORY_DATASET_ID) return runCustomerGroupOrderHistorySpec(spec as AggregateSpec, dataset, companyId);
   if (dataset.id === PRODUCT_MONTHLY_FORECAST_DATASET_ID) return runProductMonthlyForecastSpec(spec as AggregateSpec, dataset, companyId);
   if (dataset.id in HUBSPOT_DATASET_KEYS) return runHubSpotSpec(spec as AggregateSpec, dataset, companyId);
   if (usesLegacyBambooHr(dataset)) return runLegacyBambooHrSpec(spec as DetailSpec, dataset, companyId);

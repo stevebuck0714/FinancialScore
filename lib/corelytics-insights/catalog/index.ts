@@ -18,6 +18,7 @@ export const VENDOR_DUTIES_TARIFFS_DATASET_ID = 'vendor_duties_tariffs';
 export const PRODUCT_MONTHLY_REVENUE_DATASET_ID = 'product_monthly_revenue';
 export const PRODUCT_MONTHLY_FORECAST_DATASET_ID = 'product_monthly_forecast';
 export const CUSTOMER_ORDER_HISTORY_DATASET_ID = 'customer_order_history';
+export const CUSTOMER_GROUP_ORDER_HISTORY_DATASET_ID = 'customer_group_order_history';
 export const GL_TRANSACTION_DATASET_ID = 'gl_transactions';
 export const AP_TRANSACTION_DATASET_ID = 'ap_transactions';
 export const HUBSPOT_DATASET_IDS = {
@@ -303,6 +304,31 @@ function buildCustomerOrderHistoryDataset(): CatalogDataset {
   };
 }
 
+function buildCustomerGroupOrderHistoryDataset(): CatalogDataset {
+  return {
+    id: CUSTOMER_GROUP_ORDER_HISTORY_DATASET_ID,
+    label: 'Customer Group Orders',
+    description: 'Historical completed customer orders, with customer-group membership resolved from the company group configuration.',
+    synonyms: ['customer group orders', 'group orders', 'orders by customer group'],
+    kind: 'table',
+    table: 'CustomerOrderLineFilled',
+    dateField: 'orderDate',
+    fields: [
+      { key: 'orderDate', label: 'Order Date', type: 'date', role: 'date', synonyms: ['order date', 'date'], sensitivity: 'normal', aggregations: [] },
+      { key: 'customerGroup', label: 'Customer Group', type: 'text', role: 'dimension', synonyms: ['group', 'customer group'], sensitivity: 'normal', aggregations: ['count', 'count_distinct'], sqlExpression: 'NULL' },
+      { key: 'customerName', label: 'Customer', type: 'text', role: 'dimension', synonyms: ['customer', 'client'], sensitivity: 'normal', aggregations: ['count', 'count_distinct'] },
+      { key: 'orderId', label: 'Order ID', type: 'text', role: 'dimension', synonyms: ['order', 'order number'], sensitivity: 'normal', aggregations: ['count', 'count_distinct'] },
+      { key: 'contractValue', label: 'Order Value', type: 'currency', role: 'measure', synonyms: ['order value', 'value'], sensitivity: 'normal', aggregations: ['sum', 'avg', 'min', 'max', 'count'], defaultAggregation: 'sum', format: 'currency' },
+    ],
+    entityFilters: [{ field: 'customerGroup', entityType: 'customer group', synonyms: ['group', 'customer group'] }],
+    defaults: { columns: ['orderDate', 'customerGroup', 'customerName', 'orderId', 'contractValue'], sort: [{ field: 'orderDate', direction: 'desc' }], limit: 250, maxLimit: 500 },
+    supportsAggregate: true,
+    supportsDetail: false,
+    listed: true,
+    freshness: { kind: 'table_created_at', table: 'CustomerOrderLineFilled' },
+  };
+}
+
 function buildGlTransactionDataset(): CatalogDataset {
   return {
     id: GL_TRANSACTION_DATASET_ID,
@@ -461,6 +487,7 @@ const catalog: CatalogDataset[] = [
   buildIncomeStatementBenchmarkDataset(),
   buildVendorDutiesTariffsDataset(),
   buildCustomerOrderHistoryDataset(),
+  buildCustomerGroupOrderHistoryDataset(),
   buildGlTransactionDataset(),
   buildApTransactionDataset(),
   buildProductMonthlyRevenueDataset(),

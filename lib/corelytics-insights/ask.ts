@@ -1,5 +1,6 @@
 import {
   CUSTOMER_ORDER_HISTORY_DATASET_ID,
+  CUSTOMER_GROUP_ORDER_HISTORY_DATASET_ID,
   getCatalogDataset,
   INCOME_STATEMENT_BENCHMARK_DATASET_ID,
   PRODUCT_MONTHLY_FORECAST_DATASET_ID,
@@ -103,35 +104,43 @@ export function topCustomersRevenueTrendSpec(question: string): VisualizationSpe
 export function monthlyCustomerOrderTrendSpec(question: string, previous: VisualizationSpec | null): VisualizationSpec | null {
   const normalized = question.toLowerCase();
   const months = /\b(?:last|past|previous)\s+(\d+)\s+months?\b/.exec(normalized);
+  const asksForOrderValue = /\border value\b/.test(normalized);
+  const asksForDistinctOrderCount = /\b(order count|count of distinct (?:customer )?orders?|distinct (?:customer )?orders?|number of (?:distinct )?(?:customer )?orders?)\b/.test(normalized);
   const asksForMonthlyOrders =
     /\b(monthly|by month|month by month)\b/.test(normalized)
     && /\borders?\b/.test(normalized)
-    && /\b(order value|order count|distinct orders?|number of orders?)\b/.test(normalized);
+    && (asksForOrderValue || asksForDistinctOrderCount);
   const previousIsOrderTrend = previous?.mode === 'aggregate'
     && (previous.dataset === 'customer_orders' || previous.dataset === CUSTOMER_ORDER_HISTORY_DATASET_ID)
     && previous.timeGrain === 'month'
-    && previous.measures.some((measure) => measure.field === 'contractValue' && measure.aggregation === 'sum')
     && previous.measures.some((measure) => measure.field === 'orderId' && measure.aggregation === 'count_distinct')
     && previous.filters.some((filter) => filter.field === 'customerName' && filter.operator === 'contains');
   if (!asksForMonthlyOrders && !(months && previousIsOrderTrend)) return null;
 
   const customer = previousIsOrderTrend
     ? String(previous.filters.find((filter) => filter.field === 'customerName')?.value || '').trim()
-    : /\bfor\s+(.+?)\s+(?:over\s+)?(?:the\s+)?(?:last|past|previous)\s+\d+\s+months?\b/i.exec(question)?.[1]?.trim();
+    : /\b(?:for|by)\s+(.+?)\s+(?:over\s+)?(?:the\s+)?(?:last|past|previous)\s+\d+\s+months?\b/i.exec(question)?.[1]?.trim();
   const amount = Math.min(Math.max(Number(months?.[1] || 12), 1), 120);
   if (!customer) return null;
+  const includeOrderValue = asksForOrderValue || (previousIsOrderTrend && previous.measures.some((measure) => measure.field === 'contractValue' && measure.aggregation === 'sum'));
+  const includeOrderCount = asksForDistinctOrderCount || previousIsOrderTrend;
+  const measures = [
+    ...(includeOrderValue ? [{ field: 'contractValue', aggregation: 'sum' as const, label: 'Order value', axis: 'left' as const }] : []),
+    ...(includeOrderCount ? [{ field: 'orderId', aggregation: 'count_distinct' as const, label: 'Distinct orders', axis: includeOrderValue ? 'right' as const : 'left' as const }] : []),
+  ];
+  if (!measures.length) return null;
+  const titlePrefix = includeOrderValue && includeOrderCount ? 'Monthly Orders' : 'Distinct Orders';
+  const descriptionMetrics = includeOrderValue && includeOrderCount ? 'order value and distinct order count' : 'count of distinct customer orders';
+  const isCustomerGroup = /\bgroup\b/i.test(customer);
   return {
     specVersion: SPEC_VERSION,
-    title: `Monthly Orders – ${customer} (${amount} Months)`.slice(0, 120),
-    description: `Monthly order value and distinct order count for ${customer} over the last ${amount} months of available data, shown as bars.`,
+    title: `${titlePrefix} – ${customer} (${amount} Months)`.slice(0, 120),
+    description: `Monthly ${descriptionMetrics} for ${customer} over the last ${amount} months of available data, shown as bars.`,
     question,
-    dataset: CUSTOMER_ORDER_HISTORY_DATASET_ID,
+    dataset: isCustomerGroup ? CUSTOMER_GROUP_ORDER_HISTORY_DATASET_ID : CUSTOMER_ORDER_HISTORY_DATASET_ID,
     mode: 'aggregate',
-    filters: [{ field: 'customerName', operator: 'contains', value: customer }],
-    measures: [
-      { field: 'contractValue', aggregation: 'sum', label: 'Order value', axis: 'left' },
-      { field: 'orderId', aggregation: 'count_distinct', label: 'Distinct orders', axis: 'right' },
-    ],
+    filters: [{ field: isCustomerGroup ? 'customerGroup' : 'customerName', operator: 'contains', value: customer }],
+    measures,
     dimensions: [],
     timeGrain: 'month',
     dateRange: { type: 'relative', amount, unit: 'month', anchor: 'latest_data' },

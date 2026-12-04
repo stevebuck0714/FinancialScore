@@ -23,7 +23,7 @@ function parsePrismaModels(schema: string): Map<string, Set<string>> {
 }
 
 async function main() {
-  const { getCatalog, getCatalogDataset, getPlannerCatalog, FINANCIAL_DATASET_ID, CUSTOMER_ORDER_HISTORY_DATASET_ID } = await import('../lib/corelytics-insights/catalog');
+  const { getCatalog, getCatalogDataset, getPlannerCatalog, FINANCIAL_DATASET_ID, CUSTOMER_ORDER_HISTORY_DATASET_ID, CUSTOMER_GROUP_ORDER_HISTORY_DATASET_ID } = await import('../lib/corelytics-insights/catalog');
   const { validateSpec } = await import('../lib/corelytics-insights/spec/validate');
   const { resolveRelativeWindow, resolveFixedWindow } = await import('../lib/corelytics-insights/engine/dates');
   const { compileAggregateQuery, compileDetailQuery, compileFilterClauses } = await import('../lib/corelytics-insights/engine/sql');
@@ -310,10 +310,19 @@ async function main() {
     'Monthly order value and number of distinct orders for Daikin Group over the last 24 months.',
     null,
   );
-  assert.equal(daikinOrderTrend?.dataset, CUSTOMER_ORDER_HISTORY_DATASET_ID);
+  assert.equal(daikinOrderTrend?.dataset, CUSTOMER_GROUP_ORDER_HISTORY_DATASET_ID);
   assert.equal(daikinOrderTrend?.visualization.type, 'bar');
   assert.deepEqual(daikinOrderTrend?.measures.map((measure) => [measure.field, measure.aggregation]), [
     ['contractValue', 'sum'],
+    ['orderId', 'count_distinct'],
+  ]);
+  const daikinOrderCountTrend = monthlyCustomerOrderTrendSpec(
+    'Monthly count of distinct customer orders placed by Daikin Group over the last 12 months.',
+    null,
+  );
+  assert.equal(daikinOrderCountTrend?.dataset, CUSTOMER_GROUP_ORDER_HISTORY_DATASET_ID);
+  assert.deepEqual(daikinOrderCountTrend?.filters, [{ field: 'customerGroup', operator: 'contains', value: 'Daikin Group' }]);
+  assert.deepEqual(daikinOrderCountTrend?.measures.map((measure) => [measure.field, measure.aggregation]), [
     ['orderId', 'count_distinct'],
   ]);
 
