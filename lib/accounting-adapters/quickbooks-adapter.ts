@@ -855,7 +855,7 @@ export class QuickBooksAdapter implements AccountingAdapter {
     startDate: Date,
     asOfDate: Date,
     frequency: 'daily' | 'weekly' | 'monthly',
-    options?: { includePayments?: boolean }
+    options?: { includePayments?: boolean; rebuildAgingSnapshot?: boolean }
   ): Promise<number> {
     const includePayments = options?.includePayments !== false;
     const startStr = this.formatDate(startDate);
@@ -923,6 +923,26 @@ export class QuickBooksAdapter implements AccountingAdapter {
     });
     if (openRows.length) {
       await prisma.aROpenInvoiceSnapshot.createMany({ data: openRows });
+    }
+    if (options?.rebuildAgingSnapshot) {
+      const totals = openRows.reduce(
+        (sum, row) => ({
+          totalAR: sum.totalAR + row.amountDueHome,
+          current: sum.current + (row.current || 0),
+          days1to30: sum.days1to30 + (row.days1to30 || 0),
+          days31to60: sum.days31to60 + (row.days31to60 || 0),
+          days61to90: sum.days61to90 + (row.days61to90 || 0),
+          days90plus: sum.days90plus + (row.days90plus || 0),
+        }),
+        { totalAR: 0, current: 0, days1to30: 0, days31to60: 0, days61to90: 0, days90plus: 0 }
+      );
+      await prisma.aRAgingSnapshot.upsert({
+        where: {
+          companyId_snapshotDate_frequency: { companyId: this.config.companyId, snapshotDate: asOfDate, frequency },
+        },
+        update: totals,
+        create: { companyId: this.config.companyId, snapshotDate: asOfDate, frequency, ...totals },
+      });
     }
 
     if (!includePayments) {
@@ -1052,7 +1072,7 @@ export class QuickBooksAdapter implements AccountingAdapter {
     startDate: Date,
     asOfDate: Date,
     frequency: 'daily' | 'weekly' | 'monthly',
-    options?: { includePayments?: boolean }
+    options?: { includePayments?: boolean; rebuildAgingSnapshot?: boolean }
   ): Promise<number> {
     const apOpenBillSnapshot = this.getAPOpenBillSnapshotDelegate();
     const apPaymentFact = this.getAPPaymentFactDelegate();
@@ -1121,6 +1141,26 @@ export class QuickBooksAdapter implements AccountingAdapter {
     });
     if (openRows.length) {
       await apOpenBillSnapshot.createMany({ data: openRows });
+    }
+    if (options?.rebuildAgingSnapshot) {
+      const totals = openRows.reduce(
+        (sum, row) => ({
+          totalAP: sum.totalAP + row.amountDueHome,
+          current: sum.current + (row.current || 0),
+          days1to30: sum.days1to30 + (row.days1to30 || 0),
+          days31to60: sum.days31to60 + (row.days31to60 || 0),
+          days61to90: sum.days61to90 + (row.days61to90 || 0),
+          days90plus: sum.days90plus + (row.days90plus || 0),
+        }),
+        { totalAP: 0, current: 0, days1to30: 0, days31to60: 0, days61to90: 0, days90plus: 0 }
+      );
+      await prisma.aPAgingSnapshot.upsert({
+        where: {
+          companyId_snapshotDate_frequency: { companyId: this.config.companyId, snapshotDate: asOfDate, frequency },
+        },
+        update: totals,
+        create: { companyId: this.config.companyId, snapshotDate: asOfDate, frequency, ...totals },
+      });
     }
 
     if (!includePayments) {
@@ -1340,6 +1380,8 @@ export class QuickBooksAdapter implements AccountingAdapter {
         ? windowOverride.end
         : this.resolveSyncAnchorDate(frequencyParam);
       const isMonthly = windowOverride ? false : frequencyParam === 'monthly';
+      const reconstructHistoricalQboAging =
+        Boolean(windowOverride) && !this.isCurrentDaySnapshot(asOfDate);
       const monthWindow = this.getMonthBounds(asOfDate);
       const detailsStartDate = windowOverride
         ? windowOverride.start
@@ -1436,36 +1478,38 @@ export class QuickBooksAdapter implements AccountingAdapter {
       // 2. Sync AR Aging
       if (arEnabled) {
         try {
-          const arAging = await this.getARAgingReport(asOfDate);
-          await prisma.aRAgingSnapshot.upsert({
-            where: {
-              companyId_snapshotDate_frequency: {
+          if (!reconstructHistoricalQboAging) {
+            const arAging = await this.getARAgingReport(asOfDate);
+            await prisma.aRAgingSnapshot.upsert({
+              where: {
+                companyId_snapshotDate_frequency: {
+                  companyId: this.config.companyId,
+                  snapshotDate: asOfDate,
+                  frequency
+                }
+              },
+              update: {
+                totalAR: arAging.totalAR,
+                current: arAging.current,
+                days1to30: arAging.days1to30,
+                days31to60: arAging.days31to60,
+                days61to90: arAging.days61to90,
+                days90plus: arAging.days90plus
+              },
+              create: {
                 companyId: this.config.companyId,
                 snapshotDate: asOfDate,
-                frequency
+                frequency,
+                totalAR: arAging.totalAR,
+                current: arAging.current,
+                days1to30: arAging.days1to30,
+                days31to60: arAging.days31to60,
+                days61to90: arAging.days61to90,
+                days90plus: arAging.days90plus
               }
-            },
-            update: {
-              totalAR: arAging.totalAR,
-              current: arAging.current,
-              days1to30: arAging.days1to30,
-              days31to60: arAging.days31to60,
-              days61to90: arAging.days61to90,
-              days90plus: arAging.days90plus
-            },
-            create: {
-              companyId: this.config.companyId,
-              snapshotDate: asOfDate,
-              frequency,
-              totalAR: arAging.totalAR,
-              current: arAging.current,
-              days1to30: arAging.days1to30,
-              days31to60: arAging.days31to60,
-              days61to90: arAging.days61to90,
-              days90plus: arAging.days90plus
-            }
-          });
-          recordsCreated++;
+            });
+            recordsCreated++;
+          }
           moduleCounts.arAging++;
           arAgingSaved = true;
         } catch (error: unknown) {
@@ -1484,36 +1528,38 @@ export class QuickBooksAdapter implements AccountingAdapter {
       // 3. Sync AP Aging
       if (apEnabled) {
         try {
-          const apAging = await this.getAPAgingReport(asOfDate);
-          await prisma.aPAgingSnapshot.upsert({
-            where: {
-              companyId_snapshotDate_frequency: {
+          if (!reconstructHistoricalQboAging) {
+            const apAging = await this.getAPAgingReport(asOfDate);
+            await prisma.aPAgingSnapshot.upsert({
+              where: {
+                companyId_snapshotDate_frequency: {
+                  companyId: this.config.companyId,
+                  snapshotDate: asOfDate,
+                  frequency
+                }
+              },
+              update: {
+                totalAP: apAging.totalAP,
+                current: apAging.current,
+                days1to30: apAging.days1to30,
+                days31to60: apAging.days31to60,
+                days61to90: apAging.days61to90,
+                days90plus: apAging.days90plus
+              },
+              create: {
                 companyId: this.config.companyId,
                 snapshotDate: asOfDate,
-                frequency
+                frequency,
+                totalAP: apAging.totalAP,
+                current: apAging.current,
+                days1to30: apAging.days1to30,
+                days31to60: apAging.days31to60,
+                days61to90: apAging.days61to90,
+                days90plus: apAging.days90plus
               }
-            },
-            update: {
-              totalAP: apAging.totalAP,
-              current: apAging.current,
-              days1to30: apAging.days1to30,
-              days31to60: apAging.days31to60,
-              days61to90: apAging.days61to90,
-              days90plus: apAging.days90plus
-            },
-            create: {
-              companyId: this.config.companyId,
-              snapshotDate: asOfDate,
-              frequency,
-              totalAP: apAging.totalAP,
-              current: apAging.current,
-              days1to30: apAging.days1to30,
-              days31to60: apAging.days31to60,
-              days61to90: apAging.days61to90,
-              days90plus: apAging.days90plus
-            }
-          });
-          recordsCreated++;
+            });
+            recordsCreated++;
+          }
           moduleCounts.apAging++;
           apAgingSaved = true;
         } catch (error: unknown) {
@@ -1534,6 +1580,7 @@ export class QuickBooksAdapter implements AccountingAdapter {
         try {
           const arDetailCount = await this.syncARTransactionFacts(detailsStartDate, asOfDate, frequency, {
             includePayments: arPaymentsEnabled,
+            rebuildAgingSnapshot: reconstructHistoricalQboAging,
           });
           recordsCreated += arDetailCount;
           moduleCounts.arAging += arDetailCount;
@@ -1566,6 +1613,7 @@ export class QuickBooksAdapter implements AccountingAdapter {
         try {
           const apDetailCount = await this.syncAPTransactionFacts(detailsStartDate, asOfDate, frequency, {
             includePayments: apPaymentsEnabled,
+            rebuildAgingSnapshot: reconstructHistoricalQboAging,
           });
           recordsCreated += apDetailCount;
           moduleCounts.apAging += apDetailCount;
