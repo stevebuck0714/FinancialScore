@@ -6383,11 +6383,6 @@ export async function GET(request: NextRequest) {
       case 'ar-aging':
         // Get AR aging data
         let arFrequencyForQuery: 'daily' | 'weekly' | 'monthly' = frequency;
-        // QBO operational enrichment is month-end keyed. When the UI is not on
-        // monthly frequency, prefer monthly snapshots so AR/AP tabs do not appear empty.
-        if (isQuickBooksCompany && !isQuickBooksDesktopCompany && frequency !== 'monthly') {
-          arFrequencyForQuery = 'monthly';
-        }
         data = [];
 
         let unpaidByCustomer: Array<{
@@ -6494,9 +6489,9 @@ export async function GET(request: NextRequest) {
           dsoWeightedDaysDenominator: 0,
         };
         let arAsOfReferenceDate = endDate;
-        const useQbdAgingSnapshots = isQuickBooksDesktopCompany;
-        if (useQbdAgingSnapshots) {
-          const snapshots = await prisma.aRAgingSnapshot.findMany({
+        const useQuickBooksAgingSnapshots = isQuickBooksCompany;
+        if (useQuickBooksAgingSnapshots) {
+          let snapshots = await prisma.aRAgingSnapshot.findMany({
             where: {
               companyId,
               frequency: arFrequencyForQuery,
@@ -6514,7 +6509,37 @@ export async function GET(request: NextRequest) {
             orderBy: { snapshotDate: 'desc' },
             take: Math.max(limit, 365),
           });
-          data = snapshots.filter((snapshot) => isBusinessSnapshotDate(snapshot.snapshotDate)).map((snapshot) => {
+          // Earlier QBO imports stored month-end snapshots as `monthly`, while
+          // the current backfill stores its as-of snapshots as `daily`. Prefer
+          // the requested frequency, then fall back to the legacy convention.
+          if (
+            snapshots.length === 0 &&
+            !isQuickBooksDesktopCompany &&
+            frequency !== 'monthly'
+          ) {
+            snapshots = await prisma.aRAgingSnapshot.findMany({
+              where: {
+                companyId,
+                frequency: 'monthly',
+                snapshotDate: { gte: startDate, lte: endDate },
+              },
+              select: {
+                snapshotDate: true,
+                totalAR: true,
+                current: true,
+                days1to30: true,
+                days31to60: true,
+                days61to90: true,
+                days90plus: true,
+              },
+              orderBy: { snapshotDate: 'desc' },
+              take: Math.max(limit, 365),
+            });
+          }
+          const businessSnapshots = isQuickBooksDesktopCompany
+            ? snapshots.filter((snapshot) => isBusinessSnapshotDate(snapshot.snapshotDate))
+            : snapshots;
+          data = businessSnapshots.map((snapshot) => {
             const totalAR = Number(snapshot.totalAR || 0);
             const current = Number(snapshot.current || 0);
             const days1to30 = Number(snapshot.days1to30 || 0);
@@ -6774,7 +6799,7 @@ export async function GET(request: NextRequest) {
             }
           }
         }
-        const preferOpenInvoiceSnapshotTrend = !useQbdAgingSnapshots;
+        const preferOpenInvoiceSnapshotTrend = !useQuickBooksAgingSnapshots;
         // Hoisted out of the snapshot-trend bare block so the latestOpenTotals
         // override below (around derivedTotals/summaryTotals) can see them.
         let arGlAnchorApplied = false;
@@ -6804,7 +6829,7 @@ export async function GET(request: NextRequest) {
           over30Pct: number;
           over90Pct: number;
         }> = [];
-        if (!preferOpenInvoiceSnapshotTrend && !useQbdAgingSnapshots) {
+        if (!preferOpenInvoiceSnapshotTrend && !useQuickBooksAgingSnapshots) {
           arInvoiceTrendRows = await prisma.$queryRaw<
             Array<{
               snapshotDate: Date;
@@ -8413,8 +8438,7 @@ export async function GET(request: NextRequest) {
         // above) is the surface that carries the documented drift.
         // See docs/AP_RECONCILIATION_KNOWN_LIMITATIONS.md
         // Get AP aging data
-        const apFrequencyForQuery: 'daily' | 'weekly' | 'monthly' =
-          isQuickBooksCompany && !isQuickBooksDesktopCompany && frequency !== 'monthly' ? 'monthly' : frequency;
+        const apFrequencyForQuery: 'daily' | 'weekly' | 'monthly' = frequency;
         const apOpenRowCap = Math.max(limit * 50, 5000);
         const apSnapshotTake = isQuickBooksDesktopCompany ? Math.max(limit, 365) : limit;
         data = await prisma.aPAgingSnapshot.findMany({
@@ -8426,6 +8450,27 @@ export async function GET(request: NextRequest) {
           orderBy: { snapshotDate: 'desc' },
           take: apSnapshotTake,
         });
+        // Earlier QBO imports stored month-end snapshots as `monthly`, while
+        // the current backfill stores its as-of snapshots as `daily`. Prefer
+        // the frequency requested by the user, but retain the legacy fallback
+        // so the AP trend never disappears solely because of that storage
+        // convention.
+        if (
+          !data.length &&
+          isQuickBooksCompany &&
+          !isQuickBooksDesktopCompany &&
+          frequency !== 'monthly'
+        ) {
+          data = await prisma.aPAgingSnapshot.findMany({
+            where: {
+              companyId,
+              frequency: 'monthly',
+              snapshotDate: dateFilter,
+            },
+            orderBy: { snapshotDate: 'desc' },
+            take: apSnapshotTake,
+          });
+        }
         // QBD mirrors AR: drop weekend/holiday snapshot rows so KPI "as of"
         // matches the chart tip after the client filters non-business days.
         if (isQuickBooksDesktopCompany && Array.isArray(data) && data.length > 0) {

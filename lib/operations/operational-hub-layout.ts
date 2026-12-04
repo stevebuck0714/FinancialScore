@@ -183,6 +183,7 @@ const SECTOR_32_REPORTS_BY_MODULE: Record<string, OperationalHubReportDefinition
     { key: 'customersPlatoSalesMetricCards', label: 'Sales Metric Cards', group: 'Sales' },
     { key: 'customersPlatoSalesHistoryChart', label: 'Top 15 Items by Month', group: 'Sales' },
     { key: 'customersPlatoSalesHistoryTables', label: 'Customer Sales and Invoice Volume History', group: 'Sales' },
+    { key: 'customersSalesForecast', label: 'Customer Sales Forecast', group: 'Sales' },
     { key: 'customersGrossMarginHistoryTable', label: 'Gross Margin by Month', group: 'Sales' },
     { key: 'customersInvoiceVelocity', label: 'Revenue vs Invoice Velocity', group: 'Sales' },
   ],

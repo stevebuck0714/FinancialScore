@@ -6419,7 +6419,7 @@ export default function OperationsTab({
               </OperationalReportPanel>
             )}
 
-            {!isRetailSalesLanguage && !isAtlanticCompany && (
+            {!isRetailSalesLanguage && !isAtlanticCompany && isSectionEnabled('customersSalesForecast') && (
               <OperationalReportPanel
                 reportKey="customersSalesForecast"
                 canReorder={canManageReportLayout}
@@ -8062,6 +8062,40 @@ export default function OperationsTab({
           </div>
         )}
 
+        {isSectionEnabled('arBooksBalanceTrend') && (() => {
+          const balanceTrend = (monthly || [])
+            .map((row) => {
+              const date = parseDateValue(String(row.date || row.month || ''));
+              return date
+                ? { month: formatDate(date.toISOString()), balance: Number(row.ar || 0) }
+                : null;
+            })
+            .filter((row): row is { month: string; balance: number } => row !== null);
+          return (
+            <OperationalReportPanel
+              reportKey="arBooksBalanceTrend"
+              canReorder={canManageReportLayout}
+              isSaving={savingReportLayout}
+              onMove={moveStandardReport}
+              style={getReportPanelStyle('arBooksBalanceTrend', { gridColumn: '1 / -1', minWidth: 0 })}
+            >
+              <div style={{ background: 'white', padding: '24px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '24px' }}>
+                <h3 style={{ fontSize: '18px', fontWeight: '600', color: '#1e293b', marginBottom: '8px' }}>AR Balance Trend</h3>
+                <div style={{ marginBottom: '12px', fontSize: '11px', color: '#64748b' }}>Monthly balance-sheet Accounts Receivable from the books.</div>
+                <ResponsiveContainer width="100%" height={300}>
+                  <LineChart data={balanceTrend}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                    <XAxis dataKey="month" stroke="#64748b" style={{ fontSize: '12px' }} />
+                    <YAxis stroke="#64748b" style={{ fontSize: '12px' }} tickFormatter={formatAxisMoney} />
+                    <Tooltip formatter={(value: any) => formatCurrency(Number(value || 0))} />
+                    <Line type="monotone" dataKey="balance" name="Accounts Receivable" stroke="#2563eb" strokeWidth={3} dot={{ r: 3 }} />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            </OperationalReportPanel>
+          );
+        })()}
+
         {/* AR Aging Trend Chart */}
         {isSectionEnabled('arAgingTrend') && (
         <OperationalReportPanel
@@ -9452,6 +9486,40 @@ export default function OperationsTab({
             {' '}buckets and DPO describe the position on {apLedgerAsOfLabel}.
           </div>
         )}
+
+        {isSectionEnabled('apBooksBalanceTrend') && (() => {
+          const balanceTrend = (monthly || [])
+            .map((row) => {
+              const date = parseDateValue(String(row.date || row.month || ''));
+              return date
+                ? { month: formatDate(date.toISOString()), balance: Number(row.ap || 0) }
+                : null;
+            })
+            .filter((row): row is { month: string; balance: number } => row !== null);
+          return (
+            <OperationalReportPanel
+              reportKey="apBooksBalanceTrend"
+              canReorder={canManageReportLayout}
+              isSaving={savingReportLayout}
+              onMove={moveStandardReport}
+              style={getReportPanelStyle('apBooksBalanceTrend', { gridColumn: '1 / -1', minWidth: 0 })}
+            >
+              <div style={{ background: 'white', padding: '24px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '24px' }}>
+                <h3 style={{ fontSize: '18px', fontWeight: '600', color: '#1e293b', marginBottom: '8px' }}>AP Balance Trend</h3>
+                <div style={{ marginBottom: '12px', fontSize: '11px', color: '#64748b' }}>Monthly balance-sheet Accounts Payable from the books.</div>
+                <ResponsiveContainer width="100%" height={300}>
+                  <LineChart data={balanceTrend}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                    <XAxis dataKey="month" stroke="#64748b" style={{ fontSize: '12px' }} />
+                    <YAxis stroke="#64748b" style={{ fontSize: '12px' }} tickFormatter={formatAxisMoney} />
+                    <Tooltip formatter={(value: any) => formatCurrency(Number(value || 0))} />
+                    <Line type="monotone" dataKey="balance" name="Accounts Payable" stroke="#d97706" strokeWidth={3} dot={{ r: 3 }} />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            </OperationalReportPanel>
+          );
+        })()}
 
         {/* AP Aging Trend Chart */}
         {isSectionEnabled('apAgingTrend') && (

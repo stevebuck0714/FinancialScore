@@ -825,6 +825,32 @@ export class QuickBooksAdapter implements AccountingAdapter {
     return this.normalizeDay(asOfDate).getTime() === this.normalizeDay(new Date()).getTime();
   }
 
+  private linkedTransactionApplications(
+    transaction: unknown,
+    targetType: 'invoice' | 'bill'
+  ): Array<{ transactionId: string; amount: number }> {
+    const record = this.asRecord(transaction);
+    if (!Array.isArray(record.Line)) return [];
+    return record.Line.flatMap((line: unknown) => {
+      const lineRecord = this.asRecord(line);
+      const lineAmount = Number(lineRecord.Amount || 0);
+      const linked = Array.isArray(lineRecord.LinkedTxn) ? lineRecord.LinkedTxn : [];
+      return linked
+        .map((entry: unknown) => {
+          const linkedRecord = this.asRecord(entry);
+          if (String(linkedRecord.TxnType || '').trim().toLowerCase() !== targetType) return null;
+          const transactionId = String(linkedRecord.TxnId || '').trim();
+          if (!transactionId) return null;
+          const linkedAmount = Number(linkedRecord.Amount);
+          return {
+            transactionId,
+            amount: Number.isFinite(linkedAmount) && linkedAmount > 0 ? linkedAmount : lineAmount,
+          };
+        })
+        .filter((entry): entry is { transactionId: string; amount: number } => Boolean(entry) && entry.amount > 0);
+    });
+  }
+
   private async syncARTransactionFacts(
     startDate: Date,
     asOfDate: Date,
@@ -834,21 +860,39 @@ export class QuickBooksAdapter implements AccountingAdapter {
     const includePayments = options?.includePayments !== false;
     const startStr = this.formatDate(startDate);
     const endStr = this.formatDate(asOfDate);
-    const invoiceWhere = this.isCurrentDaySnapshot(asOfDate)
-      ? "WHERE Balance > '0'"
-      : `WHERE TxnDate >= '${startStr}' AND TxnDate <= '${endStr}'`;
-    const invoices = await this.runPagedEntityQuery('Invoice', invoiceWhere);
-    const openInvoices = invoices.filter((invoice: unknown) => Number(this.asRecord(invoice).Balance || 0) > 0);
+    const [invoices, payments, creditMemos, refundReceipts] = await Promise.all([
+      this.runPagedEntityQuery('Invoice', `WHERE TxnDate <= '${endStr}'`),
+      this.runPagedEntityQuery('Payment', `WHERE TxnDate <= '${endStr}'`),
+      this.runPagedEntityQuery('CreditMemo', `WHERE TxnDate <= '${endStr}'`),
+      this.runPagedEntityQuery('RefundReceipt', `WHERE TxnDate <= '${endStr}'`),
+    ]);
+    const appliedByInvoiceId = new Map<string, number>();
+    for (const transaction of [...payments, ...creditMemos]) {
+      for (const application of this.linkedTransactionApplications(transaction, 'invoice')) {
+        appliedByInvoiceId.set(
+          application.transactionId,
+          (appliedByInvoiceId.get(application.transactionId) || 0) + application.amount
+        );
+      }
+    }
+    const openInvoices = invoices
+      .map((invoice: unknown) => {
+        const record = this.asRecord(invoice);
+        const originalAmount = Number(record.TotalAmt || 0);
+        const appliedAmount = appliedByInvoiceId.get(String(record.Id || '').trim()) || 0;
+        return { invoice, amountDue: Math.max(0, originalAmount - appliedAmount) };
+      })
+      .filter(({ amountDue }) => amountDue > 0.0001);
 
     await prisma.aROpenInvoiceSnapshot.deleteMany({
       where: { companyId: this.config.companyId, frequency, snapshotDate: asOfDate },
     });
 
-    const openRows = openInvoices.map((invoice: unknown, index: number) => {
+    const openRows = openInvoices.map(({ invoice, amountDue }, index: number) => {
       const invoiceRecord = this.asRecord(invoice);
       const customerRef = this.asRecord(invoiceRecord.CustomerRef);
       const currencyRef = this.asRecord(invoiceRecord.CurrencyRef);
-      const amountDueHome = Number(invoiceRecord.Balance || 0);
+      const amountDueHome = amountDue;
       const dueDate = this.tryParseDateString(String(invoiceRecord.DueDate || invoiceRecord.TxnDate || ''));
       const buckets = this.computeAgingBuckets(amountDueHome, dueDate, asOfDate);
       return {
@@ -888,15 +932,14 @@ export class QuickBooksAdapter implements AccountingAdapter {
       return openRows.length;
     }
 
-    const [payments, creditMemos, refundReceipts] = await Promise.all([
-      this.runPagedEntityQuery('Payment', `WHERE TxnDate >= '${startStr}' AND TxnDate <= '${endStr}'`),
-      this.runPagedEntityQuery('CreditMemo', `WHERE TxnDate >= '${startStr}' AND TxnDate <= '${endStr}'`),
-      this.runPagedEntityQuery('RefundReceipt', `WHERE TxnDate >= '${startStr}' AND TxnDate <= '${endStr}'`),
-    ]);
     await prisma.aRPaymentFact.deleteMany({
       where: { companyId: this.config.companyId, paymentDate: { gte: startDate, lte: asOfDate } },
     });
     const paymentRows = payments
+      .filter((payment: unknown) => {
+        const paymentDate = this.tryParseDateString(String(this.asRecord(payment).TxnDate || ''));
+        return Boolean(paymentDate && paymentDate >= startDate);
+      })
       .map((payment: unknown, index: number) => {
         const paymentRecord = this.asRecord(payment);
         const customerRef = this.asRecord(paymentRecord.CustomerRef);
@@ -932,6 +975,10 @@ export class QuickBooksAdapter implements AccountingAdapter {
       await prisma.aRPaymentFact.createMany({ data: paymentRows });
     }
     const creditMemoRows = creditMemos
+      .filter((creditMemo: unknown) => {
+        const creditDate = this.tryParseDateString(String(this.asRecord(creditMemo).TxnDate || ''));
+        return Boolean(creditDate && creditDate >= startDate);
+      })
       .map((creditMemo: unknown, index: number) => {
         const creditMemoRecord = this.asRecord(creditMemo);
         const customerRef = this.asRecord(creditMemoRecord.CustomerRef);
@@ -967,6 +1014,10 @@ export class QuickBooksAdapter implements AccountingAdapter {
       await prisma.aRPaymentFact.createMany({ data: creditMemoRows });
     }
     const refundRows = refundReceipts
+      .filter((refund: unknown) => {
+        const refundDate = this.tryParseDateString(String(this.asRecord(refund).TxnDate || ''));
+        return Boolean(refundDate && refundDate >= startDate);
+      })
       .map((refund: unknown, index: number) => {
         const refundRecord = this.asRecord(refund);
         const customerRef = this.asRecord(refundRecord.CustomerRef);
@@ -1008,21 +1059,38 @@ export class QuickBooksAdapter implements AccountingAdapter {
     const includePayments = options?.includePayments !== false;
     const startStr = this.formatDate(startDate);
     const endStr = this.formatDate(asOfDate);
-    const billWhere = this.isCurrentDaySnapshot(asOfDate)
-      ? "WHERE Balance > '0'"
-      : `WHERE TxnDate >= '${startStr}' AND TxnDate <= '${endStr}'`;
-    const bills = await this.runPagedEntityQuery('Bill', billWhere);
-    const openBills = bills.filter((bill: unknown) => Number(this.asRecord(bill).Balance || 0) > 0);
+    const [bills, billPayments, vendorCredits] = await Promise.all([
+      this.runPagedEntityQuery('Bill', `WHERE TxnDate <= '${endStr}'`),
+      this.runPagedEntityQuery('BillPayment', `WHERE TxnDate <= '${endStr}'`),
+      this.runPagedEntityQuery('VendorCredit', `WHERE TxnDate <= '${endStr}'`),
+    ]);
+    const appliedByBillId = new Map<string, number>();
+    for (const transaction of [...billPayments, ...vendorCredits]) {
+      for (const application of this.linkedTransactionApplications(transaction, 'bill')) {
+        appliedByBillId.set(
+          application.transactionId,
+          (appliedByBillId.get(application.transactionId) || 0) + application.amount
+        );
+      }
+    }
+    const openBills = bills
+      .map((bill: unknown) => {
+        const record = this.asRecord(bill);
+        const originalAmount = Number(record.TotalAmt || 0);
+        const appliedAmount = appliedByBillId.get(String(record.Id || '').trim()) || 0;
+        return { bill, amountDue: Math.max(0, originalAmount - appliedAmount) };
+      })
+      .filter(({ amountDue }) => amountDue > 0.0001);
 
     await apOpenBillSnapshot.deleteMany({
       where: { companyId: this.config.companyId, frequency, snapshotDate: asOfDate },
     });
 
-    const openRows = openBills.map((bill: unknown, index: number) => {
+    const openRows = openBills.map(({ bill, amountDue }, index: number) => {
       const billRecord = this.asRecord(bill);
       const vendorRef = this.asRecord(billRecord.VendorRef);
       const currencyRef = this.asRecord(billRecord.CurrencyRef);
-      const amountDueHome = Number(billRecord.Balance || 0);
+      const amountDueHome = amountDue;
       const dueDate = this.tryParseDateString(String(billRecord.DueDate || billRecord.TxnDate || ''));
       const buckets = this.computeAgingBuckets(amountDueHome, dueDate, asOfDate);
       return {
@@ -1062,14 +1130,14 @@ export class QuickBooksAdapter implements AccountingAdapter {
       return openRows.length;
     }
 
-    const [billPayments, vendorCredits] = await Promise.all([
-      this.runPagedEntityQuery('BillPayment', `WHERE TxnDate >= '${startStr}' AND TxnDate <= '${endStr}'`),
-      this.runPagedEntityQuery('VendorCredit', `WHERE TxnDate >= '${startStr}' AND TxnDate <= '${endStr}'`),
-    ]);
     await apPaymentFact.deleteMany({
       where: { companyId: this.config.companyId, paymentDate: { gte: startDate, lte: asOfDate } },
     });
     const paymentRows = billPayments
+      .filter((payment: unknown) => {
+        const paymentDate = this.tryParseDateString(String(this.asRecord(payment).TxnDate || ''));
+        return Boolean(paymentDate && paymentDate >= startDate);
+      })
       .map((payment: unknown, index: number) => {
         const paymentRecord = this.asRecord(payment);
         const currencyRef = this.asRecord(paymentRecord.CurrencyRef);
@@ -1110,6 +1178,10 @@ export class QuickBooksAdapter implements AccountingAdapter {
       await apPaymentFact.createMany({ data: paymentRows, skipDuplicates: true });
     }
     const vendorCreditRows = vendorCredits
+      .filter((credit: unknown) => {
+        const creditDate = this.tryParseDateString(String(this.asRecord(credit).TxnDate || ''));
+        return Boolean(creditDate && creditDate >= startDate);
+      })
       .map((credit: unknown, index: number) => {
         const creditRecord = this.asRecord(credit);
         const vendorRef = this.asRecord(creditRecord.VendorRef);
