@@ -293,10 +293,14 @@ export function maxDateQuery(dataset: CatalogDataset, dateField: CatalogField, c
   const frequencyClause = frequency && dataset.frequencyField
     ? Prisma.sql`AND ${fieldSql(requireField(dataset, dataset.frequencyField))} = ${frequency}`
     : Prisma.empty;
+  const scopeClause = dataset.scope
+    ? Prisma.sql`AND ${quoteIdentifier(dataset.scope.field)} = ${dataset.scope.value}`
+    : Prisma.empty;
   return Prisma.sql`
     SELECT MAX(${fieldSql(dateField)}) AS "maxDate"
     FROM ${quoteIdentifier(table)}
     WHERE "companyId" = ${companyId}
+      ${scopeClause}
       ${frequencyClause}
   `;
 }
