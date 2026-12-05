@@ -3760,6 +3760,7 @@ export async function GET(request: NextRequest) {
     // QBO product reports may be spreadsheet-backed. QBD/QBE and ERP product
     // reports should use source-system snapshots before spreadsheet payloads.
     const usesSourceSystemProductSnapshots = isQuickBooksDesktopCompany || isInforGlCompany;
+    const isQuickBooksOnlineCompany = ['QUICKBOOKS', 'QUICKBOOKS_ONLINE', 'QBO'].includes(normalizedAccountingSystem);
     const getRealEstateReportsForSummary = () =>
       String(sectorCategory || '').trim() === '53'
         ? buildRealEstateOperationalHubMockReports({
@@ -3858,6 +3859,7 @@ export async function GET(request: NextRequest) {
               cacheType === 'products' && isFiltechDemoCompany(companyId) ? 'filtech-product-fixtures-v2-authoritative' : null,
               cacheType === 'products' && usesSourceSystemProductSnapshots ? 'products-source-system-bakers-raw-child-id-apr-cpn-v4' : null,
               cacheType === 'sales' && usesSourceSystemProductSnapshots ? 'sales-source-system-product-name-outlier-v1' : null,
+              cacheType === 'customers' && isQuickBooksOnlineCompany ? 'customers-qbo-item-sales-history-v1' : null,
               // v2: warehouse-level quantities take precedence over the
               // duplicate blank-warehouse SLItems item-master total.
               cacheType === 'inventory' ? 'inventory-memory-bounded-trend-v2-warehouse-quantity-precedence' : null,
@@ -5111,7 +5113,10 @@ export async function GET(request: NextRequest) {
         };
 
         const buildSourceSystemSalesPage = async () => {
-          if (!usesSourceSystemProductSnapshots) return null;
+          // QBO item sales feed the Sales page unless the Plato's Closet source supplies it.
+          if (!usesSourceSystemProductSnapshots) {
+            if (!isQuickBooksOnlineCompany || (await isPlatosClosetSourceEnabled(companyId))) return null;
+          }
           const productRows = await prisma.productSalesSnapshot.findMany({
             where: {
               companyId,
