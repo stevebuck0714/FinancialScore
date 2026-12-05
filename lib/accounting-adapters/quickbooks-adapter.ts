@@ -1467,7 +1467,7 @@ export class QuickBooksAdapter implements AccountingAdapter {
    */
   async getProductSales(startDate: Date, endDate: Date): Promise<ProductSalesData[]> {
     const totals = new Map<string, ProductSalesData>();
-    for (const row of await this.getDailyProductSales(startDate, endDate)) {
+    for (const row of (await this.getDailyProductSales(startDate, endDate)).rows) {
       const key = row.itemId || row.itemName;
       const total = totals.get(key) || {
         itemId: row.itemId,
@@ -1542,6 +1542,27 @@ export class QuickBooksAdapter implements AccountingAdapter {
   }
 
   /**
+   * Deposits are never product sales. Service items are labor and fees for
+   * companies that also stock products; a company with no Inventory or
+   * NonInventory items sells only service items, so those stay.
+   */
+  private getNonProductItemIds(items: unknown[]): Set<string> {
+    const records = items.map((item) => this.asRecord(item));
+    const sellsGoods = records.some((record) => ['Inventory', 'NonInventory'].includes(String(record.Type || '')));
+    const ids = new Set<string>();
+    for (const record of records) {
+      const id = String(record.Id || '').trim();
+      if (!id) continue;
+      const type = String(record.Type || '');
+      const name = String(record.FullyQualifiedName || record.Name || '');
+      if (/\b(deposits?|retainers?|prepayments?)\b/i.test(name) || type === 'Category' || (sellsGoods && type === 'Service')) {
+        ids.add(id);
+      }
+    }
+    return ids;
+  }
+
+  /**
    * Item-level sales by transaction day from invoices, sales receipts, credit
    * memos, and refund receipts. Credit memos and refunds reduce quantity and
    * revenue. Cost uses QBO's monthly FIFO COGS per item when available and
@@ -1550,7 +1571,7 @@ export class QuickBooksAdapter implements AccountingAdapter {
   private async getDailyProductSales(
     startDate: Date,
     endDate: Date
-  ): Promise<Array<ProductSalesData & { day: string }>> {
+  ): Promise<{ rows: Array<ProductSalesData & { day: string }>; nonProductItemIds: Set<string> }> {
     const where = `WHERE TxnDate >= '${this.formatDate(startDate)}' AND TxnDate <= '${this.formatDate(endDate)}'`;
     const [items, invoices, salesReceipts, creditMemos, refundReceipts] = await Promise.all([
       this.runPagedEntityQuery('Item', ''),
@@ -1566,6 +1587,7 @@ export class QuickBooksAdapter implements AccountingAdapter {
       console.warn('QBO ItemSales COGS unavailable; using item purchase cost:', this.errorMessage(error));
     }
 
+    const nonProductItemIds = this.getNonProductItemIds(items);
     const itemById = new Map<string, Record<string, unknown>>();
     for (const item of items) {
       const record = this.asRecord(item);
@@ -1579,7 +1601,7 @@ export class QuickBooksAdapter implements AccountingAdapter {
       const itemRef = this.asRecord(detail.ItemRef);
       const itemId = String(itemRef.value || '').trim();
       // QBO's built-in shipping line is freight, not a product sale.
-      if (!itemId || itemId === 'SHIPPING_ITEM_ID') return;
+      if (!itemId || itemId === 'SHIPPING_ITEM_ID' || nonProductItemIds.has(itemId)) return;
       const amount = Number(line.Amount);
       if (!Number.isFinite(amount)) return;
       const item = itemById.get(itemId) || {};
@@ -1630,7 +1652,7 @@ export class QuickBooksAdapter implements AccountingAdapter {
         }
       }
     }
-    return Array.from(rows.values()).map((row) => this.withProductMargin(row));
+    return { rows: Array.from(rows.values()).map((row) => this.withProductMargin(row)), nonProductItemIds };
   }
   
   /**
@@ -2080,7 +2102,7 @@ export class QuickBooksAdapter implements AccountingAdapter {
             const start = hasProductHistory
               ? productSalesWindow.start
               : new Date(Date.UTC(asOfDate.getUTCFullYear() - 3, asOfDate.getUTCMonth(), asOfDate.getUTCDate()));
-            const dailySales = await this.getDailyProductSales(start, productSalesWindow.end);
+            const { rows: dailySales, nonProductItemIds } = await this.getDailyProductSales(start, productSalesWindow.end);
             await prisma.productSalesSnapshot.deleteMany({
               where: {
                 companyId: this.config.companyId,
@@ -2088,6 +2110,11 @@ export class QuickBooksAdapter implements AccountingAdapter {
                 snapshotDate: { gte: this.normalizeDay(start), lte: productSalesWindow.end },
               },
             });
+            if (nonProductItemIds.size) {
+              await prisma.productSalesSnapshot.deleteMany({
+                where: { companyId: this.config.companyId, itemId: { in: [...nonProductItemIds] } },
+              });
+            }
             if (dailySales.length) {
               await prisma.productSalesSnapshot.createMany({
                 data: dailySales.map((product) => ({
