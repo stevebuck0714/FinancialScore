@@ -73,7 +73,13 @@ export async function GET(request: NextRequest) {
       const yearStart = new Date(Date.UTC(currentYear, 0, 1));
       const priorYearStart = new Date(Date.UTC(currentYear - 1, 0, 1));
       const sixMonthsAgo = new Date(Date.UTC(currentYear, month - 6, 1));
-      const [vendors, items, lines, payments] = await Promise.all([
+      const historyMonths = Array.from({ length: 6 }, (_, index) => {
+        const start = new Date(Date.UTC(currentYear, month - 7 + index, 1));
+        return { key: start.toISOString().slice(0, 7), label: monthLabel(start.getUTCMonth() + 1) };
+      });
+      const historyStart = new Date(`${historyMonths[0].key}-01T00:00:00.000Z`);
+      const historyEnd = new Date(Date.UTC(currentYear, month - 1, 1));
+      const [vendors, items, lines, payments, recentPayments] = await Promise.all([
         prisma.qboVendorMaster.findMany({ where: { companyId }, orderBy: { vendorName: 'asc' } }),
         prisma.qboItemMaster.findMany({ where: { companyId } }),
         prisma.qboVendorPurchaseLine.findMany({
@@ -86,6 +92,10 @@ export async function GET(request: NextRequest) {
         prisma.aPPaymentFact.findMany({
           where: { companyId, paymentDate: { gte: yearStart } },
           select: { vendorId: true, vendorName: true, paidAmountHome: true },
+        }),
+        prisma.aPPaymentFact.findMany({
+          where: { companyId, paymentDate: { gte: historyStart, lt: historyEnd } },
+          select: { vendorId: true, vendorName: true, paymentDate: true, paidAmountHome: true },
         }),
       ]);
       const itemById = new Map(items.map((item) => [item.itemId, item]));
@@ -137,6 +147,28 @@ export async function GET(request: NextRequest) {
         const category = line.expenseAccountName || line.className || line.departmentName || item?.itemType || 'Uncategorized';
         spendCategories.set(category, (spendCategories.get(category) || 0) + Number(line.amount || 0));
       });
+      const paymentHistoryByVendor = new Map<string, { vendorName: string; totalPaid: number; byMonth: Map<string, number> }>();
+      recentPayments.forEach((payment) => {
+        const key = payment.vendorId || payment.vendorName;
+        const amount = Number(payment.paidAmountHome || 0);
+        const row = paymentHistoryByVendor.get(key) || {
+          vendorName: catalogByVendor.get(key)?.vendorName || payment.vendorName || key,
+          totalPaid: 0,
+          byMonth: new Map<string, number>(),
+        };
+        const monthKey = payment.paymentDate.toISOString().slice(0, 7);
+        row.totalPaid += amount;
+        row.byMonth.set(monthKey, (row.byMonth.get(monthKey) || 0) + amount);
+        paymentHistoryByVendor.set(key, row);
+      });
+      const paymentHistory = [...paymentHistoryByVendor.values()]
+        .filter((row) => row.totalPaid !== 0)
+        .map((row) => ({
+          vendorName: row.vendorName,
+          totalPaid: row.totalPaid,
+          months: historyMonths.map((entry) => ({ month: entry.label, amount: row.byMonth.get(entry.key) || 0 })),
+        }))
+        .sort((a, b) => b.totalPaid - a.totalPaid);
       return NextResponse.json({
         year: currentYear,
         asOf: today,
@@ -146,7 +178,7 @@ export async function GET(request: NextRequest) {
           row.purchaseYtd !== 0 || row.purchaseLastYear !== 0 || row.payYtd !== 0 || row.lastPurchaseDate
         ).sort((a, b) => b.purchaseYtd - a.purchaseYtd),
         itemVolumePricing: [],
-        paymentHistory: [],
+        paymentHistory,
         concentration: [],
         priceChanges: [],
         spendByItemCategory: [...spendCategories.entries()]
