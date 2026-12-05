@@ -971,9 +971,19 @@ export default function SiteAdminDashboard(props: any) {
             {status.message}
           </div>
         )}
-        {status.state !== 'failed' && status.lastError && (
-          <div style={{ marginTop: '6px', fontSize: '11px', color: '#92400e', background: '#fffbeb', border: '1px solid #fcd34d', borderRadius: '6px', padding: '6px' }}>
-            Alert: {status.lastError}
+        {status.lastError && (
+          <div
+            style={{
+              marginTop: '6px',
+              fontSize: '11px',
+              color: status.state === 'failed' ? '#b91c1c' : '#92400e',
+              background: status.state === 'failed' ? '#fef2f2' : '#fffbeb',
+              border: `1px solid ${status.state === 'failed' ? '#fecaca' : '#fcd34d'}`,
+              borderRadius: '6px',
+              padding: '6px',
+            }}
+          >
+            {status.state === 'failed' ? 'Error' : 'Alert'}: {status.lastError}
           </div>
         )}
         {queueSignals && (
