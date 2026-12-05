@@ -1465,48 +1465,171 @@ export class QuickBooksAdapter implements AccountingAdapter {
    * Get product/item sales data for a date range
    */
   async getProductSales(startDate: Date, endDate: Date): Promise<ProductSalesData[]> {
-    try {
-      const startStr = startDate.toISOString().split('T')[0];
-      const endStr = endDate.toISOString().split('T')[0];
-      
-      // Get sales by product/service report
+    const totals = new Map<string, ProductSalesData>();
+    for (const row of await this.getDailyProductSales(startDate, endDate)) {
+      const key = row.itemId || row.itemName;
+      const total = totals.get(key) || {
+        itemId: row.itemId,
+        itemName: row.itemName,
+        sku: row.sku,
+        quantitySold: 0,
+        revenue: 0,
+        cogs: undefined,
+        period: endDate,
+      };
+      total.quantitySold += row.quantitySold;
+      total.revenue += row.revenue;
+      if (row.cogs != null) total.cogs = (total.cogs || 0) + row.cogs;
+      totals.set(key, total);
+    }
+    return Array.from(totals.values()).map((row) => this.withProductMargin(row));
+  }
+
+  private withProductMargin<T extends { revenue: number; cogs?: number; grossMargin?: number; grossMarginPct?: number }>(row: T): T {
+    if (row.cogs == null) return row;
+    const grossMargin = row.revenue - row.cogs;
+    return {
+      ...row,
+      grossMargin,
+      grossMarginPct: row.revenue !== 0 ? (grossMargin / row.revenue) * 100 : undefined,
+    };
+  }
+
+  /**
+   * Per-item unit cost by month from QBO's Sales by Product/Service report
+   * (`ItemSales`). For inventory items this is QBO's posted FIFO COGS, which
+   * is not available on individual invoice lines.
+   */
+  private async getItemSalesUnitCosts(startDate: Date, endDate: Date): Promise<Map<string, number>> {
+    const unitCosts = new Map<string, number>();
+    let monthStart = new Date(Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth(), 1));
+    while (monthStart <= endDate) {
+      const monthEnd = new Date(Date.UTC(monthStart.getUTCFullYear(), monthStart.getUTCMonth() + 1, 0));
+      const rangeStart = monthStart < startDate ? startDate : monthStart;
+      const rangeEnd = monthEnd > endDate ? endDate : monthEnd;
+      const monthKey = this.formatDate(monthStart).slice(0, 7);
       const response = await this.makeRequest(
-        `/reports/SalesByProduct?start_date=${startStr}&end_date=${endStr}`
+        `/reports/ItemSales?start_date=${this.formatDate(rangeStart)}&end_date=${this.formatDate(rangeEnd)}&minorversion=65`
       );
-      const data = await response.json();
-      
-      const rows = data.Rows?.Row || [];
-      const products: ProductSalesData[] = [];
-      
-      rows.forEach((row: unknown) => {
-        const rowRecord = this.asRecord(row);
-        if (rowRecord.type === 'Data' && Array.isArray(rowRecord.ColData)) {
-          const cols = rowRecord.ColData as Array<Record<string, unknown>>;
-          if (cols.length >= 2) {
-            const itemName = cols[0]?.value || 'Unknown';
-            const revenue = parseFloat(cols[1]?.value || '0');
-            const quantity = parseFloat(cols[2]?.value || '0');
-            
-            products.push({
-              itemId: undefined, // May need separate query for item details
-              itemName,
-              sku: undefined,
-              quantitySold: quantity,
-              revenue,
-              cogs: undefined,
-              grossMargin: undefined,
-              grossMarginPct: undefined,
-              period: endDate
-            });
+      const report = this.asRecord(await response.json());
+      const columns = Array.isArray(this.asRecord(report.Columns).Column)
+        ? (this.asRecord(report.Columns).Column as unknown[]).map((column) =>
+            String(this.asRecord(column).ColTitle || '').trim().toLowerCase()
+          )
+        : [];
+      const qtyIndex = columns.findIndex((title) => title === 'qty' || title === 'quantity');
+      const cogsIndex = columns.findIndex((title) => title.includes('cogs') && !title.includes('avg'));
+      if (qtyIndex >= 0 && cogsIndex >= 0) {
+        const visit = (rows: unknown) => {
+          const list = Array.isArray(this.asRecord(rows).Row) ? (this.asRecord(rows).Row as unknown[]) : [];
+          for (const entry of list) {
+            const row = this.asRecord(entry);
+            if (row.Rows) visit(row.Rows);
+            if (!Array.isArray(row.ColData)) continue;
+            const cols = row.ColData as Array<Record<string, unknown>>;
+            const itemId = String(cols[0]?.id || '').trim();
+            const qty = this.parseMoney(cols[qtyIndex]?.value);
+            const cogs = this.parseMoney(cols[cogsIndex]?.value);
+            if (itemId && qty !== 0 && cogs !== 0) unitCosts.set(`${monthKey}|${itemId}`, cogs / qty);
+          }
+        };
+        visit(report.Rows);
+      }
+      monthStart = new Date(Date.UTC(monthStart.getUTCFullYear(), monthStart.getUTCMonth() + 1, 1));
+    }
+    return unitCosts;
+  }
+
+  /**
+   * Item-level sales by transaction day from invoices, sales receipts, credit
+   * memos, and refund receipts. Credit memos and refunds reduce quantity and
+   * revenue. Cost uses QBO's monthly FIFO COGS per item when available and
+   * otherwise the item's purchase cost.
+   */
+  private async getDailyProductSales(
+    startDate: Date,
+    endDate: Date
+  ): Promise<Array<ProductSalesData & { day: string }>> {
+    const where = `WHERE TxnDate >= '${this.formatDate(startDate)}' AND TxnDate <= '${this.formatDate(endDate)}'`;
+    const [items, invoices, salesReceipts, creditMemos, refundReceipts] = await Promise.all([
+      this.runPagedEntityQuery('Item', ''),
+      this.runPagedEntityQuery('Invoice', where),
+      this.runPagedEntityQuery('SalesReceipt', where),
+      this.runPagedEntityQuery('CreditMemo', where),
+      this.runPagedEntityQuery('RefundReceipt', where),
+    ]);
+    let unitCosts = new Map<string, number>();
+    try {
+      unitCosts = await this.getItemSalesUnitCosts(startDate, endDate);
+    } catch (error: unknown) {
+      console.warn('QBO ItemSales COGS unavailable; using item purchase cost:', this.errorMessage(error));
+    }
+
+    const itemById = new Map<string, Record<string, unknown>>();
+    for (const item of items) {
+      const record = this.asRecord(item);
+      const id = String(record.Id || '').trim();
+      if (id) itemById.set(id, record);
+    }
+
+    const rows = new Map<string, ProductSalesData & { day: string }>();
+    const addLine = (day: string, line: Record<string, unknown>, sign: number) => {
+      const detail = this.asRecord(line.SalesItemLineDetail);
+      const itemRef = this.asRecord(detail.ItemRef);
+      const itemId = String(itemRef.value || '').trim();
+      // QBO's built-in shipping line is freight, not a product sale.
+      if (!itemId || itemId === 'SHIPPING_ITEM_ID') return;
+      const amount = Number(line.Amount);
+      if (!Number.isFinite(amount)) return;
+      const item = itemById.get(itemId) || {};
+      const qty = Number(detail.Qty);
+      const quantity = (Number.isFinite(qty) ? qty : 0) * sign;
+      const revenue = amount * sign;
+      const unitCost =
+        unitCosts.get(`${day.slice(0, 7)}|${itemId}`) ??
+        (Number(item.PurchaseCost) > 0 ? Number(item.PurchaseCost) : null);
+      const key = `${day}|${itemId}`;
+      const row = rows.get(key) || {
+        day,
+        itemId,
+        itemName: String(item.Name || itemRef.name || itemId),
+        sku: typeof item.Sku === 'string' && item.Sku.trim() ? item.Sku.trim() : undefined,
+        quantitySold: 0,
+        revenue: 0,
+        cogs: undefined,
+        period: this.normalizeDay(new Date(`${day}T00:00:00`)),
+      };
+      row.quantitySold += quantity;
+      row.revenue += revenue;
+      if (unitCost != null) row.cogs = (row.cogs || 0) + quantity * unitCost;
+      rows.set(key, row);
+    };
+    const documents: Array<{ rows: unknown[]; sign: number }> = [
+      { rows: invoices, sign: 1 },
+      { rows: salesReceipts, sign: 1 },
+      { rows: creditMemos, sign: -1 },
+      { rows: refundReceipts, sign: -1 },
+    ];
+    for (const document of documents) {
+      for (const transaction of this.uniqueQboTransactions(document.rows)) {
+        const record = this.asRecord(transaction);
+        const day = String(record.TxnDate || '').slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+        const lines = Array.isArray(record.Line) ? record.Line : [];
+        for (const value of lines) {
+          const line = this.asRecord(value);
+          if (line.DetailType === 'GroupLineDetail') {
+            const groupLines = this.asRecord(line.GroupLineDetail).Line;
+            for (const child of Array.isArray(groupLines) ? groupLines : []) {
+              addLine(day, this.asRecord(child), document.sign);
+            }
+          } else if (line.DetailType === 'SalesItemLineDetail') {
+            addLine(day, line, document.sign);
           }
         }
-      });
-      
-      return products;
-    } catch (error) {
-      console.error('Error fetching product sales from QuickBooks:', error);
-      throw error;
+      }
     }
+    return Array.from(rows.values()).map((row) => this.withProductMargin(row));
   }
   
   /**
@@ -1951,32 +2074,71 @@ export class QuickBooksAdapter implements AccountingAdapter {
             : isMonthly
               ? { start: monthWindow.start, end: monthWindow.end }
               : { start: asOfDate, end: asOfDate };
-          const productSales = await this.getProductSales(productSalesWindow.start, productSalesWindow.end);
-          await prisma.productSalesSnapshot.deleteMany({
-            where: {
-              companyId: this.config.companyId,
-              frequency,
-              snapshotDate: asOfDate,
-            },
-          });
-          if (productSales.length) {
-            await prisma.productSalesSnapshot.createMany({
-              data: productSales.map((product) => ({
-                companyId: this.config.companyId,
-                snapshotDate: asOfDate,
-                frequency,
-                itemId: product.itemId,
-                itemName: product.itemName,
-                sku: product.sku,
-                quantitySold: product.quantitySold,
-                revenue: product.revenue,
-                cogs: product.cogs,
-                grossMargin: product.grossMargin,
-                grossMarginPct: product.grossMarginPct,
-              })),
+          if (frequency === 'daily') {
+            // Product history was never stored for QBO before line-level sales;
+            // seed three years once, then follow the normal sync window.
+            const hasProductHistory = await prisma.productSalesSnapshot.findFirst({
+              where: { companyId: this.config.companyId, frequency: 'daily' },
+              select: { id: true },
             });
-            recordsCreated += productSales.length;
-            moduleCounts.products += productSales.length;
+            const start = hasProductHistory
+              ? productSalesWindow.start
+              : new Date(Date.UTC(asOfDate.getUTCFullYear() - 3, asOfDate.getUTCMonth(), asOfDate.getUTCDate()));
+            const dailySales = await this.getDailyProductSales(start, productSalesWindow.end);
+            await prisma.productSalesSnapshot.deleteMany({
+              where: {
+                companyId: this.config.companyId,
+                frequency,
+                snapshotDate: { gte: this.normalizeDay(start), lte: productSalesWindow.end },
+              },
+            });
+            if (dailySales.length) {
+              await prisma.productSalesSnapshot.createMany({
+                data: dailySales.map((product) => ({
+                  companyId: this.config.companyId,
+                  snapshotDate: product.period,
+                  frequency,
+                  itemId: product.itemId,
+                  itemName: product.itemName,
+                  sku: product.sku,
+                  quantitySold: product.quantitySold,
+                  revenue: product.revenue,
+                  cogs: product.cogs,
+                  grossMargin: product.grossMargin,
+                  grossMarginPct: product.grossMarginPct,
+                })),
+              });
+              recordsCreated += dailySales.length;
+              moduleCounts.products += dailySales.length;
+            }
+          } else {
+            const productSales = await this.getProductSales(productSalesWindow.start, productSalesWindow.end);
+            await prisma.productSalesSnapshot.deleteMany({
+              where: {
+                companyId: this.config.companyId,
+                frequency,
+                snapshotDate: asOfDate,
+              },
+            });
+            if (productSales.length) {
+              await prisma.productSalesSnapshot.createMany({
+                data: productSales.map((product) => ({
+                  companyId: this.config.companyId,
+                  snapshotDate: asOfDate,
+                  frequency,
+                  itemId: product.itemId,
+                  itemName: product.itemName,
+                  sku: product.sku,
+                  quantitySold: product.quantitySold,
+                  revenue: product.revenue,
+                  cogs: product.cogs,
+                  grossMargin: product.grossMargin,
+                  grossMarginPct: product.grossMarginPct,
+                })),
+              });
+              recordsCreated += productSales.length;
+              moduleCounts.products += productSales.length;
+            }
           }
         } catch (error: unknown) {
           if (this.isOptionalProductSalesError(error)) {
@@ -2152,10 +2314,6 @@ export class QuickBooksAdapter implements AccountingAdapter {
   private isOptionalProductSalesError(error: unknown): boolean {
     const message = this.errorMessage(error).toLowerCase();
     return (
-      message.includes('salesbyproduct') ||
-      message.includes('product') ||
-      message.includes('item') ||
-      message.includes('sku') ||
       message.includes('does not track') ||
       message.includes('not track') ||
       message.includes('permission denied') ||
