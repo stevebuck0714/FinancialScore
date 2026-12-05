@@ -177,13 +177,11 @@ const STANDARD_VENDOR_REPORTS: OperationalHubReportDefinition[] = [
 
 const SECTOR_32_REPORTS_BY_MODULE: Record<string, OperationalHubReportDefinition[]> = {
   inventory: [
-    { key: 'customersWipByCustomer', label: 'WIP / Open Production', group: 'Inventory' },
-    { key: 'inventoryValueTrend', label: 'Value Trend', group: 'Inventory' },
+    { key: 'inventorySummaryCards', label: 'Inventory Summary Cards', group: 'Inventory' },
+    { key: 'inventoryValueTrend', label: 'Inventory Value Trend', group: 'Inventory' },
     { key: 'inventoryMovement', label: 'Inventory Movement', group: 'Inventory' },
-    { key: 'inventoryRetailTurns', label: 'Retail Turns / Sell-Through', group: 'Inventory' },
-    { key: 'inventoryRetailProductAging', label: 'Retail Product Aging', group: 'Inventory' },
     { key: 'inventoryCurrentTable', label: 'Current Inventory Table', group: 'Inventory' },
-    { key: 'inventoryDistribution', label: 'Value Distribution', group: 'Inventory' },
+    { key: 'inventoryDistribution', label: 'Top 10 SKUs by Inventory Asset Value', group: 'Inventory' },
     { key: 'inventoryAgingObsolescenceV1', label: 'Inventory Aging & Obsolescence', group: 'Inventory' },
   ],
   sales: [

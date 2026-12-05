@@ -15895,6 +15895,8 @@ export default function OperationsTab({
         : 0);
     // Lot-level sources report finished goods and raw materials separately, with no combined totals.
     const splitInventoryCards = showInventoryLotDates || summary?.splitByInventoryType === true;
+    // Only manufacturing lists Inventory Summary Cards in Site Admin; other sectors always show them.
+    const showInventorySummaryCards = !isManufacturingSector || isSectionEnabled('inventorySummaryCards');
     const INVENTORY_TYPE_TITLES = { finished: 'Finished Goods', raw: 'Raw Materials, Packaging & WIP' } as const;
     const inventoryProductKey = (row: any) => String(row?.sku || row?.itemId || row?.itemName || '').trim().toUpperCase();
     // A product is a finished good when any of its lots came from a production batch (same rule as the Inventory table).
@@ -16219,7 +16221,7 @@ export default function OperationsTab({
         </h2>
 
         {/* KPI Cards */}
-        {splitInventoryCards && inventoryTypeCardRows.map((cardRow, rowIndex) => (
+        {showInventorySummaryCards && splitInventoryCards && inventoryTypeCardRows.map((cardRow, rowIndex) => (
           <div key={cardRow.type} style={{ marginBottom: rowIndex === inventoryTypeCardRows.length - 1 ? '20px' : '12px' }}>
             <div style={{ fontSize: '13px', fontWeight: 600, color: '#475569', marginBottom: '6px' }}>{cardRow.title}</div>
             <div style={{ display: 'flex', gap: '12px' }}>
@@ -16242,7 +16244,7 @@ export default function OperationsTab({
             </div>
           </div>
         ))}
-        {!splitInventoryCards && (
+        {showInventorySummaryCards && !splitInventoryCards && (
         <div style={{ display: 'flex', gap: '12px', marginBottom: '20px' }}>
           <div style={{ background: 'white', padding: '14px', borderRadius: '8px', border: '1px solid #e2e8f0', flex: '1', minWidth: '0' }}>
             <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '6px' }}>Total Items</div>
