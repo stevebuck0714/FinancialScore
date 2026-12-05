@@ -3,14 +3,14 @@ import { after, NextRequest, NextResponse } from 'next/server';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
-export const maxDuration = 300;
+export const maxDuration = 800;
 
 const RUN_MODE = 'pending_transform_replay';
 const RUN_FREQUENCY = 'daily';
 const DEFAULT_MAX_ATTEMPTS = 6;
 const DEFAULT_STALE_MINUTES = 30;
-const LEASE_TIMEOUT_MS = 270_000;
-const TASK_TIMEOUT_MS = 240_000;
+const LEASE_TIMEOUT_MS = 760_000;
+const TASK_TIMEOUT_MS = 720_000;
 
 function continuePendingTransformReplay(request: NextRequest, companyId: string): void {
   after(async () => {
@@ -424,7 +424,7 @@ export async function POST(request: NextRequest) {
     const runUntilDrained = body.runUntilDrained === false ? false : true;
     const requeueFailed = body.requeueFailed === true;
     const startedAt = Date.now();
-    const hardStopMs = 270_000;
+    const hardStopMs = 770_000;
 
     const run = await getOrCreateActiveRun(prisma, companyId);
     await seedPendingTransformTasks(prisma, run.id, companyId, maxAttempts);

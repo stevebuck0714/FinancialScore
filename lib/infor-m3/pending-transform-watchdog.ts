@@ -7,7 +7,7 @@ const DISPATCH_WAIT_MS = 10_000;
 
 /**
  * Starts the next pending-transform worker invocation without waiting for it.
- * The worker runs up to ~270s; awaiting it would push the caller past its own
+ * The worker runs up to ~770s; awaiting it would push the caller past its own
  * maxDuration, and a killed caller can drop the hand-off.
  */
 export async function dispatchPendingTransformReplay(baseUrl: string, companyId: string): Promise<boolean> {
@@ -22,7 +22,7 @@ export async function dispatchPendingTransformReplay(baseUrl: string, companyId:
         'x-infor-sync-worker-secret': workerSecret,
         ...(vercelBypass ? { 'x-vercel-protection-bypass': vercelBypass } : {}),
       },
-      body: JSON.stringify({ companyId, maxDaysPerTick: 1, requeueFailed: true }),
+      body: JSON.stringify({ companyId, maxDaysPerTick: 1 }),
       cache: 'no-store',
       signal: AbortSignal.timeout(DISPATCH_WAIT_MS),
     });
