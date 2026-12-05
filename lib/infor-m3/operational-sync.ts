@@ -11829,6 +11829,10 @@ export async function transformInforM3RawRun(options: {
         // If a day has sales raw but no output-producing sales IDO, do not mark
         // it as a transform failure.
         completedSourceKeys.add('sales');
+      } else if (rawSourceKeys.has('sales')) {
+        // SLCUSTOMERS maps to the sales completeness key but has no sales
+        // output; without this, customer-only days stay incomplete forever.
+        completedSourceKeys.add('sales');
       }
 
       const vendorRecords = Array.from(rawByModuleProgram.values())
