@@ -62,6 +62,99 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(buildMockVendorReportsPayload(companyId, company.industrySectorCategory));
     }
 
+    // QBO purchase-document lines are the source of truth for vendor spend.
+    // They intentionally do not use payment facts, which describe cash timing
+    // and would double-count posted purchase activity.
+    const qboLineCount = await prisma.qboVendorPurchaseLine.count({ where: { companyId } });
+    if (qboLineCount > 0) {
+      const today = formatEstDate(new Date());
+      const currentYear = Number(today.slice(0, 4));
+      const month = Number(today.slice(5, 7));
+      const yearStart = new Date(Date.UTC(currentYear, 0, 1));
+      const priorYearStart = new Date(Date.UTC(currentYear - 1, 0, 1));
+      const sixMonthsAgo = new Date(Date.UTC(currentYear, month - 6, 1));
+      const [vendors, items, lines, payments] = await Promise.all([
+        prisma.qboVendorMaster.findMany({ where: { companyId }, orderBy: { vendorName: 'asc' } }),
+        prisma.qboItemMaster.findMany({ where: { companyId } }),
+        prisma.qboVendorPurchaseLine.findMany({
+          where: { companyId },
+          select: {
+            transactionType: true, transactionDate: true, vendorId: true, vendorName: true, itemId: true,
+            amount: true, expenseAccountName: true, className: true, departmentName: true,
+          },
+        }),
+        prisma.aPPaymentFact.findMany({
+          where: { companyId, paymentDate: { gte: yearStart } },
+          select: { vendorId: true, vendorName: true, paidAmountHome: true },
+        }),
+      ]);
+      const itemById = new Map(items.map((item) => [item.itemId, item]));
+      const paymentYtdByVendor = new Map<string, number>();
+      payments.forEach((payment) => {
+        const key = payment.vendorId || payment.vendorName;
+        paymentYtdByVendor.set(key, (paymentYtdByVendor.get(key) || 0) + Number(payment.paidAmountHome || 0));
+      });
+      const actualPurchaseTypes = new Set(['BILL', 'PURCHASE', 'VENDOR_CREDIT']);
+      const catalogByVendor = new Map(vendors.map((vendor) => [vendor.vendorId, {
+        vendorId: vendor.vendorId,
+        vendorName: vendor.vendorName,
+        termsCode: vendor.termsName || '—',
+        status: vendor.active ? 'Active' : 'Inactive',
+        lastPurchaseDate: null as string | null,
+        purchaseYtd: 0,
+        purchaseLastYear: 0,
+        payYtd: paymentYtdByVendor.get(vendor.vendorId) || 0,
+        payLastYear: 0,
+      }]));
+      lines.forEach((line) => {
+        if (!actualPurchaseTypes.has(line.transactionType)) return;
+        const key = line.vendorId || line.vendorName;
+        const catalog = catalogByVendor.get(key) || {
+          vendorId: key,
+          vendorName: line.vendorName,
+          termsCode: '—',
+          status: 'Active',
+          lastPurchaseDate: null as string | null,
+          purchaseYtd: 0,
+          purchaseLastYear: 0,
+          payYtd: paymentYtdByVendor.get(key) || 0,
+          payLastYear: 0,
+        };
+        const date = line.transactionDate.toISOString().slice(0, 10);
+        if (line.transactionType !== 'VENDOR_CREDIT' && (!catalog.lastPurchaseDate || date > catalog.lastPurchaseDate)) {
+          catalog.lastPurchaseDate = date;
+        }
+        if (line.transactionDate >= yearStart) catalog.purchaseYtd += Number(line.amount || 0);
+        if (line.transactionDate >= priorYearStart && line.transactionDate < yearStart) {
+          catalog.purchaseLastYear += Number(line.amount || 0);
+        }
+        catalogByVendor.set(key, catalog);
+      });
+      const spendCategories = new Map<string, number>();
+      lines.forEach((line) => {
+        if (!actualPurchaseTypes.has(line.transactionType) || line.transactionDate < sixMonthsAgo) return;
+        const item = line.itemId ? itemById.get(line.itemId) : null;
+        const category = line.expenseAccountName || line.className || line.departmentName || item?.itemType || 'Uncategorized';
+        spendCategories.set(category, (spendCategories.get(category) || 0) + Number(line.amount || 0));
+      });
+      return NextResponse.json({
+        year: currentYear,
+        asOf: today,
+        hasData: true,
+        dataSource: 'QBO_PURCHASE_LINES',
+        catalog: [...catalogByVendor.values()].filter((row) =>
+          row.purchaseYtd !== 0 || row.purchaseLastYear !== 0 || row.payYtd !== 0 || row.lastPurchaseDate
+        ).sort((a, b) => b.purchaseYtd - a.purchaseYtd),
+        itemVolumePricing: [],
+        paymentHistory: [],
+        concentration: [],
+        priceChanges: [],
+        spendByItemCategory: [...spendCategories.entries()]
+          .map(([category, spend]) => ({ category, spend }))
+          .sort((a, b) => b.spend - a.spend),
+      });
+    }
+
     await Promise.all([ensureVendorMonthlyForecastTables(), ensureProductRevenueTables()]);
     const year = asYear(request.nextUrl.searchParams.get('year'));
     await ensureVendorForecastFromInfor(companyId, year).catch((error) => {

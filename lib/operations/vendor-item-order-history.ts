@@ -37,6 +37,81 @@ export type VendorItemOrderHistoryCache = {
 
 type Payload = Record<string, unknown>;
 
+async function loadQboVendorItemOrderHistory(companyId: string): Promise<VendorItemOrderHistoryCache | null> {
+  const [lines, items] = await Promise.all([
+    prisma.qboVendorPurchaseLine.findMany({
+      where: { companyId, transactionType: 'PURCHASE_ORDER' },
+      select: {
+        transactionId: true, lineId: true, transactionDate: true, dueDate: true, updatedAt: true, documentNumber: true, transactionStatus: true,
+        vendorId: true, vendorName: true, itemId: true, itemName: true, quantity: true, unitPrice: true,
+      },
+      orderBy: { transactionDate: 'desc' },
+    }),
+    prisma.qboItemMaster.findMany({
+      where: { companyId },
+      select: { itemId: true, sku: true, itemName: true },
+    }),
+  ]);
+  if (!lines.length) return null;
+  const itemById = new Map(items.map((item) => [item.itemId, item]));
+  const vendors = new Map<string, { vendorId: string; vendorName: string; orderCount: number }>();
+  const itemsByVendor = new Map<string, Map<string, VendorItemOrderHistoryItem>>();
+  const seenOrders = new Set<string>();
+  for (const row of lines) {
+    const vendorId = row.vendorId || row.vendorName || 'UNASSIGNED';
+    const item = row.itemId ? itemById.get(row.itemId) : undefined;
+    const itemSku = item?.sku || row.itemName || row.itemId || 'Uncategorized purchase';
+    const vendor = vendors.get(vendorId) || { vendorId, vendorName: row.vendorName || vendorId, orderCount: 0 };
+    if (!seenOrders.has(`${vendorId}|${row.transactionId}`)) {
+      seenOrders.add(`${vendorId}|${row.transactionId}`);
+      vendor.orderCount += 1;
+    }
+    vendors.set(vendorId, vendor);
+    const vendorItems = itemsByVendor.get(vendorId) || new Map<string, VendorItemOrderHistoryItem>();
+    const entry = vendorItems.get(itemSku) || {
+      itemSku,
+      description: row.itemName || item?.itemName || '',
+      orderCount: 0,
+      totalQty: 0,
+      latestOrderDate: null,
+      orders: [],
+    };
+    const orderDate = row.transactionDate.toISOString().slice(0, 10);
+    entry.orderCount += 1;
+    entry.totalQty += Number(row.quantity || 0);
+    if (!entry.latestOrderDate || orderDate > entry.latestOrderDate) entry.latestOrderDate = orderDate;
+    entry.orders.push({
+      poNumber: row.documentNumber || row.transactionId,
+      line: row.lineId,
+      orderDate,
+      quantity: row.quantity,
+      receivedQty: null,
+      unitPrice: row.unitPrice,
+      dueDate: row.dueDate?.toISOString().slice(0, 10) || null,
+      customer: '',
+      status: row.transactionStatus || 'OPEN',
+    });
+    vendorItems.set(itemSku, entry);
+    itemsByVendor.set(vendorId, vendorItems);
+  }
+  const builtAt = lines.reduce(
+    (latest, row) => row.updatedAt > latest ? row.updatedAt : latest,
+    lines[0].updatedAt
+  ).toISOString();
+  return {
+    syncRunId: `qbo-purchase-orders-${builtAt}`,
+    builtAt,
+    vendors: [...vendors.values()].sort((a, b) => a.vendorName.localeCompare(b.vendorName)),
+    itemsByVendor: Object.fromEntries([...itemsByVendor].map(([vendorId, vendorItems]) => [
+      vendorId,
+      [...vendorItems.values()].map((item) => ({
+        ...item,
+        orders: item.orders.sort((a, b) => String(b.orderDate || '').localeCompare(String(a.orderDate || ''))),
+      })).sort((a, b) => b.totalQty - a.totalQty || a.itemSku.localeCompare(b.itemSku)),
+    ])),
+  };
+}
+
 function text(row: Payload, ...keys: string[]): string {
   for (const key of keys) {
     const value = row[key];
@@ -252,6 +327,8 @@ export async function refreshVendorItemOrderHistoryAfterSync(companyId: string, 
 
 /** Serves the cached history, building it once from the latest completed PO run on a miss. */
 export async function loadVendorItemOrderHistory(companyId: string): Promise<VendorItemOrderHistoryCache | null> {
+  const qboHistory = await loadQboVendorItemOrderHistory(companyId);
+  if (qboHistory) return qboHistory;
   const cached = await readLatestDerivedApiCache<VendorItemOrderHistoryCache>({
     namespace: CACHE_NAMESPACE,
     cacheKey: companyId,

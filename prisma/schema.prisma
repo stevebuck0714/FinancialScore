@@ -3225,6 +3225,73 @@ model APPaymentFact {
   @@index([companyId, billNo])
 }
 
+// QBO vendor/item masters and purchase document lines. Unlike AP aging and
+// payment facts, these retain the item-level source needed for purchase,
+// catalog, order, and spend reporting.
+model QboVendorMaster {
+  id        String   @id @default(cuid())
+  companyId String
+  vendorId  String
+  vendorName String
+  active    Boolean  @default(true)
+  termsName String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([companyId, vendorId])
+  @@index([companyId, vendorName])
+}
+
+model QboItemMaster {
+  id           String   @id @default(cuid())
+  companyId    String
+  itemId       String
+  itemName     String
+  sku          String?
+  itemType     String?
+  active       Boolean  @default(true)
+  purchaseCost Float?
+  expenseAccountId String?
+  expenseAccountName String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([companyId, itemId])
+  @@index([companyId, itemName])
+}
+
+model QboVendorPurchaseLine {
+  id                String   @id @default(cuid())
+  companyId         String
+  transactionId     String
+  lineId            String
+  transactionType   String
+  transactionDate   DateTime
+  dueDate           DateTime?
+  documentNumber    String?
+  transactionStatus String?
+  vendorId          String?
+  vendorName        String
+  itemId            String?
+  itemName          String?
+  quantity          Float?
+  unitPrice         Float?
+  amount            Float
+  currencyCode      String?
+  expenseAccountId  String?
+  expenseAccountName String?
+  className         String?
+  departmentName    String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([companyId, transactionId, lineId])
+  @@index([companyId, transactionDate(sort: Desc)])
+  @@index([companyId, transactionType, transactionDate(sort: Desc)])
+  @@index([companyId, vendorId, transactionDate(sort: Desc)])
+  @@index([companyId, itemId, transactionDate(sort: Desc)])
+}
+
 model APAgingSnapshot {
   id           String   @id @default(cuid())
   companyId    String

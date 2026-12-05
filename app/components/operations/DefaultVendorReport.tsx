@@ -19,6 +19,7 @@ type DefaultVendorReportProps = {
 type VendorReportPayload = {
   asOf: string | null;
   hasData: boolean;
+  dataSource?: 'QBO_PURCHASE_LINES';
   catalog: Array<{
     vendorId: string; vendorName: string; termsCode: string; status: string; lastPurchaseDate: string | null;
     purchaseYtd: number; purchaseLastYear: number; payYtd: number; payLastYear: number;
@@ -111,7 +112,9 @@ export default function DefaultVendorReport({
     <div style={{ marginBottom: 16 }}>
       <h2 style={{ fontSize: 24, fontWeight: 700, color: '#1e293b', margin: '0 0 5px' }}>{reportLabel}</h2>
       <div style={{ color: '#64748b', fontSize: 12 }}>
-        {payload.asOf ? `Latest vendor snapshot: ${payload.asOf.slice(0, 10)}` : 'Current forecast and payment data'}
+        {payload.dataSource === 'QBO_PURCHASE_LINES'
+          ? `Posted QBO purchase documents through ${payload.asOf?.slice(0, 10) || 'today'}`
+          : payload.asOf ? `Latest vendor snapshot: ${payload.asOf.slice(0, 10)}` : 'Current forecast and payment data'}
       </div>
     </div>
   );
@@ -183,7 +186,7 @@ export default function DefaultVendorReport({
     </table>{payload.priceChanges.length === 0 ? noRows : null}</div></>);
   }
 
-  return wrapPanel(<>{reportHeading}<div style={{ overflowX: 'auto' }}><table style={tableStyle}><thead><tr><th style={headerStyle}>Item category</th><th style={{ ...headerStyle, textAlign: 'right' }}>Six-month forecast-backed spend</th></tr></thead>
+  return wrapPanel(<>{reportHeading}<div style={{ overflowX: 'auto' }}><table style={tableStyle}><thead><tr><th style={headerStyle}>Item category</th><th style={{ ...headerStyle, textAlign: 'right' }}>{payload.dataSource === 'QBO_PURCHASE_LINES' ? 'Six-month posted spend' : 'Six-month forecast-backed spend'}</th></tr></thead>
     <tbody>{payload.spendByItemCategory.map((row) => <tr key={row.category}><td style={cellStyle}><strong>{row.category}</strong></td><td style={rightCellStyle}>{money(row.spend)}</td></tr>)}</tbody>
   </table>{payload.spendByItemCategory.length === 0 ? noRows : null}</div></>);
 }

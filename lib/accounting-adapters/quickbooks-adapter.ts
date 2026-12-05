@@ -1294,6 +1294,172 @@ export class QuickBooksAdapter implements AccountingAdapter {
 
     return openRows.length + paymentRows.length + vendorCreditRows.length;
   }
+
+  /**
+   * Retains QBO's purchase document lines independently of AP aging/payment
+   * facts. These records drive vendor order, purchased-item catalog, and
+   * posted-spend reporting; payments are deliberately excluded from spend.
+   */
+  private async syncVendorPurchaseReporting(
+    startDate: Date,
+    asOfDate: Date
+  ): Promise<{ recordsCreated: number; errors: string[] }> {
+    // Existing QBO connections may have completed their general operational
+    // backfill before purchase-line reporting was introduced. Seed this new
+    // dataset with three years on its first run; later syncs use the normal
+    // rolling/backfill window supplied by the orchestrator.
+    const hasPurchaseHistory = await prisma.qboVendorPurchaseLine.findFirst({
+      where: { companyId: this.config.companyId },
+      select: { id: true },
+    });
+    const purchaseStartDate = hasPurchaseHistory
+      ? startDate
+      : new Date(Date.UTC(asOfDate.getUTCFullYear() - 3, asOfDate.getUTCMonth(), asOfDate.getUTCDate()));
+    const startStr = this.formatDate(purchaseStartDate);
+    const endStr = this.formatDate(asOfDate);
+    const errors: string[] = [];
+    const read = async (entity: string, whereClause: string): Promise<unknown[]> => {
+      try {
+        return await this.runPagedEntityQuery(entity, whereClause);
+      } catch (error: unknown) {
+        errors.push(`${entity} sync failed: ${this.errorMessage(error)}`);
+        return [];
+      }
+    };
+
+    const [vendors, items] = await Promise.all([
+      read('Vendor', ''),
+      read('Item', ''),
+    ]);
+
+    const itemById = new Map<string, Record<string, unknown>>();
+    const itemRows = this.uniqueQboTransactions(items)
+      .map((item) => {
+        const row = this.asRecord(item);
+        const itemId = String(row.Id || '').trim();
+        if (!itemId) return null;
+        itemById.set(itemId, row);
+        const expenseAccount = this.asRecord(row.ExpenseAccountRef);
+        return {
+          companyId: this.config.companyId,
+          itemId,
+          itemName: String(row.Name || itemId),
+          sku: typeof row.Sku === 'string' && row.Sku.trim() ? row.Sku.trim() : null,
+          itemType: typeof row.Type === 'string' && row.Type.trim() ? row.Type.trim() : null,
+          active: row.Active !== false,
+          purchaseCost: Number.isFinite(Number(row.PurchaseCost)) ? Number(row.PurchaseCost) : null,
+          expenseAccountId: expenseAccount.value ? String(expenseAccount.value) : null,
+          expenseAccountName: expenseAccount.name ? String(expenseAccount.name) : null,
+        };
+      })
+      .filter(Boolean);
+    const vendorRows = this.uniqueQboTransactions(vendors)
+      .map((vendor) => {
+        const row = this.asRecord(vendor);
+        const vendorId = String(row.Id || '').trim();
+        if (!vendorId) return null;
+        const term = this.asRecord(row.TermRef);
+        return {
+          companyId: this.config.companyId,
+          vendorId,
+          vendorName: String(row.DisplayName || row.CompanyName || vendorId),
+          active: row.Active !== false,
+          termsName: term.name ? String(term.name) : null,
+        };
+      })
+      .filter(Boolean);
+
+    // Replace complete QBO master snapshots only after both source requests
+    // succeeded, so a transient API failure cannot erase a usable catalog.
+    if (!errors.length) {
+      await prisma.$transaction([
+        prisma.qboVendorMaster.deleteMany({ where: { companyId: this.config.companyId } }),
+        prisma.qboItemMaster.deleteMany({ where: { companyId: this.config.companyId } }),
+        ...(vendorRows.length ? [prisma.qboVendorMaster.createMany({ data: vendorRows })] : []),
+        ...(itemRows.length ? [prisma.qboItemMaster.createMany({ data: itemRows })] : []),
+      ]);
+    }
+
+    const documentWhere = `WHERE TxnDate >= '${startStr}' AND TxnDate <= '${endStr}'`;
+    const [purchaseOrders, bills, purchases, vendorCredits] = await Promise.all([
+      read('PurchaseOrder', documentWhere),
+      read('Bill', documentWhere),
+      read('Purchase', documentWhere),
+      read('VendorCredit', documentWhere),
+    ]);
+    const documents: Array<{ type: string; sign: number; rows: unknown[] }> = [
+      { type: 'PURCHASE_ORDER', sign: 1, rows: purchaseOrders },
+      { type: 'BILL', sign: 1, rows: bills },
+      { type: 'PURCHASE', sign: 1, rows: purchases },
+      { type: 'VENDOR_CREDIT', sign: -1, rows: vendorCredits },
+    ];
+    const lines: Array<Record<string, unknown>> = [];
+    for (const document of documents) {
+      for (const transaction of this.uniqueQboTransactions(document.rows)) {
+        const record = this.asRecord(transaction);
+        const transactionId = String(record.Id || '').trim();
+        const transactionDate = this.tryParseDateString(String(record.TxnDate || ''));
+        if (!transactionId || !transactionDate) continue;
+        const vendor = this.asRecord(record.VendorRef || record.EntityRef);
+        const currency = this.asRecord(record.CurrencyRef);
+        const department = this.asRecord(record.DepartmentRef);
+        const transactionLines = Array.isArray(record.Line) ? record.Line : [];
+        transactionLines.forEach((value: unknown, index: number) => {
+          const line = this.asRecord(value);
+          const detail = this.asRecord(
+            line.ItemBasedExpenseLineDetail ||
+            line.AccountBasedExpenseLineDetail ||
+            line.PurchaseOrderItemLineDetail
+          );
+          // Ignore subtotal, description-only, and linked-transaction lines.
+          if (!Object.keys(detail).length) return;
+          const item = this.asRecord(detail.ItemRef);
+          const account = this.asRecord(detail.AccountRef);
+          const itemId = item.value ? String(item.value) : null;
+          const itemMaster = itemId ? itemById.get(itemId) : undefined;
+          const masterExpenseAccount = this.asRecord(itemMaster?.ExpenseAccountRef);
+          const classRef = this.asRecord(detail.ClassRef);
+          const amount = Number(line.Amount);
+          if (!Number.isFinite(amount)) return;
+          const quantity = Number(detail.Qty);
+          const unitPrice = Number(detail.UnitPrice);
+          lines.push({
+            companyId: this.config.companyId,
+            transactionId,
+            lineId: String(line.Id || index + 1),
+            transactionType: document.type,
+            transactionDate,
+            dueDate: this.tryParseDateString(String(record.DueDate || '')),
+            documentNumber: record.DocNumber ? String(record.DocNumber) : null,
+            transactionStatus: record.POStatus ? String(record.POStatus) : null,
+            vendorId: vendor.value ? String(vendor.value) : null,
+            vendorName: vendor.name ? String(vendor.name) : 'Unknown vendor',
+            itemId,
+            itemName: item.name ? String(item.name) : (itemMaster?.Name ? String(itemMaster.Name) : null),
+            quantity: Number.isFinite(quantity) ? quantity : null,
+            unitPrice: Number.isFinite(unitPrice) ? unitPrice : null,
+            amount: Math.abs(amount) * document.sign,
+            currencyCode: currency.value ? String(currency.value) : null,
+            expenseAccountId: account.value ? String(account.value) : (masterExpenseAccount.value ? String(masterExpenseAccount.value) : null),
+            expenseAccountName: account.name ? String(account.name) : (masterExpenseAccount.name ? String(masterExpenseAccount.name) : null),
+            className: classRef.name ? String(classRef.name) : null,
+            departmentName: department.name ? String(department.name) : null,
+          });
+        });
+      }
+    }
+
+    await prisma.qboVendorPurchaseLine.deleteMany({
+      where: {
+        companyId: this.config.companyId,
+        transactionDate: { gte: purchaseStartDate, lte: asOfDate },
+      },
+    });
+    if (lines.length) {
+      await prisma.qboVendorPurchaseLine.createMany({ data: lines, skipDuplicates: true });
+    }
+    return { recordsCreated: lines.length + itemRows.length + vendorRows.length, errors };
+  }
   
   /**
    * Get product/item sales data for a date range
@@ -1671,6 +1837,17 @@ export class QuickBooksAdapter implements AccountingAdapter {
             paymentDate: { gte: detailsStartDate, lte: asOfDate },
           },
         });
+      }
+
+      // QBO vendor reporting uses purchase documents and lines, rather than
+      // payments or AP-aging snapshots. It is intentionally available for all
+      // QBO connections, even when the AP dashboard module is not enabled.
+      try {
+        const purchaseReporting = await this.syncVendorPurchaseReporting(detailsStartDate, asOfDate);
+        recordsCreated += purchaseReporting.recordsCreated;
+        errors.push(...purchaseReporting.errors);
+      } catch (error: unknown) {
+        errors.push(`QBO vendor purchase reporting sync failed: ${this.errorMessage(error)}`);
       }
 
       // 3c. Pull customer/vendor dimensions for monthly coverage checks.

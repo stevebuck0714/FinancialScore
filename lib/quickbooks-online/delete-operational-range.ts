@@ -42,6 +42,9 @@ export async function deleteQuickBooksOperationalDataInRange(
     prisma.aPPaymentFact.deleteMany({
       where: { companyId, paymentDate: { gte: start, lte: end } },
     }),
+    prisma.qboVendorPurchaseLine.deleteMany({
+      where: { companyId, transactionDate: { gte: start, lte: end } },
+    }),
     prisma.customerSalesSnapshot.deleteMany({
       where: { companyId, snapshotDate: { gte: start, lte: end } },
     }),
