@@ -11374,6 +11374,11 @@ export async function transformInforM3RawRun(options: {
   arFactsOnly?: boolean;
   /** Rebuild AP payment events without replaying voucher headers. */
   apPaymentsOnly?: boolean;
+  /**
+   * The unmapped-account seed scans every GL fact for the company. Multi-day
+   * replays set this and seed once after the last day instead of per day.
+   */
+  skipAccountMappingSeed?: boolean;
 }): Promise<InforRawTransformResult> {
   const companyId = String(options.companyId || '').trim();
   const syncRunId = String(options.syncRunId || '').trim();
@@ -11904,12 +11909,14 @@ export async function transformInforM3RawRun(options: {
     }
   }
 
-  try {
-    await ensureUnmappedInforAccountMappings(companyId);
-  } catch (seedError) {
-    const message =
-      seedError instanceof Error ? seedError.message : 'Failed to seed unmapped GL accounts into Data Mapping';
-    errors.push(`account-mapping-seed: ${message}`);
+  if (options.skipAccountMappingSeed !== true) {
+    try {
+      await ensureUnmappedInforAccountMappings(companyId);
+    } catch (seedError) {
+      const message =
+        seedError instanceof Error ? seedError.message : 'Failed to seed unmapped GL accounts into Data Mapping';
+      errors.push(`account-mapping-seed: ${message}`);
+    }
   }
 
   return {

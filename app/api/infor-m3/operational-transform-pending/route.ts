@@ -594,6 +594,7 @@ export async function POST(request: NextRequest) {
                   businessDateIso: payload.businessDateIso,
                   maxBusinessDates: 1,
                   batchSize: getBatchSizeForAttempt(attemptNo),
+                  skipAccountMappingSeed: true,
                 }),
                 new Promise<never>((_, reject) =>
                   setTimeout(() => reject(new Error(`Transform task timed out after ${TASK_TIMEOUT_MS}ms`)), TASK_TIMEOUT_MS)
@@ -859,6 +860,14 @@ export async function POST(request: NextRequest) {
       const failedTaskCount = Number(taskCounts.failed || 0);
       const pendingRemaining = await getPendingRemaining(prisma, companyId);
       const runDone = pendingTaskCount === 0 && failedTaskCount === 0;
+      if (runDone && processedDays > 0) {
+        try {
+          const { ensureUnmappedInforAccountMappings } = await import('@/lib/infor-m3/account-mapping-seed');
+          await ensureUnmappedInforAccountMappings(companyId);
+        } catch (seedError) {
+          console.error('Pending transform replay account-mapping seed failed:', seedError);
+        }
+      }
       await prisma.inforSyncRun.update({
         where: { id: run.id },
         data: {
