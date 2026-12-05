@@ -6,7 +6,12 @@ import {
   withRunStateMetadata,
   type InforOperationalAsyncRun,
 } from '@/lib/infor-m3/async-run-state';
-import { hasPendingFinancialMappingRebuildRuns, isInforSyncQueueEnabled, processQueueTick } from '@/lib/infor-m3/sync-queue';
+import {
+  describeSyncChunkFailure,
+  hasPendingFinancialMappingRebuildRuns,
+  isInforSyncQueueEnabled,
+  processQueueTick,
+} from '@/lib/infor-m3/sync-queue';
 import { processPendingInforRawTransforms } from '@/lib/infor-m3/operational-sync';
 import { resumeStalledPendingTransformReplays } from '@/lib/infor-m3/pending-transform-watchdog';
 import { warmDailyExecutiveBriefingCache } from '@/lib/pulse/exec-briefing-warmup';
@@ -329,12 +334,10 @@ async function processOneRun(
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 280);
-    const details =
-      Array.isArray(data?.errors) && data.errors.length > 0
-        ? data.errors.join(' | ')
-        : data?.details ||
-          data?.error ||
-          (textSnippet ? `HTTP ${response.status}: ${textSnippet}` : `HTTP ${response.status}: Async sync chunk failed`);
+    const details = describeSyncChunkFailure(
+      data,
+      textSnippet ? `HTTP ${response.status}: ${textSnippet}` : `HTTP ${response.status}: Async sync chunk failed`
+    );
     const retries = Math.max(0, Number(run.retryCount || 0)) + 1;
     // CSI returned data but the raw-write layer persisted none of it. This
     // cannot be fixed by replaying the same cursor page every five minutes.

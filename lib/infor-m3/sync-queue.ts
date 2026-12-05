@@ -149,6 +149,29 @@ function compactTaskResponse(value: Record<string, unknown>): Record<string, unk
   };
 }
 
+function failureTextPart(value: unknown): string | null {
+  if (typeof value === 'string') return value.trim() || null;
+  if (value && typeof value === 'object') {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/** Human-readable chunk failure text; object-valued `error`/`details` are serialized, not coerced. */
+export function describeSyncChunkFailure(data: Record<string, unknown> | null | undefined, fallback: string): string {
+  if (Array.isArray(data?.errors) && data.errors.length > 0) {
+    return data.errors.map((entry) => failureTextPart(entry) || String(entry)).join(' | ');
+  }
+  const parts = [failureTextPart(data?.error), failureTextPart(data?.details)].filter(
+    (part): part is string => Boolean(part)
+  );
+  return parts.length > 0 ? parts.join(' — ') : fallback;
+}
+
 function responseSnippetFromData(value: Record<string, unknown>, status: number): string {
   const compact = compactTaskResponse(value);
   return `HTTP ${status}: ${JSON.stringify(compact)}`.replace(/\s+/g, ' ').trim().slice(0, 280);
@@ -1655,12 +1678,10 @@ async function processTask(
   const durationMs = Date.now() - start;
   const compactResponse = compactTaskResponse(data);
   const textSnippet = String(rawText || '').replace(/\s+/g, ' ').trim().slice(0, 280);
-  const details =
-    Array.isArray(data?.errors) && data.errors.length > 0
-      ? data.errors.join(' | ')
-      : (data?.details as string) ||
-        (data?.error as string) ||
-        (textSnippet ? `HTTP ${responseStatus}: ${textSnippet}` : `HTTP ${responseStatus}: Async sync chunk failed`);
+  const details = describeSyncChunkFailure(
+    data,
+    textSnippet ? `HTTP ${responseStatus}: ${textSnippet}` : `HTTP ${responseStatus}: Async sync chunk failed`
+  );
 
   let runCompletedInThisTask = false;
 

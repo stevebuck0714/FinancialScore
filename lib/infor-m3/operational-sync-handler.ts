@@ -150,6 +150,21 @@ function parseBusinessDate(value: unknown): Date | null {
   return atUtcMidnight(parsed);
 }
 
+const MAX_AUTO_SYNC_OVERLAP_DAYS = 31;
+
+async function readConfiguredAutoSyncWindowDays(companyId: string): Promise<number | null> {
+  const rows = await prisma.$queryRaw<Array<{ windowDays: string | null }>>`
+    SELECT "connectionMetadata"->>'operationalAutoSyncWindowDays' AS "windowDays"
+    FROM "AccountingConnection"
+    WHERE "companyId" = ${companyId}
+      AND platform = 'INFOR_M3'
+    LIMIT 1
+  `;
+  const parsed = Number.parseInt(String(rows[0]?.windowDays ?? ''), 10);
+  if (!Number.isFinite(parsed) || parsed < 1) return null;
+  return Math.min(parsed, MAX_AUTO_SYNC_OVERLAP_DAYS);
+}
+
 function buildSyncWindow(body: Record<string, unknown>, frequency: Frequency): SyncWindow {
   const explicitStart = parseDate(body.startDate);
   const explicitEnd = parseDate(body.endDate);
@@ -342,7 +357,13 @@ export async function runOperationalSyncRequest(
     ) {
       const spanMs = explicitEnd.getTime() - explicitStart.getTime();
       const spanDays = spanMs / (24 * 60 * 60 * 1000);
-      if (spanDays > 1.5) {
+      // Nightly overlap windows re-read N days of changed records; every
+      // windowed write path upserts, so a bounded overlap is safe in one run.
+      const configuredOverlapDays =
+        spanDays > 1.5 && mode === 'daily_overlap' ? await readConfiguredAutoSyncWindowDays(companyId) : null;
+      const withinConfiguredOverlap =
+        configuredOverlapDays !== null && spanDays <= configuredOverlapDays + 0.5;
+      if (spanDays > 1.5 && !withinConfiguredOverlap) {
         return {
           status: 400,
           body: {
