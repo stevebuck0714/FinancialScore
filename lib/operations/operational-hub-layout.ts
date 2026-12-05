@@ -96,6 +96,13 @@ export function isReportExcludedForSector(reportKey: string, sectorCategory?: st
   return STAFFING_ONLY_REPORT_KEYS.has(reportKey) && String(sectorCategory || '').trim() !== '56';
 }
 
+// Standard reports that stay off until a company switches them on in Site Admin.
+const DEFAULT_OFF_REPORT_KEYS = new Set(['vendorsConcentrationChart']);
+
+export function isReportDefaultOff(reportKey: string): boolean {
+  return DEFAULT_OFF_REPORT_KEYS.has(reportKey);
+}
+
 export const RETAIL_ONLY_PRODUCT_REPORT_KEYS = new Set([
   'productsRetailForecasting',
   'productsMerchandiseProfitability',
@@ -171,6 +178,7 @@ const STANDARD_VENDOR_REPORTS: OperationalHubReportDefinition[] = [
   { key: 'vendorsItemVolumePricing6mo', label: '6-month item volume and pricing', group: 'Vendors' },
   { key: 'vendorsPaymentHistoryByMonth', label: 'Payment history by month', group: 'Vendors' },
   { key: 'vendorsConcentration', label: 'Vendor concentration', group: 'Vendors' },
+  { key: 'vendorsConcentrationChart', label: 'Vendor concentration chart', group: 'Vendors' },
   { key: 'vendorsPriceChangeTracker', label: 'Price-change tracker', group: 'Vendors' },
   { key: 'vendorsSpendByItemCategory', label: 'Spend by item category', group: 'Vendors' },
 ];

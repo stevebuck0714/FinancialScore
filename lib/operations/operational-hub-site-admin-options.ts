@@ -6,6 +6,7 @@ import {
   withoutIsolvedHubReportName,
   RETAIL_ONLY_PRODUCT_REPORT_KEYS,
   hasExplicitSectorModuleReports,
+  isReportDefaultOff,
   isReportExcludedForSector,
 } from '@/lib/operations/operational-hub-layout';
 import { getAssignedCompanyCatalogReports, isCompanySpecificReportForSector } from '@/lib/operations/company-specific-reports';
@@ -424,6 +425,7 @@ export function getOperationalHubTabCategoryOptions(
 }
 
 export function isOperationalHubTabDefaultEnabled(sectionKey: string, company: any): boolean {
+  if (isReportDefaultOff(sectionKey)) return false;
   return isTabDefaultEnabledForCompany(sectionKey, company?.id);
 }
 

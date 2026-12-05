@@ -47,6 +47,7 @@ import VendorMonthlyForecastReport from './VendorMonthlyForecastReport';
 import VendorForecastRollupReport from './VendorForecastRollupReport';
 import VendorPricingReport from './VendorPricingReport';
 import DefaultVendorReport from './DefaultVendorReport';
+import VendorConcentrationReport from './VendorConcentrationReport';
 import VendorItemOrderHistoryReport from './VendorItemOrderHistoryReport';
 import LoansTab from './LoansTab';
 import RealEstateOperationsTab from './RealEstateOperationsTab';
@@ -63,6 +64,7 @@ import { getModuleLabel, isLoansDefaultEnabledForCompany, mapModuleToDataType, r
 import {
   getOperationalHubDefaultModuleKeys,
   getOperationalHubDefaultReportsForModule,
+  isReportDefaultOff,
   isReportExcludedForSector,
 } from '@/lib/operations/operational-hub-layout';
 import {
@@ -1667,7 +1669,7 @@ export default function OperationsTab({
     }
     const parentKey = WHOLESALE_SPLIT_SECTION_PARENT_KEYS[sectionKey];
     const value = operationalHubSections[sectionKey] ?? (parentKey ? operationalHubSections[parentKey] : undefined);
-    return value === undefined ? true : value !== false;
+    return value === undefined ? !isReportDefaultOff(sectionKey) : value !== false;
   };
   const toggleWipCustomerExpanded = (key: string) => {
     setExpandedWipCustomers((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -14588,6 +14590,22 @@ export default function OperationsTab({
               <VendorItemOrderHistoryReport
                 key={`${selectedCompanyId}-${activeStandardReport.key}`}
                 companyId={selectedCompanyId}
+                currency={moneyCurrency}
+                locale={moneyLocale}
+                canReorder={canManageReportLayout}
+                isSaving={savingReportLayout}
+                onMove={(sourceReportKey, targetReportKey) =>
+                  moveStandardReport(sourceReportKey, targetReportKey, 'vendors')
+                }
+                panelStyle={getReportPanelStyle(activeStandardReport.key, {}, 'vendors')}
+              />
+            ) : activeStandardReport.key === 'vendorsConcentration' || activeStandardReport.key === 'vendorsConcentrationChart' ? (
+              <VendorConcentrationReport
+                key={`${selectedCompanyId}-${activeStandardReport.key}`}
+                companyId={selectedCompanyId}
+                reportKey={activeStandardReport.key}
+                reportLabel={activeStandardReport.label}
+                mode={activeStandardReport.key === 'vendorsConcentrationChart' ? 'chart' : 'table'}
                 currency={moneyCurrency}
                 locale={moneyLocale}
                 canReorder={canManageReportLayout}
