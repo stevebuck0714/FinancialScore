@@ -11714,7 +11714,34 @@ export async function GET(request: NextRequest) {
           periodCogs > 0 && avgInventoryValue > 0 ? periodCogs / avgInventoryValue : null;
 
         // Real-data only for inventory: do not return mock payloads.
-        // If no inventory snapshots exist yet, return an empty real response.
+        // Companies that carry an Inventory asset account without item-level
+        // tracking (common in QBO) still get value, trend, and turnover from
+        // the GL-derived daily balance sheet.
+        const balanceSheetInventoryAvailable = storedDailyInventoryRows.some(
+          (row: { inventory: number | null }) => Number(row.inventory || 0) !== 0
+        );
+        if (!latestInventoryBySku.length && balanceSheetInventoryAvailable && inventoryTrendDaily.length) {
+          const glCogsAgg = await prisma.dailyFinancialSnapshot.aggregate({
+            where: { companyId, frequency: 'daily', snapshotDate: dateFilter },
+            _sum: { cogsTotal: true },
+          });
+          const glCogs = Number(glCogsAgg?._sum?.cogsTotal || 0);
+          return cacheOperationalPayload({
+            records: [],
+            trend: inventoryTrendDaily,
+            unitCostHistory,
+            summary: {
+              totalValue: Number(inventoryTrendDaily[inventoryTrendDaily.length - 1].assetValue || 0),
+              itemCount: 0,
+              topItems: [],
+              top5InventoryValue: 0,
+              totalObsolescenceExposure: 0,
+              inventoryTurnover: glCogs > 0 && avgInventoryValue > 0 ? glCogs / avgInventoryValue : null,
+              inventoryAgingLoaded: includeInventoryAging,
+              valueSource: 'BALANCE_SHEET',
+            },
+          });
+        }
         if (!latestInventoryBySku.length) {
           return cacheOperationalPayload({
             records: [],

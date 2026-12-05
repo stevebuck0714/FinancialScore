@@ -16248,6 +16248,11 @@ export default function OperationsTab({
                 Latest workbook: {inventoryMetricDateLabel}
               </div>
             )}
+            {summary?.valueSource === 'BALANCE_SHEET' && (
+              <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px' }}>
+                From the balance sheet Inventory account; items are not tracked individually
+              </div>
+            )}
           </div>
           <div style={{ background: 'white', padding: '14px', borderRadius: '8px', border: '1px solid #e2e8f0', flex: '1', minWidth: '0' }}>
             <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '6px' }}>Value of Top 5 Inventory Items</div>
