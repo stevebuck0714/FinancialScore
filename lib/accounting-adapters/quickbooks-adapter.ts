@@ -14,6 +14,7 @@ import prisma from '@/lib/prisma';
 import { Prisma } from '@prisma/client';
 import { getValidQuickBooksToken } from '@/lib/quickbooks-online/token-manager';
 import { isFoodReadyInventorySource } from '@/lib/operational-data/foodready-inventory';
+import { formatEstDate, utcMidnightForEstDate } from '@/lib/time/eastern';
 import {
   syncQuickBooksDailyFinancialsFromGL,
   type QboDailyFinancialsSyncResult,
@@ -1637,12 +1638,7 @@ export class QuickBooksAdapter implements AccountingAdapter {
    */
   async getInventory(): Promise<InventoryData[]> {
     try {
-      // Query for all inventory items
-      const query = "SELECT * FROM Item WHERE Type='Inventory' AND Active=true";
-      const response = await this.makeRequest(`/query?query=${encodeURIComponent(query)}`);
-      const data = await response.json();
-      
-      const items = data.QueryResponse?.Item || [];
+      const items = await this.runPagedEntityQuery('Item', "WHERE Type = 'Inventory' AND Active = true");
       
       return items.map((item: unknown) => {
         const itemRecord = this.asRecord(item);
@@ -2154,21 +2150,26 @@ export class QuickBooksAdapter implements AccountingAdapter {
       // 6. Sync Inventory
       if (await isFoodReadyInventorySource(this.config.companyId)) {
         console.log('Skipping inventory sync: FoodReady supplies inventory for this company.');
+      } else if (reconstructHistoricalQboAging) {
+        // QBO exposes only current quantity on hand, so a past backfill month
+        // cannot have a truthful inventory position.
+        console.log('Skipping inventory sync for historical QBO backfill window.');
       } else {
         try {
           const inventory = await this.getInventory();
+          const inventoryDate = utcMidnightForEstDate(formatEstDate());
           await prisma.inventorySnapshot.deleteMany({
             where: {
               companyId: this.config.companyId,
               frequency,
-              snapshotDate: asOfDate,
+              snapshotDate: inventoryDate,
             },
           });
           if (inventory.length) {
             await prisma.inventorySnapshot.createMany({
               data: inventory.map((item) => ({
                 companyId: this.config.companyId,
-                snapshotDate: asOfDate,
+                snapshotDate: inventoryDate,
                 frequency,
                 itemId: item.itemId,
                 itemName: item.itemName,

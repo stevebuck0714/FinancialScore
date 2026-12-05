@@ -51,8 +51,7 @@ export async function deleteQuickBooksOperationalDataInRange(
     prisma.productSalesSnapshot.deleteMany({
       where: { companyId, snapshotDate: { gte: start, lte: end } },
     }),
-    prisma.inventorySnapshot.deleteMany({
-      where: { companyId, snapshotDate: { gte: start, lte: end } },
-    }),
+    // Inventory snapshots are not deleted: QBO reports only current quantity
+    // on hand, so earlier daily positions cannot be re-ingested.
   ]);
 }
