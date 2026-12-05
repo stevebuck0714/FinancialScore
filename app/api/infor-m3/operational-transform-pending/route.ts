@@ -8,7 +8,7 @@ export const maxDuration = 300;
 const RUN_MODE = 'pending_transform_replay';
 const RUN_FREQUENCY = 'daily';
 const DEFAULT_MAX_ATTEMPTS = 6;
-const DEFAULT_STALE_MINUTES = 10;
+const DEFAULT_STALE_MINUTES = 30;
 const LEASE_TIMEOUT_MS = 270_000;
 const TASK_TIMEOUT_MS = 240_000;
 
@@ -323,6 +323,30 @@ async function getOrCreateActiveRun(prisma: any, companyId: string): Promise<any
     orderBy: { createdAt: 'desc' },
   });
   if (running) return running;
+
+  const resumable = await prisma.inforSyncRun.findFirst({
+    where: {
+      companyId,
+      platform: 'INFOR_M3',
+      mode: RUN_MODE,
+      status: 'failed',
+      tasks: { some: { status: { in: ['pending', 'leased'] } } },
+    },
+    orderBy: { updatedAt: 'desc' },
+  });
+  if (resumable) {
+    return prisma.inforSyncRun.update({
+      where: { id: resumable.id },
+      data: {
+        status: 'running',
+        finishedAt: null,
+        updatedAt: new Date(),
+        lastChunkAt: new Date(),
+        lastError: null,
+        message: 'Pending transform replay resumed.',
+      },
+    });
+  }
 
   return prisma.inforSyncRun.create({
     data: {
