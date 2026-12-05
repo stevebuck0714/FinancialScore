@@ -144,6 +144,17 @@ type EstimatedBillableEconomicsRow = {
   estimatedAnnualSpread: number | null;
 };
 
+type RoleProfitabilityRow = {
+  role: string;
+  headcount: number;
+  billableHeadcount: number;
+  monthlyEstimatedBillings: number;
+  monthlyBasePay: number;
+  monthlyCompanyBenefits: number;
+  monthlyNetProfit: number;
+  netMarginPct: number | null;
+};
+
 type EmployeeCompensationRow = {
   employeeId: string;
   employeeName: string;
@@ -270,6 +281,7 @@ export type BambooHrWorkforceReportSnapshot = {
     billRateLevelRows: GroupRow[];
     billRateLevelByMarketRows: BillRateLevelByMarketRow[];
     estimatedBillableEconomicsByEmployee: EstimatedBillableEconomicsRow[];
+    roleProfitability?: RoleProfitabilityRow[];
     unavailableReports: string[];
   };
   unitEconomics: {
@@ -294,7 +306,7 @@ export type BambooHrWorkforceReportSnapshot = {
 };
 
 const SNAPSHOT_METADATA_KEY = 'bambooHrWorkforceReportSnapshot';
-export const BAMBOOHR_WORKFORCE_RATE_MATCH_VERSION = 4;
+export const BAMBOOHR_WORKFORCE_RATE_MATCH_VERSION = 5;
 const MAX_CONCURRENCY = 8;
 const CURRENT_BAMBOOHR_CLIENT_NAME = 'Eli Lilly';
 const ESTIMATED_ANNUAL_BILLABLE_HOURS = 1920;
@@ -853,6 +865,62 @@ function buildEmployeeBillRateMatches(
       };
     })
     .filter((row): row is EmployeeBillRateMatch => Boolean(row));
+}
+
+/** BambooHR "company pays" benefit amounts are monthly; plan rows repeat the same amount per benefit. */
+function monthlyCompanyBenefitsByEmployee(workforceMetrics: WorkforceMetrics): Map<string, number> {
+  const seen = new Set<string>();
+  const totals = new Map<string, number>();
+  for (const enrollment of workforceMetrics.benefitsParticipation?.detail.enrollments || []) {
+    if (enrollment.companyContribution == null) continue;
+    const key = `${enrollment.employeeId}|${enrollment.benefit}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    totals.set(enrollment.employeeId, (totals.get(enrollment.employeeId) || 0) + enrollment.companyContribution);
+  }
+  return totals;
+}
+
+function buildRoleProfitabilityRows(
+  employees: CurrentEmployee[],
+  matches: EmployeeBillRateMatch[],
+  workforceMetrics: WorkforceMetrics
+): RoleProfitabilityRow[] {
+  const billRateByEmployee = new Map(matches.map((match) => [match.employee.id, match.billRate]));
+  const benefitsByEmployee = monthlyCompanyBenefitsByEmployee(workforceMetrics);
+  const byRole = new Map<string, CurrentEmployee[]>();
+  for (const employee of employees) {
+    byRole.set(employee.role, [...(byRole.get(employee.role) || []), employee]);
+  }
+  return Array.from(byRole, ([role, roleEmployees]) => {
+    let billableHeadcount = 0;
+    let annualBillings = 0;
+    let annualPay = 0;
+    let monthlyBenefits = 0;
+    for (const employee of roleEmployees) {
+      const billRate = billRateByEmployee.get(employee.id);
+      if (billRate != null) {
+        billableHeadcount += 1;
+        annualBillings += billRate * ESTIMATED_ANNUAL_BILLABLE_HOURS;
+      }
+      annualPay += Number(employee.annualCost || 0);
+      monthlyBenefits += benefitsByEmployee.get(employee.id) || 0;
+    }
+    const monthlyEstimatedBillings = round2(annualBillings / 12);
+    const monthlyBasePay = round2(annualPay / 12);
+    const monthlyCompanyBenefits = round2(monthlyBenefits);
+    const monthlyNetProfit = round2(monthlyEstimatedBillings - monthlyBasePay - monthlyCompanyBenefits);
+    return {
+      role,
+      headcount: roleEmployees.length,
+      billableHeadcount,
+      monthlyEstimatedBillings,
+      monthlyBasePay,
+      monthlyCompanyBenefits,
+      monthlyNetProfit,
+      netMarginPct: monthlyEstimatedBillings > 0 ? round2((monthlyNetProfit / monthlyEstimatedBillings) * 100) : null,
+    };
+  }).sort((left, right) => right.monthlyNetProfit - left.monthlyNetProfit);
 }
 
 function buildEstimatedBillableEconomicsRows(matches: EmployeeBillRateMatch[]): EstimatedBillableEconomicsRow[] {
@@ -1437,6 +1505,9 @@ function buildPayload(
       billRateLevelRows: groupEmployees(employees, (employee) => employee.billRateLevel),
       billRateLevelByMarketRows: buildBillRateLevelByMarketRows(employees),
       estimatedBillableEconomicsByEmployee,
+      roleProfitability: numericBillRatesAvailable
+        ? buildRoleProfitabilityRows(employees, billRateMatches, workforceMetrics)
+        : [],
       unavailableReports: numericBillRatesAvailable
         ? []
         : [
