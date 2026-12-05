@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { NextRequest, NextResponse } from 'next/server';
+import { after, NextRequest, NextResponse } from 'next/server';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -11,6 +11,25 @@ const DEFAULT_MAX_ATTEMPTS = 6;
 const DEFAULT_STALE_MINUTES = 10;
 const LEASE_TIMEOUT_MS = 270_000;
 const TASK_TIMEOUT_MS = 240_000;
+
+function continuePendingTransformReplay(request: NextRequest, companyId: string): void {
+  const workerSecret = String(process.env.CRON_SECRET || '').trim();
+  if (!workerSecret) return;
+  after(async () => {
+    try {
+      await fetch(request.nextUrl.toString(), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-infor-sync-worker-secret': workerSecret,
+        },
+        body: JSON.stringify({ companyId, maxDaysPerTick: 1, requeueFailed: true }),
+      });
+    } catch (error) {
+      console.error('Failed to continue pending Infor transform replay:', error);
+    }
+  });
+}
 
 type PendingTaskPayload = {
   sourceSyncRunId: string;
@@ -830,6 +849,10 @@ export async function POST(request: NextRequest) {
               : 'Pending transform replay in progress.',
         },
       });
+
+    if (!runDone && pendingRemaining > 0) {
+      continuePendingTransformReplay(request, companyId);
+    }
 
     return NextResponse.json({
       ok: true,
