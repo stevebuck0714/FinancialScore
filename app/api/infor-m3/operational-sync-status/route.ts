@@ -327,8 +327,19 @@ export async function GET(request: NextRequest) {
         orderBy: { createdAt: 'desc' },
         select: { id: true },
       });
-      if (latestActiveRun?.id) {
-        syncRunId = String(latestActiveRun.id).trim();
+      const latestRun =
+        latestActiveRun ||
+        (await prisma.inforSyncRun.findFirst({
+          where: {
+            companyId,
+            platform: 'INFOR_M3',
+            status: { in: ['failed', 'done', 'cancelled'] },
+          },
+          orderBy: { createdAt: 'desc' },
+          select: { id: true },
+        }));
+      if (latestRun?.id) {
+        syncRunId = String(latestRun.id).trim();
       }
     }
     if (!syncRunId) {
