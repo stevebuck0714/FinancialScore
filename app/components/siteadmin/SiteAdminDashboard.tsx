@@ -951,6 +951,7 @@ export default function SiteAdminDashboard(props: any) {
       );
     }
     const isAutoChunkedBackfill = status.runMode === 'business_day_backfill';
+    const isPendingTransformReplay = status.runMode === 'pending_transform_replay';
     const stateColors =
       status.state === 'running'
         ? { text: '#0f766e', border: '#99f6e4', bg: '#f0fdfa' }
@@ -1017,7 +1018,7 @@ export default function SiteAdminDashboard(props: any) {
             {status.state === 'failed' ? 'Error' : 'Alert'}: {status.lastError}
           </div>
         )}
-        {status.state === 'failed' && isAutoChunkedBackfill && (
+        {((status.state === 'failed' && isAutoChunkedBackfill) || isPendingTransformReplay) && (
           <div style={{ marginTop: '6px' }}>
             <button
               type="button"
@@ -1035,7 +1036,11 @@ export default function SiteAdminDashboard(props: any) {
                 cursor: replayingInforPostProcessingCompanyId === companyId ? 'not-allowed' : 'pointer',
               }}
             >
-              {replayingInforPostProcessingCompanyId === companyId ? 'Resuming…' : 'Resume Post-Processing'}
+              {replayingInforPostProcessingCompanyId === companyId
+                ? 'Resuming…'
+                : isPendingTransformReplay
+                  ? 'Continue Post-Processing'
+                  : 'Resume Post-Processing'}
             </button>
           </div>
         )}
