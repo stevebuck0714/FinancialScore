@@ -60,10 +60,12 @@ function utcDayOrNull(value?: Date | null): Date | null {
 }
 
 /**
- * Atlantic SLLedgers pulls are period-wide, so a one-day sync can land GL on
- * many days in the month. Rebuild the whole month-to-date (floored at the
- * 2026-06-30 trusted DFS start) so daily income statements stay on GL truth.
- * Returns null when the run's month is entirely before that floor.
+ * Atlantic SLLedgers pulls are period-wide, so a sync can land GL on many days
+ * in each month it touches. Rebuild from the first of the run's start month
+ * through the end of its end month, capped at today and floored at the
+ * 2026-06-30 trusted DFS start, so daily income statements stay on GL truth
+ * even when an overlap window spans a month boundary.
+ * Returns null when the run's months are entirely before that floor.
  */
 export function atlanticMonthToDateDailyRebuildWindow(opts: {
   companyId: string;
@@ -73,9 +75,10 @@ export function atlanticMonthToDateDailyRebuildWindow(opts: {
 }): { startDate: Date; endDate: Date } | null {
   if (String(opts.companyId || '').trim() !== ATLANTIC_PRECISION_COMPANY_ID) return null;
   const now = startOfUtcDay(opts.now || new Date());
-  const periodRef = utcDayOrNull(opts.runStartDate) || utcDayOrNull(opts.runEndDate) || now;
-  const monthStart = new Date(Date.UTC(periodRef.getUTCFullYear(), periodRef.getUTCMonth(), 1));
-  const monthEnd = new Date(Date.UTC(periodRef.getUTCFullYear(), periodRef.getUTCMonth() + 1, 0));
+  const startRef = utcDayOrNull(opts.runStartDate) || utcDayOrNull(opts.runEndDate) || now;
+  const endRef = utcDayOrNull(opts.runEndDate) || startRef;
+  const monthStart = new Date(Date.UTC(startRef.getUTCFullYear(), startRef.getUTCMonth(), 1));
+  const monthEnd = new Date(Date.UTC(endRef.getUTCFullYear(), endRef.getUTCMonth() + 1, 0));
   const startDate =
     monthStart.getTime() >= ATLANTIC_TRUSTED_DFS_START.getTime()
       ? monthStart
