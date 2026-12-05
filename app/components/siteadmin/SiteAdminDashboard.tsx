@@ -22,6 +22,7 @@ import {
   withoutIsolvedHubReportName,
   RETAIL_ONLY_PRODUCT_REPORT_KEYS,
   hasExplicitSectorModuleReports,
+  isReportExcludedForSector,
 } from '@/lib/operations/operational-hub-layout';
 import {
   getAssignedCompanyCatalogReports,
@@ -1931,6 +1932,7 @@ export default function SiteAdminDashboard(props: any) {
         .filter((item) => companySectorCategory !== '42' || moduleKey !== 'customers' || !WHOLESALE_CUSTOMERS_EXCLUDED_REPORT_KEYS.has(item.key))
         .filter((item) => companySectorCategory !== '42' || moduleKey !== 'inventory' || !WHOLESALE_INVENTORY_EXCLUDED_REPORT_KEYS.has(item.key))
         .filter((item) => companySectorCategory === '45' || !RETAIL_ONLY_PRODUCT_REPORT_KEYS.has(item.key))
+        .filter((item) => !isReportExcludedForSector(item.key, companySectorCategory))
         .flatMap((item) => {
           if (companySectorCategory !== '42' || moduleKey !== 'customers') return [item];
           const split = WHOLESALE_CUSTOMERS_SPLIT_REPORT_OPTIONS[item.key];

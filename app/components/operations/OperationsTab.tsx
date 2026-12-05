@@ -60,7 +60,11 @@ import CapTableView from '../cap-table/CapTableView';
 import { getSdeSectorBenchmarks } from '@/lib/sde-sector-benchmarks';
 import { getSectorMockProfile } from '@/lib/operations/sector-mock-data';
 import { getModuleLabel, isLoansDefaultEnabledForCompany, mapModuleToDataType, resolveModuleKey, type OpsDataType } from '@/lib/operations/module-registry';
-import { getOperationalHubDefaultModuleKeys, getOperationalHubDefaultReportsForModule } from '@/lib/operations/operational-hub-layout';
+import {
+  getOperationalHubDefaultModuleKeys,
+  getOperationalHubDefaultReportsForModule,
+  isReportExcludedForSector,
+} from '@/lib/operations/operational-hub-layout';
 import {
   getOperationalHubReportOrder,
   orderOperationalHubReports,
@@ -70,6 +74,7 @@ import {
 } from '@/lib/operations/operational-hub-overlay';
 import {
   getAssignedCompanyCatalogReports,
+  getCompanyReportTemplate,
   isAtlanticPrecisionCompany,
   isCogentScientificCompany,
   isCompanySpecificReportForSector,
@@ -1636,14 +1641,16 @@ export default function OperationsTab({
     const sector = String(industrySectorCategory || '').trim();
     const moduleKey = resolveModuleKey(String(activeTab || '').trim());
     if (sector !== '32' || !['sales', 'customers', 'inventory'].includes(moduleKey)) return true;
-    if (assignedCompanyReportKeySet.has(sectionKey)) return true;
+    if (assignedCompanyReportKeySet.has(sectionKey)) {
+      return getCompanyReportTemplate(sectionKey)?.tabKey === moduleKey;
+    }
     const moduleReports = getOperationalHubDefaultReportsForModule(moduleKey, sector);
     if (moduleReports.length === 0) return true;
     return moduleReports.some((report) => report.key === sectionKey);
   };
 
   const isSectionEnabled = (sectionKey: string): boolean => {
-    if (!isSectionAllowedForActiveModule(sectionKey)) {
+    if (!isSectionAllowedForActiveModule(sectionKey) || isReportExcludedForSector(sectionKey, industrySectorCategory)) {
       return false;
     }
     if (
@@ -6422,6 +6429,7 @@ export default function OperationsTab({
 
             {!isRetailSalesLanguage &&
               !isAtlanticCompany &&
+              isSalesAnalyticsTab &&
               assignedCompanyReportKeySet.has('customersSalesForecast') &&
               isSectionEnabled('customersSalesForecast') && (
               <OperationalReportPanel

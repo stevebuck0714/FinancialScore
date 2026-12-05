@@ -89,6 +89,13 @@ const DATA_TYPE_GROUP: Record<string, string> = {
   inventory: 'Inventory',
 };
 
+// Staffing (sector 56) AP reports; no other sector offers or renders them.
+const STAFFING_ONLY_REPORT_KEYS = new Set(['apVendorSpend', 'apAccruedPayrollLiabilities', 'apExpenseRunRate']);
+
+export function isReportExcludedForSector(reportKey: string, sectorCategory?: string | null): boolean {
+  return STAFFING_ONLY_REPORT_KEYS.has(reportKey) && String(sectorCategory || '').trim() !== '56';
+}
+
 export const RETAIL_ONLY_PRODUCT_REPORT_KEYS = new Set([
   'productsRetailForecasting',
   'productsMerchandiseProfitability',
