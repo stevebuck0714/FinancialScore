@@ -3848,6 +3848,7 @@ export async function GET(request: NextRequest) {
                 ? 'ap-books-anchor-v5-voucher-overstatement-gate'
                 : null,
               cacheType === 'customers' ? CUSTOMER_CONCENTRATION_CACHE_VERSION : null,
+              cacheType === 'inventory' ? 'inventory-balance-sheet-fallback-v2' : null,
               cacheType === 'customers' ? CUSTOMER_REVENUE_SOURCE_VERSION : null,
               cacheType === 'customers' ? CUSTOMER_WIP_SOURCE_VERSION : null,
               cacheType === 'customers' ? 'customers-display-names-items-v4-infor-invoice-lines' : null,
@@ -11741,6 +11742,50 @@ export async function GET(request: NextRequest) {
               valueSource: 'BALANCE_SHEET',
             },
           });
+        }
+        if (!latestInventoryBySku.length && !balanceSheetInventoryAvailable) {
+          const monthlyBalanceRows = await prisma.monthlyFinancial.findMany({
+            where: {
+              companyId,
+              monthDate: {
+                gte: new Date(Date.UTC(inventoryEndUtcDay.getUTCFullYear() - 1, inventoryEndUtcDay.getUTCMonth(), 1)),
+                lte: inventoryEndUtcDay,
+              },
+            },
+            select: { monthDate: true, inventory: true, cogsTotal: true, createdAt: true },
+            orderBy: [{ monthDate: 'asc' }, { createdAt: 'asc' }],
+          });
+          // Later uploads of the same month replace earlier ones.
+          const monthlyByMonth = new Map<string, { monthDate: Date; inventory: number; cogsTotal: number }>();
+          monthlyBalanceRows.forEach((row) => {
+            monthlyByMonth.set(row.monthDate.toISOString().slice(0, 7), {
+              monthDate: row.monthDate,
+              inventory: Number(row.inventory || 0),
+              cogsTotal: Number(row.cogsTotal || 0),
+            });
+          });
+          const monthlyPoints = [...monthlyByMonth.values()].slice(-12);
+          if (monthlyPoints.some((row) => row.inventory !== 0)) {
+            const avgMonthlyInventory =
+              monthlyPoints.reduce((sum, row) => sum + row.inventory, 0) / monthlyPoints.length;
+            const trailingCogs = monthlyPoints.reduce((sum, row) => sum + row.cogsTotal, 0);
+            return cacheOperationalPayload({
+              records: [],
+              trend: monthlyPoints.map((row) => ({ snapshotDate: row.monthDate, assetValue: row.inventory, qtyOnHand: 0 })),
+              unitCostHistory,
+              summary: {
+                totalValue: monthlyPoints[monthlyPoints.length - 1].inventory,
+                itemCount: 0,
+                topItems: [],
+                top5InventoryValue: 0,
+                totalObsolescenceExposure: 0,
+                inventoryTurnover:
+                  trailingCogs > 0 && avgMonthlyInventory > 0 ? trailingCogs / avgMonthlyInventory : null,
+                inventoryAgingLoaded: includeInventoryAging,
+                valueSource: 'BALANCE_SHEET',
+              },
+            });
+          }
         }
         if (!latestInventoryBySku.length) {
           return cacheOperationalPayload({
