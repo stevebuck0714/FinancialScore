@@ -169,6 +169,12 @@ export async function GET(request: NextRequest) {
           months: historyMonths.map((entry) => ({ month: entry.label, amount: row.byMonth.get(entry.key) || 0 })),
         }))
         .sort((a, b) => b.totalPaid - a.totalPaid);
+      const totalPaid = paymentHistory.reduce((sum, row) => sum + row.totalPaid, 0);
+      const concentration = paymentHistory.slice(0, 10).map((row) => ({
+        vendorName: row.vendorName,
+        spend: row.totalPaid,
+        sharePct: totalPaid ? (row.totalPaid / totalPaid) * 100 : 0,
+      }));
       return NextResponse.json({
         year: currentYear,
         asOf: today,
@@ -179,7 +185,7 @@ export async function GET(request: NextRequest) {
         ).sort((a, b) => b.purchaseYtd - a.purchaseYtd),
         itemVolumePricing: [],
         paymentHistory,
-        concentration: [],
+        concentration,
         priceChanges: [],
         spendByItemCategory: [...spendCategories.entries()]
           .map(([category, spend]) => ({ category, spend }))
