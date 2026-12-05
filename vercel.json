@@ -93,6 +93,10 @@
       "schedule": "*/15 * * * *"
     },
     {
+      "path": "/api/cron/resume-infor-pending-transforms",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/api/cron/refresh-quickbooks-tokens",
       "schedule": "15 2 * * *"
     },

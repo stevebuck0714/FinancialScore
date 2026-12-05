@@ -2,7 +2,7 @@ import prisma from '@/lib/prisma';
 
 const PENDING_TRANSFORM_REPLAY_MODE = 'pending_transform_replay';
 const PENDING_TRANSFORM_ROUTE = '/api/infor-m3/operational-transform-pending';
-const STALLED_AFTER_MS = 3 * 60_000;
+const STALLED_AFTER_MS = 2 * 60_000;
 const DISPATCH_WAIT_MS = 10_000;
 
 /**
