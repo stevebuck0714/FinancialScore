@@ -1636,6 +1636,7 @@ export default function OperationsTab({
     const sector = String(industrySectorCategory || '').trim();
     const moduleKey = resolveModuleKey(String(activeTab || '').trim());
     if (sector !== '32' || !['sales', 'customers', 'inventory'].includes(moduleKey)) return true;
+    if (assignedCompanyReportKeySet.has(sectionKey)) return true;
     const moduleReports = getOperationalHubDefaultReportsForModule(moduleKey, sector);
     if (moduleReports.length === 0) return true;
     return moduleReports.some((report) => report.key === sectionKey);
@@ -6419,7 +6420,10 @@ export default function OperationsTab({
               </OperationalReportPanel>
             )}
 
-            {!isRetailSalesLanguage && !isAtlanticCompany && isSectionEnabled('customersSalesForecast') && (
+            {!isRetailSalesLanguage &&
+              !isAtlanticCompany &&
+              assignedCompanyReportKeySet.has('customersSalesForecast') &&
+              isSectionEnabled('customersSalesForecast') && (
               <OperationalReportPanel
                 reportKey="customersSalesForecast"
                 canReorder={canManageReportLayout}

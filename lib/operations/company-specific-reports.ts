@@ -1,4 +1,7 @@
+import { SECTOR_CATEGORIES } from '@/data/industrySectors';
 import { parseAssignedCompanyReports, parseOperationalHubConfig } from '@/lib/operations/operational-hub-overlay';
+
+const ALL_SECTOR_CATEGORIES = SECTOR_CATEGORIES.map((sector) => String(sector.code));
 
 export type CompanyReportTemplate = {
   key: string;
@@ -24,6 +27,13 @@ export const COGENT_SCIENTIFIC_COMPANY_IDS = new Set([
 ]);
 
 export const COMPANY_REPORT_CATALOG: CompanyReportTemplate[] = [
+  {
+    key: 'customersSalesForecast',
+    label: 'Customer Sales Forecast',
+    tabKey: 'sales',
+    group: 'Sales',
+    sectorCategories: ALL_SECTOR_CATEGORIES,
+  },
   {
     key: 'salesPipelineSummary',
     label: 'Talent Overview',
@@ -592,6 +602,9 @@ function catalogVisibleForCompany(
   // Atlantic's former Performance page has no standalone report definition:
   // it only renders generic product widgets. Do not offer or restore it.
   if (report.key === 'productsPerformance' && isAtlanticPrecisionCompany(args.companyId, args.companyName)) {
+    return false;
+  }
+  if (report.key === 'customersSalesForecast' && isAtlanticPrecisionCompany(args.companyId, args.companyName)) {
     return false;
   }
   if (ATLANTIC_ONLY_VENDOR_REPORT_KEYS.has(report.key) || ATLANTIC_ONLY_GROUP_REPORT_KEYS.has(report.key)) {
