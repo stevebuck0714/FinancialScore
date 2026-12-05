@@ -26,6 +26,11 @@ export const COGENT_SCIENTIFIC_COMPANY_IDS = new Set([
   'cmowy17lw0000ig04fz6rq4zv',
 ]);
 
+export const FIVE_GENERATION_BAKERS_COMPANY_IDS = new Set([
+  // Production 5 Generation Bakers
+  'cmq6pjenb0001l5049udok08d',
+]);
+
 export const COMPANY_REPORT_CATALOG: CompanyReportTemplate[] = [
   {
     key: 'customersSalesForecast',
@@ -565,6 +570,15 @@ export function isCogentScientificCompany(
   return name.includes('cogent');
 }
 
+export function isFiveGenerationBakersCompany(
+  companyId?: string | null,
+  companyName?: string | null
+): boolean {
+  if (FIVE_GENERATION_BAKERS_COMPANY_IDS.has(String(companyId || '').trim())) return true;
+  const name = String(companyName || '').trim().toLowerCase();
+  return name.includes('5 generation bakers');
+}
+
 export function isCompanySpecificReportKey(reportKey: string): boolean {
   return COMPANY_REPORT_KEY_SET.has(String(reportKey || '').trim());
 }
@@ -631,6 +645,9 @@ function grandfatherAssignedReportKeys(args: {
   }
   if (isCogentScientificCompany(args.companyId, args.companyName)) {
     COGENT_ONLY_REPORTS.forEach((report) => keys.push(report.key));
+  }
+  if (isFiveGenerationBakersCompany(args.companyId, args.companyName)) {
+    keys.push('customersSalesForecast');
   }
   return keys;
 }
