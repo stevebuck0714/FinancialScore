@@ -69,9 +69,9 @@ function parseTaskPayload(value: unknown): PendingTaskPayload | null {
 }
 
 function getBatchSizeForAttempt(attemptNo: number): number {
-  if (attemptNo <= 1) return 5;
-  if (attemptNo === 2) return 3;
-  return 1;
+  if (attemptNo <= 1) return 1000;
+  if (attemptNo === 2) return 500;
+  return 200;
 }
 
 function getBackoffMs(attemptNo: number): number {
@@ -162,47 +162,31 @@ async function repairPreviouslySkippedGuardCompleteness(prisma: any, runId: stri
 }
 
 async function completeTasksWithNoPendingCompleteness(prisma: any, runId: string, companyId: string): Promise<number> {
-  const tasks = await prisma.inforSyncTask.findMany({
-    where: {
-      runId,
-      companyId,
-      status: { in: ['pending', 'leased'] },
-    },
-    select: {
-      id: true,
-      payload: true,
-    },
-    take: 5000,
-  });
-
-  let completedTasks = 0;
-  for (const task of tasks) {
-    const payload = parseTaskPayload(task.payload);
-    if (!payload) continue;
-    const remainingRows = await prisma.$queryRaw<Array<{ pending: number }>>`
-      SELECT COUNT(*)::int AS pending
-      FROM "InforRawCompleteness"
-      WHERE platform = 'INFOR_M3'
-        AND "companyId" = ${companyId}
-        AND "syncRunId" = ${payload.sourceSyncRunId}
-        AND "businessDate" = ${new Date(`${payload.businessDateIso}T00:00:00.000Z`)}
-        AND "isComplete" = false
-        AND COALESCE("statusMessage", '') NOT LIKE 'raw_missing:%'
-    `;
-    if (Number(remainingRows[0]?.pending || 0) > 0) continue;
-    await prisma.inforSyncTask.updateMany({
-      where: { id: task.id, status: { in: ['pending', 'leased'] } },
-      data: {
-        status: 'done',
-        finishedAt: new Date(),
-        lastError: null,
-        leaseOwner: null,
-        leaseExpiresAt: null,
-      },
-    });
-    completedTasks += 1;
-  }
-  return completedTasks;
+  const completed = await prisma.$executeRaw`
+    UPDATE "InforSyncTask" t
+    SET status = 'done',
+        "finishedAt" = NOW(),
+        "updatedAt" = NOW(),
+        "lastError" = NULL,
+        "leaseOwner" = NULL,
+        "leaseExpiresAt" = NULL
+    WHERE t."runId" = ${runId}
+      AND t."companyId" = ${companyId}
+      AND t.status IN ('pending', 'leased')
+      AND COALESCE(t.payload->>'sourceSyncRunId', '') <> ''
+      AND COALESCE(t.payload->>'businessDateIso', '') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+      AND NOT EXISTS (
+        SELECT 1
+        FROM "InforRawCompleteness" rc
+        WHERE rc.platform = 'INFOR_M3'
+          AND rc."companyId" = t."companyId"
+          AND rc."syncRunId" = t.payload->>'sourceSyncRunId'
+          AND rc."businessDate" = (t.payload->>'businessDateIso')::date::timestamp
+          AND rc."isComplete" = false
+          AND COALESCE(rc."statusMessage", '') NOT LIKE 'raw_missing:%'
+      )
+  `;
+  return Number(completed || 0);
 }
 
 async function resolveAuthorizedCompany(
