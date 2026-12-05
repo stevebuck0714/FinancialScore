@@ -611,25 +611,27 @@ export default function SiteAdminDashboard(props: any) {
   const resumeInforPostProcessing = async (companyId: string) => {
     try {
       setReplayingInforPostProcessingCompanyId(companyId);
-      const response = await fetch('/api/infor-m3/operational-transform-pending', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          companyId,
-          maxDaysPerTick: 1,
-          requeueFailed: true,
-        }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data?.ok) {
-        throw new Error(data?.details || data?.error || 'Failed to resume Infor post-processing.');
-      }
+      let data: any = null;
+      do {
+        const response = await fetch('/api/infor-m3/operational-transform-pending', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            companyId,
+            maxDaysPerTick: 1,
+            requeueFailed: true,
+          }),
+        });
+        data = await response.json().catch(() => ({}));
+        if (!response.ok || !data?.ok) {
+          throw new Error(data?.details || data?.error || 'Failed to resume Infor post-processing.');
+        }
+        if (!data?.done && Number(data?.pendingRemaining || 0) > 0) {
+          await new Promise((resolve) => setTimeout(resolve, 750));
+        }
+      } while (!data?.done && Number(data?.pendingRemaining || 0) > 0);
       await checkInforM3Status?.(companyId);
-      alert(
-        data?.done
-          ? 'Infor post-processing completed.'
-          : `Infor post-processing resumed. ${Number(data?.pendingRemaining || 0).toLocaleString('en-US')} date(s) remain.`
-      );
+      alert(data?.done ? 'Infor post-processing completed.' : 'Infor post-processing paused with retryable dates remaining.');
     } catch (error: any) {
       alert(`Failed to resume Infor post-processing: ${error?.message || 'Unknown error'}`);
     } finally {
