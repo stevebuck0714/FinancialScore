@@ -8,6 +8,7 @@ import {
 } from '@/lib/infor-m3/async-run-state';
 import { hasPendingFinancialMappingRebuildRuns, isInforSyncQueueEnabled, processQueueTick } from '@/lib/infor-m3/sync-queue';
 import { processPendingInforRawTransforms } from '@/lib/infor-m3/operational-sync';
+import { resumeStalledPendingTransformReplays } from '@/lib/infor-m3/pending-transform-watchdog';
 import { warmDailyExecutiveBriefingCache } from '@/lib/pulse/exec-briefing-warmup';
 
 export const dynamic = 'force-dynamic';
@@ -393,6 +394,11 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     const workerSecret = cronSecret || 'dev-worker';
+    try {
+      await resumeStalledPendingTransformReplays(request.url);
+    } catch (error) {
+      console.error('Failed to resume stalled Infor pending transform replays:', error);
+    }
     const shouldDrainQueue = isInforSyncQueueEnabled() || await hasPendingFinancialMappingRebuildRuns();
     if (shouldDrainQueue) {
       const queued = await processQueueTick(request.url, workerSecret);

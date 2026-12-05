@@ -13,21 +13,9 @@ const LEASE_TIMEOUT_MS = 270_000;
 const TASK_TIMEOUT_MS = 240_000;
 
 function continuePendingTransformReplay(request: NextRequest, companyId: string): void {
-  const workerSecret = String(process.env.CRON_SECRET || '').trim();
-  if (!workerSecret) return;
   after(async () => {
-    try {
-      await fetch(request.nextUrl.toString(), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-infor-sync-worker-secret': workerSecret,
-        },
-        body: JSON.stringify({ companyId, maxDaysPerTick: 1, requeueFailed: true }),
-      });
-    } catch (error) {
-      console.error('Failed to continue pending Infor transform replay:', error);
-    }
+    const { dispatchPendingTransformReplay } = await import('@/lib/infor-m3/pending-transform-watchdog');
+    await dispatchPendingTransformReplay(request.url, companyId);
   });
 }
 
