@@ -728,6 +728,36 @@ function joinErrorDetails(errors: unknown, fallback: string): string {
   return fallback;
 }
 
+function isTransientDatabasePoolError(details: unknown): boolean {
+  const message = String(details || '').toLowerCase();
+  return (
+    message.includes('timed out fetching a new connection from the connection pool') ||
+    message.includes('connection pool timeout') ||
+    message.includes('p2024')
+  );
+}
+
+/**
+ * Snapshot hydration runs after raw ingestion. A brief connection-pool spike
+ * must not fail an otherwise complete historical load.
+ */
+async function transformInforM3RawRunWithPoolRetry(
+  params: Parameters<typeof transformInforM3RawRun>[0]
+): Promise<Awaited<ReturnType<typeof transformInforM3RawRun>>> {
+  const attempts = 3;
+  let latest: Awaited<ReturnType<typeof transformInforM3RawRun>> | null = null;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    latest = await transformInforM3RawRun(params);
+    if (latest.success || !isTransientDatabasePoolError(joinErrorDetails(latest.errors, ''))) {
+      return latest;
+    }
+    if (attempt < attempts) {
+      await new Promise<void>((resolve) => setTimeout(resolve, attempt * 1_500));
+    }
+  }
+  return latest!;
+}
+
 async function recordTaskAttemptStarted(
   task: QueueTaskRecord & { run: QueueRunRecord },
   attemptNo: number,
@@ -2035,7 +2065,7 @@ async function processTask(
           const pendingOrLeased = Number(row?.pendingOrLeased || 0);
           const failed = Number(row?.failed || 0);
           if (pendingOrLeased === 0 && failed === 0) {
-            const transformed = await transformInforM3RawRun({
+            const transformed = await transformInforM3RawRunWithPoolRetry({
               companyId: task.companyId,
               syncRunId: task.runId,
               frequency: resolveTransformFrequency(task.run),
@@ -2131,7 +2161,7 @@ async function processTask(
       const tf = resolveTransformFrequency(task.run);
       for (const row of incompleteRows) {
         const businessDateIso = new Date(row.businessDate).toISOString().slice(0, 10);
-        const transformed = await transformInforM3RawRun({
+        const transformed = await transformInforM3RawRunWithPoolRetry({
           companyId: task.companyId,
           syncRunId: task.runId,
           frequency: tf,

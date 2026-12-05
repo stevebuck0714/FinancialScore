@@ -585,6 +585,7 @@ export default function SiteAdminDashboard(props: any) {
   const [siteAdminCreateBusy, setSiteAdminCreateBusy] = React.useState(false);
   const [siteAdminCreateError, setSiteAdminCreateError] = React.useState<string | null>(null);
   const [historicalRebuildRanges, setHistoricalRebuildRanges] = React.useState<Record<string, { startDate: string; endDate: string }>>({});
+  const [replayingInforPostProcessingCompanyId, setReplayingInforPostProcessingCompanyId] = React.useState<string | null>(null);
   const getHistoricalRebuildRange = (companyId: string) =>
     historicalRebuildRanges[companyId] || { startDate: '', endDate: '' };
   const setHistoricalRebuildRange = (companyId: string, patch: Partial<{ startDate: string; endDate: string }>) =>
@@ -606,6 +607,34 @@ export default function SiteAdminDashboard(props: any) {
       return;
     }
     queueInforLedgerHistoryRebuild?.(company.id, site, ledger, range.startDate, range.endDate);
+  };
+  const resumeInforPostProcessing = async (companyId: string) => {
+    try {
+      setReplayingInforPostProcessingCompanyId(companyId);
+      const response = await fetch('/api/infor-m3/operational-transform-pending', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          companyId,
+          maxDaysPerTick: 1,
+          requeueFailed: true,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data?.ok) {
+        throw new Error(data?.details || data?.error || 'Failed to resume Infor post-processing.');
+      }
+      await checkInforM3Status?.(companyId);
+      alert(
+        data?.done
+          ? 'Infor post-processing completed.'
+          : `Infor post-processing resumed. ${Number(data?.pendingRemaining || 0).toLocaleString('en-US')} date(s) remain.`
+      );
+    } catch (error: any) {
+      alert(`Failed to resume Infor post-processing: ${error?.message || 'Unknown error'}`);
+    } finally {
+      setReplayingInforPostProcessingCompanyId((current) => (current === companyId ? null : current));
+    }
   };
   React.useEffect(() => {
     let isMounted = true;
@@ -984,6 +1013,28 @@ export default function SiteAdminDashboard(props: any) {
             }}
           >
             {status.state === 'failed' ? 'Error' : 'Alert'}: {status.lastError}
+          </div>
+        )}
+        {status.state === 'failed' && isAutoChunkedBackfill && (
+          <div style={{ marginTop: '6px' }}>
+            <button
+              type="button"
+              onClick={() => resumeInforPostProcessing(companyId)}
+              disabled={replayingInforPostProcessingCompanyId === companyId}
+              title="Retries only incomplete raw-data transformations. It does not rerun the completed source-data backfill."
+              style={{
+                padding: '6px 10px',
+                background: replayingInforPostProcessingCompanyId === companyId ? '#cbd5e1' : '#0f766e',
+                color: 'white',
+                border: 'none',
+                borderRadius: '6px',
+                fontSize: '11px',
+                fontWeight: 700,
+                cursor: replayingInforPostProcessingCompanyId === companyId ? 'not-allowed' : 'pointer',
+              }}
+            >
+              {replayingInforPostProcessingCompanyId === companyId ? 'Resuming…' : 'Resume Post-Processing'}
+            </button>
           </div>
         )}
         {queueSignals && (
