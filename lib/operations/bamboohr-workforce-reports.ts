@@ -281,7 +281,6 @@ export type BambooHrWorkforceReportSnapshot = {
     billRateLevelRows: GroupRow[];
     billRateLevelByMarketRows: BillRateLevelByMarketRow[];
     estimatedBillableEconomicsByEmployee: EstimatedBillableEconomicsRow[];
-    roleProfitability?: RoleProfitabilityRow[];
     unavailableReports: string[];
   };
   unitEconomics: {
@@ -870,20 +869,6 @@ function buildEmployeeBillRateMatches(
       };
     })
     .filter((row): row is EmployeeBillRateMatch => Boolean(row));
-}
-
-/** BambooHR "company pays" benefit amounts are monthly; plan rows repeat the same amount per benefit. */
-function monthlyCompanyBenefitsByEmployee(workforceMetrics: WorkforceMetrics): Map<string, number> {
-  const seen = new Set<string>();
-  const totals = new Map<string, number>();
-  for (const enrollment of workforceMetrics.benefitsParticipation?.detail.enrollments || []) {
-    if (enrollment.companyContribution == null) continue;
-    const key = `${enrollment.employeeId}|${enrollment.benefit}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    totals.set(enrollment.employeeId, (totals.get(enrollment.employeeId) || 0) + enrollment.companyContribution);
-  }
-  return totals;
 }
 
 function buildRoleProfitabilityRows(
@@ -1509,9 +1494,6 @@ function buildPayload(
       billRateLevelRows: groupEmployees(employees, (employee) => employee.billRateLevel),
       billRateLevelByMarketRows: buildBillRateLevelByMarketRows(employees),
       estimatedBillableEconomicsByEmployee,
-      roleProfitability: numericBillRatesAvailable
-        ? buildRoleProfitabilityRows(employees, billRateMatches, monthlyCompanyBenefitsByEmployee(workforceMetrics))
-        : [],
       unavailableReports: numericBillRatesAvailable
         ? []
         : [
@@ -1685,6 +1667,7 @@ export type RoleProfitabilityMonthRow = RoleProfitabilityRow & { month: string; 
 type EmployeeHistorySource = { employee: EmployeeRow; detail: Record<string, unknown>; tables: Record<string, TableRow[]> };
 
 export const ROLE_PROFITABILITY_HISTORY_MONTHS = 12;
+/** BambooHR "company pays" benefit amounts are monthly. */
 const COMPANY_BENEFIT_CONTRIBUTION_FIELDS = ['5030.4', '5033.4', '4416.4', '4460.4', '4413.4', '4414.4', '4539.4', '4540.4'];
 
 export function roleProfitabilityHistoryStart(today: string): string {

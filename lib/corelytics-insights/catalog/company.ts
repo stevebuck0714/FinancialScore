@@ -4,6 +4,8 @@ import type { CatalogDataset, CatalogField, CatalogFieldType } from './types';
 
 const SAFE_FIELD = /^[A-Za-z][A-Za-z0-9_]{0,62}$/;
 const RESERVED_FIELDS = new Set(['companyId', 'datasetId', 'recordDate', 'externalId', 'dataMode']);
+/** Replaced by a better dataset; kept runnable for saved reports but not offered to the planner. */
+const SUPERSEDED_DATASET_KEYS = new Set(['bamboohr.revenue_billables_role_profitability']);
 
 type StoredColumn = { name?: unknown; description?: unknown; type?: unknown };
 type StoredSchema = { dimensions?: unknown; measures?: unknown; attributes?: unknown };
@@ -81,7 +83,7 @@ export function operationalDatasetToCatalog(row: {
     },
     supportsAggregate: true,
     supportsDetail: true,
-    listed: true,
+    listed: !SUPERSEDED_DATASET_KEYS.has(row.datasetKey),
     freshness: { kind: 'operational_dataset', datasetId: row.id },
   };
 }
