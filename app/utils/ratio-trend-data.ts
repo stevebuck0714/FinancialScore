@@ -60,6 +60,41 @@ const formatMonth = (monthValue: unknown): string => {
   return `${month}-${year}`;
 };
 
+/** The `MM-YYYY` key ratios use for a monthly row, from its UTC month start. */
+export function ratioMonthKey(row: MonthlyDataRow): string {
+  return formatMonth((row as any).monthDate) || formatMonth((row as any).date) || formatMonth(row.month);
+}
+
+export type BalanceSheetPosition = {
+  cash: number;
+  inventory: number;
+  tca: number;
+  tcl: number;
+  fixedAssets: number;
+  totalAssets: number;
+  ltDebt: number;
+  totalLiabilities: number;
+  equity: number;
+};
+
+/** Point-in-time balance sheet totals, falling back to component sums when a total is missing or understated. */
+export function balanceSheetPosition(row: MonthlyDataRow): BalanceSheetPosition {
+  const m = row as any;
+  const cash = toNumber(m.cash);
+  const ar = toNumber(m.ar);
+  const inventory = toNumber(m.inventory);
+  const otherCA = toNumber(m.otherCA);
+  const tca = toNumber(m.tca) || (cash + ar + inventory + otherCA);
+  const fixedAssets = toNumber(m.fixedAssets);
+  const otherNCA = toNumber(m.otherNCA);
+  const totalAssets = toNumber(m.totalAssets) || (tca + fixedAssets + otherNCA);
+  const tcl = Math.max(toNumber(m.tcl), toNumber(m.ap) + toNumber(m.otherCL) + toNumber(m.loc));
+  const ltDebt = toNumber(m.ltDebt || m.ltd);
+  const totalLiabilities = Math.max(toNumber(m.totalLiabilities || m.totalLiab), tcl + ltDebt + toNumber(m.otherLTL));
+  const equity = toNumber(m.equity || m.totalEquity) || (totalAssets - totalLiabilities);
+  return { cash, inventory, tca, tcl, fixedAssets, totalAssets, ltDebt, totalLiabilities, equity };
+}
+
 const hasLoadedFinancialData = (m: Record<string, unknown>): boolean => {
   const keys = [
     'revenue',
@@ -87,10 +122,7 @@ export function buildRatioTrendData(monthly: MonthlyDataRow[]): RatioTrendPoint[
       // Same order as Trends: derive from monthDate/date with UTC first.
       // Preferring row.month is unsafe — page.tsx normalizeMonthLabel still uses
       // local getMonth() and can already mislabel July as 06-YYYY.
-      const formattedMonth =
-        formatMonth((row as any).monthDate) ||
-        formatMonth((row as any).date) ||
-        formatMonth(row.month);
+      const formattedMonth = ratioMonthKey(row);
       return {
         row,
         month: formattedMonth,
@@ -125,29 +157,7 @@ export function buildRatioTrendData(monthly: MonthlyDataRow[]): RatioTrendPoint[
     const month = entry.month;
 
     // Point-in-time balance sheet values for liquidity and leverage ratios.
-    const cash = toNumber((m as any).cash);
-    const ar = toNumber((m as any).ar);
-    const inventory = toNumber((m as any).inventory);
-    const otherCA = toNumber((m as any).otherCA);
-    const tca = toNumber((m as any).tca) || (cash + ar + inventory + otherCA);
-
-    const fixedAssets = toNumber((m as any).fixedAssets);
-    const otherNCA = toNumber((m as any).otherNCA);
-    const totalAssets = toNumber((m as any).totalAssets) || (tca + fixedAssets + otherNCA);
-
-    const ap = toNumber((m as any).ap);
-    const otherCL = toNumber((m as any).otherCL);
-    const locDebt = toNumber((m as any).loc);
-    const reportedTcl = toNumber((m as any).tcl);
-    const fallbackTcl = ap + otherCL + locDebt;
-    const tcl = Math.max(reportedTcl, fallbackTcl);
-
-    const ltDebt = toNumber((m as any).ltDebt || (m as any).ltd);
-    const otherLTL = toNumber((m as any).otherLTL);
-    const reportedTotalLiabilities = toNumber((m as any).totalLiabilities || (m as any).totalLiab);
-    const fallbackTotalLiabilities = tcl + ltDebt + otherLTL;
-    const totalLiabilities = Math.max(reportedTotalLiabilities, fallbackTotalLiabilities);
-    const equity = toNumber((m as any).equity || (m as any).totalEquity) || (totalAssets - totalLiabilities);
+    const { inventory, tca, tcl, fixedAssets, totalAssets, ltDebt, totalLiabilities, equity } = balanceSheetPosition(m);
 
     // LTM (Last Twelve Months) numerators and average denominators for activity / turnover
     // ratios. Activity ratios are annualized by definition: numerator = trailing 12-month sum,

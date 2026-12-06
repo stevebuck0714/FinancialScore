@@ -232,6 +232,7 @@ const QoeTransmittalLetter = dynamic(() => import('./components/valuation/QoeTra
 const ValuationEbitdaSection6Preview = dynamic(() => import('./components/valuation/ValuationEbitdaSection6Preview'), { ssr: false });
 const ValuationDcfSection7Preview = dynamic(() => import('./components/valuation/ValuationDcfSection7Preview'), { ssr: false });
 const DashboardView = dynamic(() => import('./components/DashboardView'), { ssr: false });
+const KpiSummaryView = dynamic(() => import('./components/KpiSummaryView'), { ssr: false });
 const FinancialScoreView = dynamic(() => import('./components/FinancialScoreView'), { ssr: false });
 import GoalsView from './components/GoalsView';
 import TrendAnalysisView from './components/TrendAnalysisView';
@@ -3754,6 +3755,7 @@ function FinancialScorePage() {
   const [newTeamMember, setNewTeamMember] = useState({name: '', email: '', phone: '', title: '', password: ''});
   
   const [kpiDashboardTab, setKpiDashboardTab] = useState<'all-ratios' | 'monthly-ratios'>('all-ratios');
+  const [kpiSectionTab, setKpiSectionTab] = useState<'summary' | 'custom'>('summary');
   
   // State - Subscription Pricing
   const [subscriptionMonthlyPrice, setSubscriptionMonthlyPrice] = useState<number | undefined>();
@@ -4707,6 +4709,7 @@ function FinancialScorePage() {
 
   // State - Custom Print Package
   const defaultPrintPackageSelections = {
+    kpiSummary: false,
     mda: false,
     monthlyRatios: false,
     workingCapital: false,
@@ -4734,6 +4737,7 @@ function FinancialScorePage() {
   };
   const [printPackageSelections, setPrintPackageSelections] = useState(defaultPrintPackageSelections);
   const defaultPrintPackageOrientations = {
+    kpiSummary: 'portrait',
     mda: 'portrait',
     monthlyRatios: 'portrait',
     workingCapital: 'landscape',
@@ -14928,6 +14932,9 @@ function FinancialScorePage() {
     // Build array of print instructions
     const printQueue: any[] = [];
     
+    if (printPackageSelections.kpiSummary) {
+      printQueue.push({ view: 'dashboard', kpiTab: 'summary', title: 'KPI Summary', orientation: printPackageOrientations.kpiSummary });
+    }
     if (printPackageSelections.mda) {
       printQueue.push({ view: 'mda', title: 'MD&A (Management Discussion & Analysis)', orientation: printPackageOrientations.mda });
     }
@@ -15255,6 +15262,10 @@ function FinancialScorePage() {
         setOperationsPrintConfig(null);
         setKpiDashboardTab(report.tab === 'monthly-ratios' ? 'monthly-ratios' : 'all-ratios');
         setCurrentView('kpis');
+      } else if (report.view === 'dashboard' && report.kpiTab) {
+        setOperationsPrintConfig(null);
+        setKpiSectionTab(report.kpiTab === 'custom' ? 'custom' : 'summary');
+        setCurrentView('dashboard');
       } else {
         setOperationsPrintConfig(null);
         setCurrentView(report.view as any);
@@ -22142,6 +22153,41 @@ function FinancialScorePage() {
       )}
 
       {currentView === 'dashboard' && selectedCompanyId && (
+        <div className="no-print" style={{ maxWidth: '1400px', margin: '0 auto', padding: '32px 32px 0' }}>
+          <div style={{ display: 'flex', gap: '8px', borderBottom: '2px solid #e2e8f0' }}>
+            {([['summary', 'KPI Summary'], ['custom', "Custom KPI's"]] as const).map(([tab, label]) => (
+              <button
+                key={tab}
+                onClick={() => setKpiSectionTab(tab)}
+                style={{
+                  padding: '12px 24px',
+                  background: 'none',
+                  color: kpiSectionTab === tab ? '#2751d0' : '#64748b',
+                  border: 'none',
+                  borderBottom: kpiSectionTab === tab ? '3px solid #2751d0' : '3px solid transparent',
+                  fontSize: '16px',
+                  fontWeight: '600',
+                  cursor: 'pointer',
+                  transition: 'all 0.2s'
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {currentView === 'dashboard' && selectedCompanyId && kpiSectionTab === 'summary' && (
+        <KpiSummaryView
+          monthly={monthly as any}
+          companyName={companyName || ''}
+          displayCurrency={companyDisplayCurrency}
+          locale={selectedCompany?.locale}
+        />
+      )}
+
+      {currentView === 'dashboard' && selectedCompanyId && kpiSectionTab === 'custom' && (
         <DashboardView
           monthly={monthly}
           trendData={trendData}
@@ -32084,6 +32130,16 @@ function FinancialScorePage() {
               <div style={{ padding: '10px', background: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
                 <div style={{ fontSize: '16px', fontWeight: '600', color: '#1e293b', marginBottom: '10px' }}>Financial Data Reports</div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', cursor: 'pointer', fontSize: '14px', color: '#475569' }}>
+                      <input type="checkbox" checked={printPackageSelections.kpiSummary} onChange={(e) => updatePrintSelection('kpiSummary', e.target.checked)} style={{ width: '16px', height: '16px', marginRight: '8px', cursor: 'pointer' }} />
+                      KPI Summary
+                    </label>
+                    <select value={printPackageOrientations.kpiSummary} onChange={(e) => updatePrintOrientation('kpiSummary', e.target.value as 'portrait' | 'landscape')} style={{ padding: '5px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', background: 'white', cursor: 'pointer' }}>
+                      <option value="portrait">Portrait</option>
+                      <option value="landscape">Landscape</option>
+                    </select>
+                  </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
                     <label style={{ display: 'flex', alignItems: 'center', cursor: 'pointer', fontSize: '14px', color: '#475569' }}>
                       <input type="checkbox" checked={printPackageSelections.mda} onChange={(e) => updatePrintSelection('mda', e.target.checked)} style={{ width: '16px', height: '16px', marginRight: '8px', cursor: 'pointer' }} />
