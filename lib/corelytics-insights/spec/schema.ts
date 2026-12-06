@@ -73,12 +73,45 @@ const baseSpec = {
   visualization: z.object({ type: visualizationTypeSchema }),
 };
 
+/**
+ * Another dataset joined onto the chart's dimension or period. Its rows only fill in
+ * keys the main dataset returned, so its filters cannot add rows to the chart.
+ */
+export const blendSchema = z.object({
+  dataset: fieldKey,
+  /** The blended dataset's field that matches the chart dimension; defaults to the same key. */
+  joinOn: fieldKey.optional(),
+  /** `as` renames the output column when two datasets share a field key. */
+  measures: z.array(measureSchema.extend({ as: fieldKey.optional() })).min(1).max(4),
+  filters: z.array(filterSchema).max(6).default([]),
+  /** Not inherited from the main spec: each dataset's dates mean different things. */
+  dateRange: dateRangeSchema.optional(),
+});
+
+export const calculationSchema = z.object({
+  key: fieldKey,
+  label: z.string().trim().min(1).max(120),
+  operator: z.enum(['add', 'subtract', 'multiply', 'divide']),
+  left: fieldKey,
+  right: z.union([fieldKey, z.number()]),
+  format: z.enum(['currency', 'unitCurrency', 'percent', 'number']).optional(),
+  chartType: z.enum(['line', 'bar', 'pie', 'table']).optional(),
+  axis: z.enum(['left', 'right']).optional(),
+  stackGroup: z.string().max(40).optional(),
+});
+
+export const MAX_OUTPUT_MEASURES = 10;
+
 export const aggregateSpecSchema = z.object({
   ...baseSpec,
   mode: z.literal('aggregate'),
   measures: z.array(measureSchema).min(1).max(6),
   dimensions: z.array(fieldKey).max(1).default([]),
   timeGrain: z.enum(['day', 'week', 'month', 'quarter', 'year']).optional(),
+  /** Descriptive columns looked up from the dimension value, such as the item name for a SKU. */
+  attributes: z.array(z.enum(['itemName'])).max(1).optional(),
+  blends: z.array(blendSchema).max(3).optional(),
+  calculations: z.array(calculationSchema).max(4).optional(),
   sort: z.array(sortSchema).max(4).default([]),
   limit: z.number().int().min(1).max(5000).optional(),
 });
@@ -97,6 +130,8 @@ export type VisualizationSpec = z.infer<typeof visualizationSpecSchema>;
 export type AggregateSpec = z.infer<typeof aggregateSpecSchema>;
 export type DetailSpec = z.infer<typeof detailSpecSchema>;
 export type SpecMeasure = z.infer<typeof measureSchema>;
+export type SpecBlend = z.infer<typeof blendSchema>;
+export type SpecCalculation = z.infer<typeof calculationSchema>;
 export type SpecFilter = z.infer<typeof filterSchema>;
 export type SpecDateRange = z.infer<typeof dateRangeSchema>;
 export type SpecSort = z.infer<typeof sortSchema>;

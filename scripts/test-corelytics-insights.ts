@@ -26,7 +26,7 @@ async function main() {
   const { getCatalog, getCatalogDataset, getPlannerCatalog, FINANCIAL_DATASET_ID, CUSTOMER_ORDER_HISTORY_DATASET_ID, CUSTOMER_GROUP_ORDER_HISTORY_DATASET_ID } = await import('../lib/corelytics-insights/catalog');
   const { validateSpec } = await import('../lib/corelytics-insights/spec/validate');
   const { resolveRelativeWindow, resolveFixedWindow } = await import('../lib/corelytics-insights/engine/dates');
-  const { compileAggregateQuery, compileDetailQuery, compileFilterClauses } = await import('../lib/corelytics-insights/engine/sql');
+  const { compileAggregateQuery, compileDetailQuery, compileFilterClauses, containsNeedle, customerGroupSql } = await import('../lib/corelytics-insights/engine/sql');
   const { toLegacyPreviewPayload } = await import('../lib/corelytics-insights/engine/legacy-payload');
   const { convertLegacyConfig } = await import('../lib/corelytics-insights/spec/from-legacy');
   const { resolveDatasetDateRange } = await import('../lib/custom-reports/legacy-preview');
@@ -49,6 +49,10 @@ async function main() {
     assert.ok(model.has('companyId'), `${dataset.id}: ${dataset.table} has no companyId`);
     assert.ok(model.has('createdAt'), `${dataset.id}: ${dataset.table} has no createdAt for freshness`);
     for (const field of dataset.fields) {
+      if (field.resolver === 'customerGroup') {
+        assert.ok(model.has('customerId') && model.has('customerName'), `${dataset.id}: customer group needs customerId and customerName`);
+        continue;
+      }
       if (field.sqlExpression) continue;
       assert.ok(model.has(field.key), `${dataset.id}: ${dataset.table}.${field.key} does not exist`);
     }
@@ -179,6 +183,103 @@ async function main() {
   assert.equal(sql.values[0], 'company-123');
   assert.ok(sql.values.includes("%Acme'; DROP TABLE \"User\"; --%"), 'filter value is a bound parameter');
   assert.ok(!sql.text.includes('DROP TABLE'), 'filter value never appears in SQL text');
+  assert.equal(containsNeedle('customerGroup', 'Daikin Group'), 'Daikin', 'a trailing "group" is ignored for customer group filters');
+  assert.equal(containsNeedle('customerName', 'Daikin Group'), 'Daikin Group', 'other fields keep the full value');
+  const partMarginSpec = validateSpec({
+    specVersion: 1,
+    title: 'Gross margin by part',
+    dataset: 'part_margin',
+    mode: 'aggregate',
+    filters: [{ field: 'customerGroup', operator: 'contains', value: 'Daikin Group' }],
+    measures: [
+      { field: 'shippedValue', aggregation: 'sum', chartType: 'bar', axis: 'left' },
+      { field: 'grossMargin', aggregation: 'sum', chartType: 'bar', axis: 'left' },
+      { field: 'grossMarginPct', aggregation: 'avg', chartType: 'line', axis: 'right' },
+    ],
+    dimensions: ['itemSku'],
+    visualization: { type: 'combo' },
+    sort: [{ field: 'shippedValue', direction: 'desc' }],
+    limit: 20,
+  });
+  assert.ok(partMarginSpec.ok, `part margin combo validates: ${partMarginSpec.ok ? '' : partMarginSpec.errors.join('; ')}`);
+
+  // Customer group: every customer table gets the company's group as a query-time field.
+  for (const id of ['customer_orders', 'customer_order_history', 'customer_sales', 'customer_open_invoices', 'sales_invoice_headers', 'ar_transactions', 'ar_payments', 'customer_contracts', 'customer_cash_flow']) {
+    const field = getCatalogDataset(id)?.fields.find((item) => item.key === 'customerGroup');
+    assert.equal(field?.resolver, 'customerGroup', `${id} has a customer group field`);
+  }
+  const invoiceDataset = getCatalogDataset('customer_open_invoices')!;
+  assert.throws(() => compileFilterClauses(invoiceDataset, [{ field: 'customerGroup', operator: 'contains', value: 'Daikin' }]), /must be resolved/);
+  const resolvedInvoices = {
+    ...invoiceDataset,
+    fields: invoiceDataset.fields.map((field) => field.resolver ? { ...field, runtimeSql: customerGroupSql(new Map([['1319905', "Daikin's Group"]])) } : field),
+  };
+  const groupSql = compileAggregateQuery({
+    ...baseAggregate,
+    dataset: 'customer_open_invoices',
+    filters: [{ field: 'customerGroup', operator: 'contains', value: 'Daikin Group' }],
+    measures: [{ field: 'amountDueHome', aggregation: 'sum' }],
+    dimensions: ['customerGroup'],
+    sort: [],
+  } as any, resolvedInvoices, { companyId: 'company-123', window: null, windowField: null, frequency: null });
+  assert.ok(!groupSql.text.includes("Daikin's Group"), 'group names are bound parameters');
+  assert.ok(groupSql.values.includes(JSON.stringify({ '1319905': "Daikin's Group" })), 'the group map is one bound parameter');
+  assert.ok(groupSql.values.includes('%Daikin%'), 'group filters ignore a trailing "group"');
+
+  // Blends: other datasets joined on the chart dimension, plus calculations across them.
+  const daikinGroup = { field: 'customerGroup', operator: 'contains', value: 'Daikin Group' };
+  const blendedSpec = {
+    specVersion: 1,
+    title: 'Price vs SGP and vendor cost impact',
+    dataset: 'customer_contract_prices',
+    mode: 'aggregate',
+    filters: [daikinGroup],
+    measures: [{ field: 'contractPrice', aggregation: 'avg' }, { field: 'sgpPrice', aggregation: 'avg' }],
+    dimensions: ['itemSku'],
+    blends: [
+      { dataset: 'product_monthly_forecast', joinOn: 'itemSku', filters: [daikinGroup], dateRange: { type: 'fixed', start: '2026-01-01', end: '2026-12-31' }, measures: [{ field: 'forecastQty', aggregation: 'sum' }] },
+      { dataset: 'vendor_item_prices', measures: [{ field: 'costChange', aggregation: 'avg' }] },
+    ],
+    calculations: [
+      { key: 'priceVsSgp', label: 'Contract minus SGP', operator: 'subtract', left: 'contractPrice', right: 'sgpPrice', format: 'unitCurrency' },
+      { key: 'costImpact', label: 'Cost increase impact', operator: 'multiply', left: 'forecastQty', right: 'costChange', format: 'currency' },
+    ],
+    visualization: { type: 'table' },
+    sort: [{ field: 'costImpact', direction: 'desc' }],
+    limit: 20,
+  };
+  const blended = validateSpec(blendedSpec);
+  assert.ok(blended.ok, `blended spec validates: ${blended.ok ? '' : blended.errors.join('; ')}`);
+  const blendErrors = (input: Record<string, unknown>) => {
+    const validation = validateSpec({ ...blendedSpec, ...input });
+    return validation.ok ? [] : validation.errors;
+  };
+  assert.ok(blendErrors({ blends: [{ dataset: 'vendor_item_prices', measures: [{ field: 'nope', aggregation: 'avg' }] }], calculations: [], sort: [] })
+    .some((error) => error.startsWith('blends.0.measures.0.field')), 'blend fields are validated against the blended dataset');
+  assert.ok(blendErrors({ blends: [{ dataset: 'product_monthly_forecast', measures: [{ field: 'customerName', aggregation: 'count' }] }], calculations: [], sort: [] }).length === 0, 'blends may count text fields');
+  assert.ok(blendErrors({ blends: [{ dataset: 'customer_contract_prices', measures: [{ field: 'contractPrice', aggregation: 'avg' }] }], calculations: [], sort: [] })
+    .some((error) => error.includes('already a chart column')), 'blend output keys must be unique');
+  assert.ok(blendErrors({ calculations: [{ key: 'x', label: 'X', operator: 'add', left: 'missing', right: 1 }], sort: [] })
+    .some((error) => error.startsWith('calculations.0.left')), 'calculations reference chart measures');
+  assert.ok(blendErrors({ timeGrain: 'month' }).some((error) => error.startsWith('blends: join on either')), 'blends join on a dimension or a period, not both');
+  const ytdSpec = {
+    specVersion: 1,
+    title: 'YTD SGP vs actual',
+    dataset: 'product_monthly_forecast',
+    mode: 'aggregate',
+    measures: [{ field: 'sgpForecastQty', aggregation: 'sum' }, { field: 'actualQty', aggregation: 'sum' }],
+    dimensions: ['itemSku'],
+    attributes: ['itemName'],
+    calculations: [{ key: 'sgpVsActual', label: 'SGP minus actual', operator: 'subtract', left: 'sgpForecastQty', right: 'actualQty' }],
+    visualization: { type: 'table' },
+    sort: [{ field: 'sgpVsActual', direction: 'desc' }],
+  };
+  const ytd = validateSpec(ytdSpec);
+  assert.ok(ytd.ok, `item name attribute with a calculation validates: ${ytd.ok ? '' : ytd.errors.join('; ')}`);
+  assert.equal(validateSpec({ ...ytdSpec, dimensions: ['customerName'] }).ok, false, 'item names need a product SKU dimension');
+  assert.equal(validateSpec({ ...ytdSpec, sort: [{ field: 'itemName', direction: 'asc' }] }).ok, false, 'looked-up item names cannot be sorted');
+  assert.ok(blendErrors({ blends: [{ dataset: 'nope', measures: [{ field: 'x', aggregation: 'sum' }] }], calculations: [], sort: [] })
+    .some((error) => error.includes('unknown dataset')), 'blend datasets must exist');
   assert.ok(sql.text.includes('FROM "AROpenInvoiceSnapshot"'));
   assert.ok(sql.text.includes('SUM("days90plus")::double precision AS "days90plus"'));
   assert.ok(sql.text.includes('ORDER BY "days90plus" DESC'));

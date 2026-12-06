@@ -23,7 +23,21 @@ export function quoteIdentifier(name: string): Prisma.Sql {
 }
 
 export function fieldSql(field: CatalogField): Prisma.Sql {
+  if (field.runtimeSql) return Prisma.sql`(${field.runtimeSql})`;
+  if (field.resolver) throw new SpecCompileError(`${field.key} must be resolved before compiling`);
   return field.sqlExpression ? Prisma.raw(`(${field.sqlExpression})`) : quoteIdentifier(field.key);
+}
+
+/**
+ * Customer group per row: the company's group map looked up by customer number
+ * (leading zeros ignored, as in resolveCustomerGroup), else the customer's own name.
+ */
+export function customerGroupSql(groups: Map<string, string>): Prisma.Sql {
+  const map = JSON.stringify(Object.fromEntries(groups));
+  return Prisma.sql`COALESCE(
+    ${map}::jsonb ->> regexp_replace(TRIM(COALESCE("customerId"::text, '')), '^0+([0-9])', '\\1'),
+    NULLIF(TRIM("customerName"), '')
+  )`;
 }
 
 function requireField(dataset: CatalogDataset, key: string): CatalogField {
@@ -78,6 +92,13 @@ function comparisonValueSql(field: CatalogField, value: string | number): Prisma
   return Prisma.sql`${String(value)}::double precision`;
 }
 
+/** Users say "Daikin Group" for the group saved as "Daikin", so a trailing "group" is not part of the match. */
+export function containsNeedle(field: string, value: unknown): string {
+  const needle = String(value ?? '');
+  if (field !== 'customerGroup') return needle;
+  return needle.trim().replace(/\s+group$/i, '').trim() || needle;
+}
+
 export function compileFilterClauses(dataset: CatalogDataset, filters: SpecFilter[]): Prisma.Sql[] {
   return filters.map((filter) => {
     const field = requireField(dataset, filter.field);
@@ -85,7 +106,7 @@ export function compileFilterClauses(dataset: CatalogDataset, filters: SpecFilte
     const value = String(filter.value);
     switch (filter.operator) {
       case 'contains':
-        return Prisma.sql`${column}::text ILIKE ${`%${value}%`}`;
+        return Prisma.sql`${column}::text ILIKE ${`%${containsNeedle(filter.field, value)}%`}`;
       case 'contains_any': {
         const fields = (filter.fields?.length ? filter.fields : [filter.field]).map((key) => requireField(dataset, key));
         const clauses = fields.map((item) => Prisma.sql`${fieldSql(item)}::text ILIKE ${`%${value}%`}`);

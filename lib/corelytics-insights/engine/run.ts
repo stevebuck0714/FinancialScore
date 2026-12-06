@@ -6,7 +6,9 @@ import { benchmarkValuesByMonth, isBenchmarkField } from '@/lib/benchmarks/insig
 import { loadCompanyBenchmarkContext } from '@/lib/benchmarks/company-benchmarks';
 import { loadPrimaryVendorByItem } from '@/lib/operations/vendor-monthly-forecast-db';
 import { loadCustomerGroups, resolveCustomerGroup } from '@/lib/operations/customer-groups';
+import { loadItemNamesBySku } from '@/lib/operations/item-names';
 import { normalizeMonthQtyMap } from '@/lib/operations/product-revenue-forecast';
+import { resolveThroughMonth } from '@/lib/operations/product-ytd-gap';
 import { shiftMonth } from '@/lib/business-valuation/fiscal-years';
 import {
   buildDatasetDimensionChartPreview,
@@ -24,19 +26,24 @@ import {
   VENDOR_DUTIES_TARIFFS_DATASET_ID,
   VENDOR_MONTHLY_FORECAST_DATASET_ID,
   PRODUCT_SHIPMENTS_DATASET_ID,
+  PART_MARGIN_DATASET_ID,
   type CatalogDataset,
   type CatalogField,
 } from '../catalog';
 import { loadCompanyCatalog } from '../catalog/company';
-import type { AggregateSpec, DetailSpec, VisualizationSpec } from '../spec/schema';
+import { blendMeasureKey, blendSubSpec, isBlendedSpec, primaryOutputKeys, primarySpecOf, specBlends, specCalculations } from '../spec/blend';
+import type { AggregateSpec, DetailSpec, SpecCalculation, VisualizationSpec } from '../spec/schema';
 import { validateSpec } from '../spec/validate';
 import { estTodayAnchor, resolveFixedWindow, resolveRelativeWindow, toYmd, type DateWindow } from './dates';
 import { loadFreshness } from './freshness';
 import { specToLegacyConfig, usesLegacyBambooHr, usesLegacyProductDimension } from './legacy-bridge';
 import {
+  AGGREGATE_MAX_LIMIT,
   PERIOD_KEY,
   compileAggregateQuery,
   compileDetailQuery,
+  containsNeedle,
+  customerGroupSql,
   frequencyProbeQuery,
   maxDateQuery,
   type CompileContext,
@@ -152,7 +159,27 @@ function resolvedRange(window: DateWindow | null) {
   return window ? { start: toYmd(window.start), end: toYmd(window.end) } : null;
 }
 
-async function runTableSpec(spec: VisualizationSpec, dataset: CatalogDataset, companyId: string): Promise<EngineResult> {
+function specFieldKeys(spec: VisualizationSpec): Set<string> {
+  return new Set([
+    ...spec.filters.flatMap((filter) => [filter.field, ...(filter.fields || [])]),
+    ...spec.sort.map((item) => item.field),
+    ...(spec.mode === 'aggregate' ? [...spec.dimensions, ...spec.measures.map((measure) => measure.field)] : spec.columns),
+  ]);
+}
+
+/** A copy of the dataset whose computed fields carry this company's query-time SQL. */
+async function resolveRuntimeFields(spec: VisualizationSpec, dataset: CatalogDataset, companyId: string): Promise<CatalogDataset> {
+  const used = specFieldKeys(spec);
+  if (!dataset.fields.some((field) => field.resolver === 'customerGroup' && used.has(field.key))) return dataset;
+  const groupSql = customerGroupSql(await loadCustomerGroups(companyId));
+  return {
+    ...dataset,
+    fields: dataset.fields.map((field) => field.resolver === 'customerGroup' ? { ...field, runtimeSql: groupSql } : field),
+  };
+}
+
+async function runTableSpec(spec: VisualizationSpec, baseDataset: CatalogDataset, companyId: string): Promise<EngineResult> {
+  const dataset = await resolveRuntimeFields(spec, baseDataset, companyId);
   const frequency = await resolveFrequency(dataset, companyId, spec);
   const { window, field } = await resolveTableWindow(dataset, spec, companyId, frequency);
   const context: CompileContext = { companyId, window, windowField: field, frequency };
@@ -434,7 +461,7 @@ function matchesProductRevenueFilters(row: Record<string, unknown>, spec: Aggreg
     const fields = filter.operator === 'contains_any' ? filter.fields || [filter.field] : [filter.field];
     const values = fields.map((field) => row[field]);
     if (filter.operator === 'contains' || filter.operator === 'contains_any') {
-      const needle = String(filter.value).toLowerCase();
+      const needle = containsNeedle(filter.field, filter.value).toLowerCase();
       return values.some((value) => String(value ?? '').toLowerCase().includes(needle));
     }
     const value = values[0];
@@ -557,7 +584,7 @@ async function runCustomerGroupOrderHistorySpec(spec: AggregateSpec, dataset: Ca
   ]);
   const matches = (row: Record<string, unknown>) => spec.filters.every((filter) => {
     const value = String(row[filter.field] || '').toLowerCase();
-    return filter.operator === 'contains' ? value.includes(String(filter.value).toLowerCase()) : true;
+    return filter.operator === 'contains' ? value.includes(containsNeedle(filter.field, filter.value).toLowerCase()) : true;
   });
   const grouped = new Map<string, Array<{ orderId: string; contractValue: number }>>();
   lines.forEach((line) => {
@@ -628,16 +655,43 @@ async function runProductMonthlyForecastSpec(spec: AggregateSpec, dataset: Catal
     } satisfies ProductForecastMonth;
     });
   });
-  return aggregateMonthRows(spec, dataset, source, 'No product forecast matched this request.');
+  const comparesToActual = !spec.timeGrain
+    && spec.measures.some((measure) => measure.field === 'actualQty')
+    && spec.measures.some((measure) => measure.field !== 'actualQty');
+  if (!comparesToActual) return aggregateMonthRows(spec, dataset, source, 'No product forecast matched this request.');
+
+  // Same rule as the YTD gap report: totals stop at the last month with complete actuals.
+  type ForecastSettings = { year: number; dataThru: Date | null };
+  const settings: ForecastSettings[] = await prisma.$queryRaw<ForecastSettings[]>`
+    SELECT "year", "dataThru" FROM "ProductRevenueForecastSettings" WHERE "companyId" = ${companyId}
+  `.catch((): ForecastSettings[] => []);
+  const dataThruByYear = new Map(settings.map((row) => [Number(row.year), row.dataThru ? row.dataThru.toISOString().slice(0, 10) : null]));
+  const throughMonthByYear = new Map<number, number>();
+  const throughMonth = (year: number) => {
+    if (!throughMonthByYear.has(year)) throughMonthByYear.set(year, resolveThroughMonth({ year, dataThru: dataThruByYear.get(year) ?? null }));
+    return throughMonthByYear.get(year)!;
+  };
+  const complete = source.filter((row) => row.monthDate.getUTCMonth() + 1 <= throughMonth(row.monthDate.getUTCFullYear()));
+  const result = aggregateMonthRows(spec, dataset, complete, 'No product forecast matched this request.');
+  const cutoffs = Array.from(throughMonthByYear.entries()).filter(([, month]) => month < 12 && month > 0);
+  cutoffs.forEach(([year, month]) => {
+    result.meta.warnings.push(`${year} forecast and actual quantities are compared through ${MONTH_NAMES[month - 1]} ${year}, the last month with complete actuals.`);
+  });
+  return result;
 }
+
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 type MonthRow = { monthDate: Date } & Record<string, unknown>;
 
 /** A measure computed per group as SUM(numerator) / SUM(denominator), whatever aggregation is requested. */
 type RatioMeasures = Record<string, { numerator: string; denominator: string }>;
 
+/** A measure left blank for a group whose named field sums to zero (for example, margin with no cost on file). */
+type RequiredFields = Record<string, string>;
+
 /** Aggregates rows already expanded to one row per month (forecast reports store a month map per line). */
-function aggregateMonthRows(spec: AggregateSpec, dataset: CatalogDataset, source: MonthRow[], emptyWarning: string, ratios: RatioMeasures = {}): EngineResult {
+function aggregateMonthRows(spec: AggregateSpec, dataset: CatalogDataset, source: MonthRow[], emptyWarning: string, ratios: RatioMeasures = {}, required: RequiredFields = {}): EngineResult {
   let window: DateWindow | null = null;
   if (spec.dateRange?.type === 'fixed') window = resolveFixedWindow(spec.dateRange.start, spec.dateRange.end);
   else if (spec.dateRange?.type === 'relative' && source.length > 0) {
@@ -670,6 +724,11 @@ function aggregateMonthRows(spec: AggregateSpec, dataset: CatalogDataset, source
     if (spec.timeGrain) row[PERIOD_KEY] = periodStart(items[0].monthDate).toISOString();
     if (dimension) row[dimension] = String(items[0][dimension]);
     spec.measures.forEach((measure) => {
+      const requiredField = required[measure.field];
+      if (requiredField && !items.some((item) => Number(item[requiredField] || 0) !== 0)) {
+        row[measure.field] = null;
+        return;
+      }
       const ratio = ratios[measure.field];
       if (ratio) {
         const denominator = items.reduce((total, item) => total + Number(item[ratio.denominator] || 0), 0);
@@ -709,7 +768,19 @@ async function runVendorMonthlyForecastSpec(spec: AggregateSpec, dataset: Catalo
   return aggregateMonthRows(spec, dataset, source, 'No vendor forecast matched this request.');
 }
 
-async function runProductShipmentsSpec(spec: AggregateSpec, dataset: CatalogDataset, companyId: string): Promise<EngineResult> {
+type ShipmentMonth = MonthRow & {
+  customerName: string;
+  customerGroup: string;
+  itemSku: string;
+  customerPartNumber: string;
+  qtyShipped: number;
+  qtyReturned: number;
+  netQty: number;
+  shippedValue: number;
+  pricedQty: number;
+};
+
+async function loadShipmentMonths(companyId: string): Promise<ShipmentMonth[]> {
   const [groups, lines] = await Promise.all([
     loadCustomerGroups(companyId),
     prisma.$queryRaw<Array<{
@@ -734,7 +805,7 @@ async function runProductShipmentsSpec(spec: AggregateSpec, dataset: CatalogData
       GROUP BY 1, 2, 3, 4, 5
     `,
   ]);
-  const source = lines.map((line): MonthRow => ({
+  return lines.map((line): ShipmentMonth => ({
     monthDate: line.monthDate,
     customerName: String(line.customerName || 'Unassigned'),
     customerGroup: resolveCustomerGroup(groups, line.customerId, line.customerName) || 'Unassigned',
@@ -746,8 +817,83 @@ async function runProductShipmentsSpec(spec: AggregateSpec, dataset: CatalogData
     shippedValue: Number(line.shippedValue || 0),
     pricedQty: Number(line.pricedQty || 0),
   }));
+}
+
+async function runProductShipmentsSpec(spec: AggregateSpec, dataset: CatalogDataset, companyId: string): Promise<EngineResult> {
+  const source = await loadShipmentMonths(companyId);
   return aggregateMonthRows(spec, dataset, source, 'No shipments matched this request.', {
     avgUnitPrice: { numerator: 'shippedValue', denominator: 'pricedQty' },
+  });
+}
+
+/** Latest-year contract price per customer group and SKU; the blank group is the price for every group. */
+async function loadContractPrices(companyId: string): Promise<(group: string, sku: string) => number | null> {
+  const prices = await prisma.productRevenuePrice.findMany({
+    where: { companyId, contractPrice: { not: null } },
+    select: { year: true, customerGroup: true, itemSku: true, contractPrice: true },
+    orderBy: { year: 'asc' },
+  });
+  const byKey = new Map<string, number>();
+  prices.forEach((price) => byKey.set(`${price.customerGroup.trim().toLowerCase()}|${price.itemSku.trim().toUpperCase()}`, Number(price.contractPrice)));
+  return (group, sku) => {
+    const item = sku.trim().toUpperCase();
+    return byKey.get(`${group.trim().toLowerCase()}|${item}`) ?? byKey.get(`|${item}`) ?? null;
+  };
+}
+
+/** Current unit cost from each item's primary vendor, or the first vendor with a cost when no primary is known. */
+async function loadVendorUnitCosts(companyId: string): Promise<Map<string, number>> {
+  const [costs, primaryVendorByItem] = await Promise.all([
+    prisma.vendorItemPrice.findMany({
+      where: { companyId, currentCost: { not: null } },
+      select: { itemSku: true, vendorId: true, currentCost: true },
+      orderBy: [{ itemSku: 'asc' }, { vendorId: 'asc' }],
+    }),
+    loadPrimaryVendorByItem(companyId),
+  ]);
+  const byItem = new Map<string, number>();
+  costs.forEach((cost) => {
+    const item = cost.itemSku.trim().toUpperCase();
+    const primary = primaryVendorByItem.get(item)?.vendorId;
+    if (!byItem.has(item) || (primary && primary === cost.vendorId)) byItem.set(item, Number(cost.currentCost));
+  });
+  return byItem;
+}
+
+async function runPartMarginSpec(spec: AggregateSpec, dataset: CatalogDataset, companyId: string): Promise<EngineResult> {
+  const [shipments, contractPriceFor, vendorCosts] = await Promise.all([
+    loadShipmentMonths(companyId),
+    loadContractPrices(companyId),
+    loadVendorUnitCosts(companyId),
+  ]);
+  const source = shipments.map((row): MonthRow => {
+    const unitCost = vendorCosts.get(row.itemSku.trim().toUpperCase()) ?? null;
+    const contractPrice = contractPriceFor(row.customerGroup, row.itemSku);
+    const costedQty = unitCost === null ? 0 : row.netQty;
+    const vendorCost = unitCost === null ? 0 : row.netQty * unitCost;
+    const costedRevenue = unitCost === null ? 0 : row.shippedValue;
+    const both = unitCost !== null && contractPrice !== null;
+    return {
+      ...row,
+      costedQty,
+      vendorCost,
+      costedRevenue,
+      grossMargin: costedRevenue - vendorCost,
+      contractQty: contractPrice === null ? 0 : row.netQty,
+      contractValue: contractPrice === null ? 0 : row.netQty * contractPrice,
+      contractCostedValue: both ? row.netQty * contractPrice! : 0,
+      contractMargin: both ? row.netQty * (contractPrice! - unitCost!) : 0,
+    };
+  });
+  return aggregateMonthRows(spec, dataset, source, 'No shipped parts matched this request.', {
+    grossMarginPct: { numerator: 'grossMargin', denominator: 'costedRevenue' },
+    avgUnitPrice: { numerator: 'shippedValue', denominator: 'pricedQty' },
+    contractPrice: { numerator: 'contractValue', denominator: 'contractQty' },
+    vendorUnitCost: { numerator: 'vendorCost', denominator: 'costedQty' },
+    contractMarginPct: { numerator: 'contractMargin', denominator: 'contractCostedValue' },
+  }, {
+    vendorCost: 'costedQty',
+    grossMargin: 'costedQty',
   });
 }
 
@@ -803,10 +949,141 @@ async function dispatch(spec: VisualizationSpec, dataset: CatalogDataset, compan
   if (dataset.id === PRODUCT_MONTHLY_FORECAST_DATASET_ID) return runProductMonthlyForecastSpec(spec as AggregateSpec, dataset, companyId);
   if (dataset.id === VENDOR_MONTHLY_FORECAST_DATASET_ID) return runVendorMonthlyForecastSpec(spec as AggregateSpec, dataset, companyId);
   if (dataset.id === PRODUCT_SHIPMENTS_DATASET_ID) return runProductShipmentsSpec(spec as AggregateSpec, dataset, companyId);
+  if (dataset.id === PART_MARGIN_DATASET_ID) return runPartMarginSpec(spec as AggregateSpec, dataset, companyId);
   if (dataset.id in HUBSPOT_DATASET_KEYS) return runHubSpotSpec(spec as AggregateSpec, dataset, companyId);
   if (usesLegacyBambooHr(dataset)) return runLegacyBambooHrSpec(spec as DetailSpec, dataset, companyId);
   if (usesLegacyProductDimension(spec, dataset)) return runLegacyProductSpec(spec as AggregateSpec, dataset, companyId);
   return runTableSpec(spec, dataset, companyId);
+}
+
+function blendJoinKey(row: Record<string, EngineValue>, period: boolean, dimension: string | null): string {
+  const rawPeriod = period ? row[PERIOD_KEY] : null;
+  const periodKey = rawPeriod === null || rawPeriod === undefined ? '' : new Date(String(rawPeriod)).toISOString().slice(0, 10);
+  const dimensionKey = dimension ? String(row[dimension] ?? '').trim().toUpperCase() : '';
+  return `${periodKey}|${dimensionKey}`;
+}
+
+function calculate(operator: SpecCalculation['operator'], left: EngineValue | undefined, right: EngineValue | undefined): number | null {
+  if (left === null || left === undefined || right === null || right === undefined) return null;
+  const a = Number(left);
+  const b = Number(right);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+  if (operator === 'add') return a + b;
+  if (operator === 'subtract') return a - b;
+  if (operator === 'multiply') return a * b;
+  return b === 0 ? null : a / b;
+}
+
+function calculationType(format: SpecCalculation['format']): EngineColumn['type'] {
+  if (format === 'currency' || format === 'unitCurrency') return 'currency';
+  if (format === 'percent') return 'percent';
+  return 'number';
+}
+
+/**
+ * Runs the main dataset, then each blend grouped by the same period or dimension,
+ * and left-joins the blends onto the main rows before applying calculations.
+ */
+async function runBlendedSpec(spec: AggregateSpec, dataset: CatalogDataset, catalog: CatalogDataset[], companyId: string): Promise<EngineResult> {
+  const blends = specBlends(spec);
+  const calculations = specCalculations(spec);
+  const primaryKeys = primaryOutputKeys(spec);
+  const sortsOnBlend = spec.sort.some((item) => !primaryKeys.has(item.field));
+  const primaryLimit = sortsOnBlend ? Math.min(AGGREGATE_MAX_LIMIT, dataset.defaults.maxLimit) : undefined;
+  const blendDatasets = blends.map((blend) => catalog.find((item) => item.id === blend.dataset)!);
+  const [primary, ...blendResults] = await Promise.all([
+    dispatch(primarySpecOf(spec, primaryLimit), dataset, companyId),
+    ...blends.map((blend, index) => {
+      const blendDataset = blendDatasets[index];
+      return dispatch(blendSubSpec(spec, blend, Math.min(AGGREGATE_MAX_LIMIT, blendDataset.defaults.maxLimit)), blendDataset, companyId);
+    }),
+  ]);
+
+  const usesPeriod = Boolean(spec.timeGrain) || dataset.kind === 'financial';
+  const dimension = spec.dimensions[0] || null;
+  const columns = [...primary.columns];
+  const warnings = [...primary.meta.warnings];
+  let rows = primary.rows.map((row) => ({ ...row }));
+  blends.forEach((blend, index) => {
+    const blendDataset = blendDatasets[index];
+    const result = blendResults[index];
+    const joinField = dimension ? blend.joinOn || dimension : null;
+    const byKey = new Map(result.rows.map((row) => [blendJoinKey(row, usesPeriod, joinField), row]));
+    blend.measures.forEach((measure) => {
+      const field = getCatalogField(blendDataset, measure.field);
+      columns.push({
+        key: blendMeasureKey(measure),
+        label: measure.label || field?.label || measure.field,
+        role: 'measure',
+        type: field?.type || 'number',
+        format: measure.format || field?.format,
+      });
+    });
+    let matched = 0;
+    rows.forEach((row) => {
+      const match = byKey.get(blendJoinKey(row, usesPeriod, dimension));
+      blend.measures.forEach((measure) => {
+        row[blendMeasureKey(measure)] = match ? match[measure.field] ?? null : null;
+      });
+      if (blend.measures.some((measure) => row[blendMeasureKey(measure)] !== null)) matched += 1;
+    });
+    if (rows.length > 0 && matched === 0) warnings.push(`${blendDataset.label} has no values for the rows in this chart.`);
+  });
+
+  calculations.forEach((calculation) => {
+    columns.push({ key: calculation.key, label: calculation.label, role: 'measure', type: calculationType(calculation.format), format: calculation.format });
+    rows.forEach((row) => {
+      const right = typeof calculation.right === 'number' ? calculation.right : row[calculation.right];
+      row[calculation.key] = calculate(calculation.operator, row[calculation.left], right);
+    });
+  });
+
+  if (sortsOnBlend) {
+    const compare = (left: EngineValue | undefined, right: EngineValue | undefined): number => {
+      const leftMissing = left === null || left === undefined;
+      const rightMissing = right === null || right === undefined;
+      if (leftMissing || rightMissing) return leftMissing === rightMissing ? 0 : leftMissing ? 1 : -1;
+      if (typeof left === 'number' && typeof right === 'number') return left - right;
+      return String(left).localeCompare(String(right), undefined, { numeric: true });
+    };
+    rows.sort((left, right) => {
+      for (const item of spec.sort) {
+        const leftValue = left[item.field];
+        const rightValue = right[item.field];
+        const missing = leftValue === null || leftValue === undefined || rightValue === null || rightValue === undefined;
+        const order = compare(leftValue, rightValue);
+        if (order !== 0) return missing || item.direction === 'asc' ? order : -order;
+      }
+      return 0;
+    });
+    rows = rows.slice(0, Math.min(spec.limit || dataset.defaults.limit, AGGREGATE_MAX_LIMIT));
+  }
+
+  return {
+    columns,
+    rows,
+    meta: {
+      ...primary.meta,
+      rowCount: rows.length,
+      warnings,
+      blendedDatasets: blendDatasets.map((item) => item.label),
+    },
+  };
+}
+
+const ATTRIBUTE_LABELS: Record<string, string> = { itemName: 'Item name' };
+
+/** Adds looked-up descriptive columns (item name for a SKU) right after the dimension column. */
+async function addAttributes(spec: AggregateSpec, result: EngineResult, companyId: string): Promise<void> {
+  const attributes = spec.attributes || [];
+  const dimension = spec.dimensions[0];
+  if (!attributes.length || !dimension) return;
+  const names = await loadItemNamesBySku(companyId, result.rows.map((row) => String(row[dimension] ?? '')));
+  const dimensionIndex = result.columns.findIndex((column) => column.key === dimension);
+  result.columns.splice(dimensionIndex + 1, 0, ...attributes.map((key): EngineColumn => ({ key, label: ATTRIBUTE_LABELS[key] || key, role: 'attribute', type: 'text' })));
+  result.rows.forEach((row) => {
+    row.itemName = names.get(String(row[dimension] ?? '').trim().toUpperCase()) || null;
+  });
 }
 
 export function specCacheKey(companyId: string, spec: VisualizationSpec, now: Date = new Date()): string {
@@ -828,7 +1105,11 @@ export async function runSpec(
   const { spec, dataset } = validation;
   const useCache = options.cache !== false;
 
-  const freshness = await loadFreshness(dataset, companyId);
+  const blendDatasets = specBlends(spec).map((blend) => catalog.find((item) => item.id === blend.dataset)!);
+  const [primaryFreshness, ...blendFreshness] = await Promise.all([dataset, ...blendDatasets].map((item) => loadFreshness(item, companyId)));
+  const freshness = blendFreshness.length
+    ? { dataAsOf: primaryFreshness.dataAsOf, dataVersion: [primaryFreshness, ...blendFreshness].map((item) => item.dataVersion).join('+') }
+    : primaryFreshness;
   const cacheKey = specCacheKey(companyId, spec);
   if (useCache) {
     try {
@@ -843,7 +1124,10 @@ export async function runSpec(
     }
   }
 
-  const result = await dispatch(spec, dataset, companyId);
+  const result = isBlendedSpec(spec)
+    ? await runBlendedSpec(spec, dataset, catalog, companyId)
+    : await dispatch(spec, dataset, companyId);
+  if (spec.mode === 'aggregate') await addAttributes(spec, result, companyId);
   result.meta.dataAsOf = freshness.dataAsOf;
   if (!freshness.dataAsOf) result.meta.warnings.push('No data has been loaded for this dataset yet.');
   else if (result.rows.length === 0) result.meta.warnings.push('No rows matched this chart\'s filters and date range.');

@@ -74,14 +74,17 @@ export function toLegacyPreviewPayload(spec: VisualizationSpec, dataset: Catalog
 
   const dimensionColumn = result.columns.find((column) => column.role === 'dimension');
   if (dimensionColumn && !spec.timeGrain) {
+    const attributeColumns = result.columns.filter((column) => column.role === 'attribute');
     const named = result.rows.map((row) => ({
       name: String(row[dimensionColumn.key] ?? 'Unassigned'),
+      ...Object.fromEntries(attributeColumns.map((column) => [column.key, row[column.key] ?? ''])),
       values: Object.fromEntries(fields.map((key) => [key, toNumber(row[key])])),
     }));
     return {
       rows: named.map((row) => ({ name: row.name, dimension: row.name, value: row.values[fields[0]], values: row.values })),
       tableColumns: [
         { key: 'name', label: dimensionColumn.label, type: 'text' },
+        ...attributeColumns.map((column) => ({ key: column.key, label: column.label, type: 'text' })),
         ...measureColumns.map((column) => ({ key: column.key, label: column.label, type: 'metric', format: column.format })),
       ],
       tableRows: named,

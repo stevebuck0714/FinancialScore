@@ -2,6 +2,7 @@ import { getOpenAiClient } from '@/lib/ai-gateway';
 import { createModelText } from '@/lib/openai-helpers';
 import { formatEstDate } from '@/lib/time/eastern';
 import { FINANCIAL_DATASET_ID, getCatalogDataset, getCatalogField, getPlannerCatalog, type CatalogDataset } from '../catalog';
+import { blendMeasureKey, specBlends, specCalculations } from '../spec/blend';
 import { SPEC_VERSION, type VisualizationSpec } from '../spec/schema';
 import { validateSpec } from '../spec/validate';
 import { insightsModel } from './model';
@@ -41,6 +42,14 @@ const SYSTEM_PROMPT = [
   `- ${FINANCIAL_DATASET_ID}: aggregate only, timeGrain "month", no dimensions, aggregation "sum", dateRange field "monthDate".`,
   '- visualization.type: line or multi_line for trends, bar for rankings and comparisons, pie for a mix across one dimension, combo for bars plus lines (set measure chartType and axis), stacked_bar with a shared stackGroup, table for detail.',
   '- "vs industry", "vs peers" or "benchmark" requests: use the financial_metrics "bench_<metric>" field with its matching "bench_<metric>_industry" field as two measures in a multi_line trend.',
+  '- Customer, customer group, or product revenue trends longer than 12 months, or comparing this year with last year: use product_shipments with shippedValue, not product_monthly_revenue.',
+  '- Gross margin by part or SKU, margin against revenue, or contract price versus vendor cost: use part_margin with itemSku as the dimension. Default to a combo: shippedValue and grossMargin as bars on the left axis, grossMarginPct as a line on the right axis, sorted by shippedValue descending, limit 20. Scatter and bubble charts are not available, so use this combo instead.',
+  '- Combining datasets: when one dataset cannot answer the question, keep the dataset that defines which rows to show (for example the one with the customer group filter) as the main "dataset", and add "blends": [{"dataset":"<id>","joinOn":"<that dataset\'s field matching the chart dimension>","measures":[{"field":"...","aggregation":"...","as":"<unique output key>"}],"filters":[...],"dateRange":{...}}]. Blends match on the chart\'s single dimension (for example itemSku, customerGroup, customerName, vendorName) or on its timeGrain period, never both. A blend only fills in rows the main dataset returns, so a blend without a customer group field is still limited to that group\'s parts. Blends do not inherit the main filters or dateRange: repeat the customer group filter in a blend when it has that field, and give a blend its own dateRange when it should cover a period. Up to 3 blends.',
+  '- Customer groups: every dataset with a customerGroup field (orders, completed orders, open invoices, AR transactions, AR payments, customer sales, contracts, customer cash flow, shipments, product revenue and forecast, part margin) resolves groups the same way. Filter or group by customerGroup on any of them, and blend across them with customerGroup as the dimension, for example a customer group\'s revenue next to its open AR balance.',
+  '- Each output column key must be unique: set "as" on a blend measure whose field key is already used.',
+  '- "calculations": [{"key":"...","label":"...","operator":"add|subtract|multiply|divide","left":"<output key>","right":"<output key or number>","format":"currency|unitCurrency|percent|number"}] derive a column from earlier columns, for example dollar impact = forecast quantity × unit cost change, or variance = contract price − SGP price. Calculations run in order and may use earlier calculations. Sort by any output key, including blended and calculated ones. At most 10 measures in total.',
+  '- Item names or descriptions next to a product SKU: when the only dimension is a product SKU field (itemSku or sku) and there is no timeGrain, add "attributes": ["itemName"]. This looks up the name for every SKU, whichever dataset the chart uses, so never refuse a request because a dataset lacks an item name field.',
+  '- Year-to-date (YTD) product forecast versus actual: product_monthly_forecast with dateRange fixed from January 1 of this year to today, the requested quantity measures, and a "calculations" entry for the difference (for example sgpForecastQty minus actualQty). The engine stops both totals at the last month with complete actuals.',
   '- Named customers, vendors, products, orders, and similar: add a filter {field: an entityFields field, operator: "contains", value: the name as the user wrote it}.',
   '- dateRange: {"type":"relative","amount":N,"unit":"month","anchor":"latest_data"} for "last N months" style requests; {"type":"fixed","start":"YYYY-MM-DD","end":"YYYY-MM-DD"} for named periods such as a year or quarter, using today\'s date to resolve "this year" or "last quarter". Omit dateRange when the user gives no period and the dataset is not a trend; default trends to the last 12 months.',
   '- title: short, under 60 characters. question: the user\'s request in their words.',
@@ -98,10 +107,15 @@ export function normalizePlannedSpec(raw: unknown, catalog: CatalogDataset[] | n
   return spec;
 }
 
+/** Fields the spec reads from its main dataset; blend fields are checked when each blend is validated. */
 function referencedFields(spec: VisualizationSpec): string[] {
+  const blendOutputs = new Set([
+    ...specBlends(spec).flatMap((blend) => blend.measures.map(blendMeasureKey)),
+    ...specCalculations(spec).map((calculation) => calculation.key),
+  ]);
   const keys = [
     ...spec.filters.flatMap((filter) => [filter.field, ...(filter.fields || [])]),
-    ...spec.sort.map((item) => item.field),
+    ...spec.sort.map((item) => item.field).filter((key) => !blendOutputs.has(key)),
     ...(spec.dateRange?.field ? [spec.dateRange.field] : []),
   ];
   if (spec.mode === 'aggregate') keys.push(...spec.measures.map((measure) => measure.field), ...spec.dimensions);
@@ -110,11 +124,17 @@ function referencedFields(spec: VisualizationSpec): string[] {
 }
 
 /** Ask-specific rules on top of spec validation: what the planner may request and what the page can draw. */
-export function checkPlannedSpec(spec: VisualizationSpec, dataset: CatalogDataset, availableDatasetIds: Set<string>): string[] {
+export function checkPlannedSpec(spec: VisualizationSpec, dataset: CatalogDataset, availableDatasetIds: Set<string>, catalog: CatalogDataset[] = []): string[] {
   const errors: string[] = [];
   if (!dataset.listed || !availableDatasetIds.has(dataset.id)) {
     errors.push(`dataset: ${dataset.id} is not available for this company`);
   }
+  specBlends(spec).forEach((blend, index) => {
+    const blendDataset = catalog.find((item) => item.id === blend.dataset) || getCatalogDataset(blend.dataset);
+    if (!blendDataset?.listed || !availableDatasetIds.has(blend.dataset)) {
+      errors.push(`blends.${index}.dataset: ${blend.dataset} is not available for this company`);
+    }
+  });
   referencedFields(spec).forEach((key) => {
     if (key === 'period') return;
     if (getCatalogField(dataset, key)?.sensitivity !== 'normal') errors.push(`${key}: this field cannot be used here`);
@@ -143,7 +163,7 @@ async function callPlanner(input: PlannerInput, repair: { attempt: unknown; erro
     openai: getOpenAiClient(),
     model: insightsModel(),
     temperature: 0.1,
-    maxTokens: 1400,
+    maxTokens: 2000,
     promptCaching: true,
     usage: { feature: 'custom_reports', companyId: input.companyId, userId: input.userId, route: '/api/corelytics-insights/ask' },
     messages: [
@@ -168,7 +188,7 @@ export async function planVisualization(input: PlannerInput): Promise<PlannerRes
     const validation = validateSpec(candidate, input.catalog);
     const errors = 'errors' in validation
       ? validation.errors
-      : checkPlannedSpec(validation.spec, validation.dataset, input.availableDatasetIds);
+      : checkPlannedSpec(validation.spec, validation.dataset, input.availableDatasetIds, input.catalog);
     if (errors.length === 0 && validation.ok) {
       return { status: 'ok', spec: validation.spec, summary: String(response?.summary || validation.spec.title).slice(0, 300) };
     }

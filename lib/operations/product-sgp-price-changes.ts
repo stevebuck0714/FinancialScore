@@ -1,5 +1,4 @@
-import { Prisma } from '@prisma/client';
-import prisma from '@/lib/prisma';
+import { loadItemNamesBySku } from '@/lib/operations/item-names';
 import { loadRevenueDataset } from '@/lib/operations/product-revenue-actual-db';
 
 export type SgpPriceChangeLine = {
@@ -49,41 +48,7 @@ export async function loadSgpPriceChangesDataset(params: {
     byKey.set(key, { itemSku, customerId, customerName, customerPartNumber, customerGroup, sgpPrice, contractPrice });
   }
 
-  const itemSkus = Array.from(new Set(Array.from(byKey.values()).map((line) => line.itemSku)));
-  const [inventoryRows, overviewRows, dutyRows] = itemSkus.length
-    ? await Promise.all([
-        prisma
-          .$queryRaw<Array<{ sku: string; itemName: string }>>(Prisma.sql`
-            SELECT DISTINCT ON (UPPER(TRIM("sku"))) "sku", "itemName"
-            FROM "InventorySnapshot"
-            WHERE "companyId" = ${params.companyId}
-              AND UPPER(TRIM("sku")) = ANY(${itemSkus.map((sku) => sku.toUpperCase())}::text[])
-            ORDER BY UPPER(TRIM("sku")), "snapshotDate" DESC
-          `)
-          .catch(() => []),
-        prisma.inforItemOverviewCache
-          .findMany({
-            where: { companyId: params.companyId, itemNumber: { in: itemSkus } },
-            select: { itemNumber: true, description: true },
-          })
-          .catch(() => []),
-        prisma.companyItemDuty
-          .findMany({
-            where: { companyId: params.companyId, itemSku: { in: itemSkus } },
-            select: { itemSku: true, itemDescription: true },
-          })
-          .catch(() => []),
-      ])
-    : [[], [], []];
-  const nameBySku = new Map<string, string>();
-  const setName = (sku: unknown, description: unknown) => {
-    const skuKey = normalized(sku).toUpperCase();
-    const name = normalized(description);
-    if (skuKey && name && name.toUpperCase() !== skuKey) nameBySku.set(skuKey, name);
-  };
-  for (const row of dutyRows) setName(row.itemSku, row.itemDescription);
-  for (const row of overviewRows) setName(row.itemNumber, row.description);
-  for (const row of inventoryRows) setName(row.sku, row.itemName);
+  const nameBySku = await loadItemNamesBySku(params.companyId, Array.from(byKey.values()).map((line) => line.itemSku));
 
   const lines = Array.from(byKey.values()).map((line) => {
     const priceChange =

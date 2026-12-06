@@ -285,7 +285,7 @@ export async function answerQuestion(request: AskRequest): Promise<AskAnswer> {
   const spec: VisualizationSpec = { ...plan.spec, question: conversation };
   const dataset = catalog.find((item) => item.id === spec.dataset) || getCatalogDataset(spec.dataset)!;
   const result = await runSpec(request.companyId, spec);
-  const reportConfig = specToReportConfig(spec, dataset, conversation);
+  const reportConfig = specToReportConfig(spec, dataset, conversation, catalog);
   if (spec.mode === 'aggregate' && spec.timeGrain && spec.dimensions.length === 1) {
     const dimension = spec.dimensions[0];
     const measure = spec.measures[0];
@@ -305,6 +305,6 @@ export async function answerQuestion(request: AskRequest): Promise<AskAnswer> {
     spec,
     reportConfig,
     preview: { ...toLegacyPreviewPayload(spec, dataset, result), dataAsOf: result.meta.dataAsOf, warnings: result.meta.warnings },
-    showYourWork: describeSpec(spec, dataset, result),
+    showYourWork: describeSpec(spec, dataset, result, catalog),
   };
 }

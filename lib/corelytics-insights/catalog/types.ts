@@ -1,3 +1,5 @@
+import type { Prisma } from '@prisma/client';
+
 export type CatalogFieldType = 'text' | 'date' | 'number' | 'currency' | 'percent';
 
 export type CatalogAggregation = 'sum' | 'avg' | 'min' | 'max' | 'count' | 'count_distinct';
@@ -24,6 +26,10 @@ export type CatalogField = {
   periodBehavior?: CatalogPeriodBehavior;
   /** Registry-only SQL; never accepted from AI or user input. */
   sqlExpression?: string;
+  /** Computed per company at query time (customer group comes from saved and Infor group assignments). */
+  resolver?: 'customerGroup';
+  /** Query-time SQL set by the engine for `resolver` fields; values are bound parameters. */
+  runtimeSql?: Prisma.Sql;
 };
 
 /**

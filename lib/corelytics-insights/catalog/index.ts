@@ -21,6 +21,7 @@ export const VENDOR_MONTHLY_FORECAST_DATASET_ID = 'vendor_monthly_forecast';
 export const VENDOR_ITEM_PRICES_DATASET_ID = 'vendor_item_prices';
 export const CUSTOMER_CONTRACT_PRICES_DATASET_ID = 'customer_contract_prices';
 export const PRODUCT_SHIPMENTS_DATASET_ID = 'product_shipments';
+export const PART_MARGIN_DATASET_ID = 'part_margin';
 export const CUSTOMER_ORDER_HISTORY_DATASET_ID = 'customer_order_history';
 export const CUSTOMER_GROUP_ORDER_HISTORY_DATASET_ID = 'customer_group_order_history';
 export const GL_TRANSACTION_DATASET_ID = 'gl_transactions';
@@ -117,7 +118,35 @@ function datasetSnapshot(dataset: ReportDataset, kind: CatalogDatasetKind): Cata
   return undefined;
 }
 
+const CUSTOMER_GROUP_FIELD: CatalogField = {
+  key: 'customerGroup',
+  label: 'Customer group',
+  type: 'text',
+  role: 'dimension',
+  synonyms: ['group', 'customer group', 'parent customer', 'corporate customer'],
+  sensitivity: 'normal',
+  aggregations: TEXT_AGGREGATIONS,
+  resolver: 'customerGroup',
+};
+const CUSTOMER_GROUP_ENTITY_FILTER = { field: 'customerGroup', entityType: 'customer group', synonyms: ['group', 'customer group'] };
+
+/** Tables keyed by customer number and name get the company's customer group as a field. */
+function withCustomerGroup(dataset: CatalogDataset): CatalogDataset {
+  const keys = new Set(dataset.fields.map((field) => field.key));
+  if (dataset.kind !== 'table' || !keys.has('customerId') || !keys.has('customerName') || keys.has('customerGroup')) return dataset;
+  const nameIndex = dataset.fields.findIndex((field) => field.key === 'customerName');
+  return {
+    ...dataset,
+    fields: [...dataset.fields.slice(0, nameIndex + 1), CUSTOMER_GROUP_FIELD, ...dataset.fields.slice(nameIndex + 1)],
+    entityFilters: [...dataset.entityFilters, CUSTOMER_GROUP_ENTITY_FILTER],
+  };
+}
+
 function toCatalogDataset(dataset: ReportDataset): CatalogDataset {
+  return withCustomerGroup(toBaseCatalogDataset(dataset));
+}
+
+function toBaseCatalogDataset(dataset: ReportDataset): CatalogDataset {
   const kind = datasetKind(dataset);
   return {
     id: dataset.id,
@@ -393,7 +422,7 @@ function buildProductMonthlyRevenueDataset(): CatalogDataset {
   return {
     id: PRODUCT_MONTHLY_REVENUE_DATASET_ID,
     label: 'Product Monthly Revenue',
-    description: 'Actual revenue by month, customer, customer group, and product SKU from the company product revenue report.',
+    description: 'Actual revenue by month, customer, customer group, and product SKU from the company product revenue report. Only covers the years loaded into that report (often just the current year), so use product_shipments for longer history or year-over-year comparisons.',
     synonyms: ['product revenue', 'monthly product revenue', 'sku revenue', 'revenue by product', 'revenue by customer group'],
     kind: 'table',
     table: 'ProductRevenueLine',
@@ -592,6 +621,49 @@ function buildProductShipmentsDataset(): CatalogDataset {
   };
 }
 
+function buildPartMarginDataset(): CatalogDataset {
+  const measure = (key: string, label: string, synonyms: string[], format: 'currency' | 'number'): CatalogField => ({
+    key, label, type: format, role: 'measure', synonyms, sensitivity: 'normal', aggregations: NUMERIC_AGGREGATIONS, defaultAggregation: 'sum', format, sqlExpression: 'NULL',
+  });
+  const ratio = (key: string, label: string, synonyms: string[], format: 'unitCurrency' | 'percent'): CatalogField => ({
+    key, label, type: format === 'percent' ? 'percent' : 'currency', role: 'measure', synonyms, sensitivity: 'normal', aggregations: ['avg'], defaultAggregation: 'avg', format, sqlExpression: 'NULL',
+  });
+  return {
+    id: PART_MARGIN_DATASET_ID,
+    label: 'Part Margin',
+    description: 'Gross margin by part for each customer and customer group: shipped revenue and volume from Infor shipments, the customer group\'s current contract price, and the primary vendor\'s current unit cost. Vendor cost and gross margin cover only shipments whose part has a vendor cost on file. Contract margin % compares the contract price with the vendor unit cost. Use this for margin by SKU, margin against revenue, or contract price versus vendor cost.',
+    synonyms: ['part margin', 'sku margin', 'margin by part', 'margin by product', 'gross margin by sku', 'contract price vs vendor cost', 'profitability by part'],
+    kind: 'table',
+    table: 'InforShipmentFact',
+    dateField: 'monthDate',
+    fields: [
+      { key: 'monthDate', label: 'Ship month', type: 'date', role: 'date', synonyms: ['month', 'ship date', 'period', 'date'], sensitivity: 'normal', aggregations: [], sqlExpression: 'NULL' },
+      { key: 'customerName', label: 'Customer', type: 'text', role: 'dimension', synonyms: ['customer', 'client', 'account'], sensitivity: 'normal', aggregations: TEXT_AGGREGATIONS },
+      { key: 'customerGroup', label: 'Customer group', type: 'text', role: 'dimension', synonyms: ['group', 'customer group'], sensitivity: 'normal', aggregations: TEXT_AGGREGATIONS, sqlExpression: 'NULL' },
+      { key: 'itemSku', label: 'Product SKU', type: 'text', role: 'dimension', synonyms: ['product', 'item', 'sku', 'part'], sensitivity: 'normal', aggregations: TEXT_AGGREGATIONS },
+      measure('shippedValue', 'Revenue', ['revenue', 'sales', 'shipped value'], 'currency'),
+      measure('netQty', 'Volume', ['volume', 'units', 'quantity', 'net quantity'], 'number'),
+      measure('vendorCost', 'Vendor cost', ['cost', 'cogs', 'vendor cost'], 'currency'),
+      measure('grossMargin', 'Gross margin', ['gross margin', 'margin dollars', 'gross profit'], 'currency'),
+      ratio('grossMarginPct', 'Gross margin %', ['margin percent', 'gross margin percent', 'margin rate'], 'percent'),
+      ratio('avgUnitPrice', 'Average selling price', ['selling price', 'unit price', 'average price'], 'unitCurrency'),
+      ratio('contractPrice', 'Contract price', ['contract price', 'customer price'], 'unitCurrency'),
+      ratio('vendorUnitCost', 'Vendor unit cost', ['unit cost', 'vendor unit cost', 'purchase price'], 'unitCurrency'),
+      ratio('contractMarginPct', 'Contract margin %', ['contract margin', 'price vs cost'], 'percent'),
+    ],
+    entityFilters: [
+      { field: 'customerName', entityType: 'customer', synonyms: ['customer', 'client', 'account'] },
+      { field: 'customerGroup', entityType: 'customer group', synonyms: ['group', 'customer group'] },
+      { field: 'itemSku', entityType: 'product', synonyms: ['product', 'item', 'sku', 'part'] },
+    ],
+    defaults: { columns: ['itemSku', 'shippedValue', 'grossMargin', 'grossMarginPct'], sort: [{ field: 'shippedValue', direction: 'desc' }], limit: 20, maxLimit: 5000 },
+    supportsAggregate: true,
+    supportsDetail: false,
+    listed: true,
+    freshness: { kind: 'table_created_at', table: 'InforShipmentFact' },
+  };
+}
+
 function buildHubSpotDataset(params: {
   id: string;
   datasetKey: string;
@@ -634,7 +706,7 @@ const catalog: CatalogDataset[] = [
   buildFinancialDataset(),
   buildIncomeStatementBenchmarkDataset(),
   buildVendorDutiesTariffsDataset(),
-  buildCustomerOrderHistoryDataset(),
+  withCustomerGroup(buildCustomerOrderHistoryDataset()),
   buildCustomerGroupOrderHistoryDataset(),
   buildGlTransactionDataset(),
   buildApTransactionDataset(),
@@ -644,6 +716,7 @@ const catalog: CatalogDataset[] = [
   buildVendorItemPricesDataset(),
   buildCustomerContractPricesDataset(),
   buildProductShipmentsDataset(),
+  buildPartMarginDataset(),
   ...hubSpotDatasets,
   ...reportDatasets.map(toCatalogDataset),
 ];
