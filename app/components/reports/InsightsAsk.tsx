@@ -5,6 +5,7 @@ import { formatEstDateTime } from '@/lib/time/eastern';
 import CustomReportPreview from './CustomReportPreview';
 import type { SavedCustomReport } from './InsightsLibrary';
 import InsightsExplanation, { type InsightExplanation } from './InsightsExplanation';
+import InsightsQueryEditor, { type QueryField } from './InsightsQueryEditor';
 
 type ShowYourWork = {
   dataset: string;
@@ -26,6 +27,7 @@ type AskAnswer = {
   reportConfig: any;
   preview: { rows?: any[]; tableRows?: any[]; tableColumns?: any[]; dataAsOf?: string | null; warnings?: string[] };
   showYourWork: ShowYourWork;
+  queryFields?: QueryField[];
   explanation?: InsightExplanation;
 };
 
@@ -227,6 +229,34 @@ export default function InsightsAsk({
     }
   };
 
+  const runQuery = async (spec: any, title?: string) => {
+    if (isAsking) return;
+    setIsAsking(true);
+    try {
+      const response = await fetch('/api/corelytics-insights/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ companyId, spec }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data?.status !== 'ok') throw new Error(data?.error || 'That query could not run. Check the fields and filters, then try again.');
+      setTitleDraft((current) => title || current || String(data.reportConfig?.title || data.spec?.title || ''));
+      setThread((prev) => [...prev, { id: newId(), role: 'answer', answer: data as AskAnswer }]);
+    } catch (error: any) {
+      setThread((prev) => [...prev, { id: newId(), role: 'message', text: error?.message || 'That query could not run.', tone: 'error' }]);
+    } finally {
+      setIsAsking(false);
+    }
+  };
+
+  const loadedEditRef = useRef(false);
+  useEffect(() => {
+    if (loadedEditRef.current || !editingReport?.config?.insightSpec) return;
+    loadedEditRef.current = true;
+    void runQuery(editingReport.config.insightSpec, editingReport.title);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const chooseChartType = (type: (typeof CHART_TYPES)[number] | null) => {
     setChartType(type?.id || null);
     if (type && latestAnswer && !isAsking) void ask(`Show this as a ${type.label.toLowerCase()}.`);
@@ -284,7 +314,7 @@ export default function InsightsAsk({
       {editTarget && (
         <div style={{ marginBottom: '12px', padding: '10px 12px', borderRadius: '8px', background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e3a8a', fontSize: '13px' }}>
           {editTarget.config?.insightSpec
-            ? <>Editing <strong>{editTarget.title}</strong>. Describe what to change, for example &ldquo;last 6 months only&rdquo; or &ldquo;top 5&rdquo;.</>
+            ? <>Editing <strong>{editTarget.title}</strong>. Change the query under the chart, or describe what to change below, for example &ldquo;last 6 months only&rdquo; or &ldquo;top 5&rdquo;.</>
             : <>Editing <strong>{editTarget.title}</strong>. It was made with the earlier report builder, so ask for it again below to rebuild it.</>}
         </div>
       )}
@@ -382,6 +412,16 @@ export default function InsightsAsk({
               <div style={{ padding: '14px' }}>
                 <div style={{ fontSize: '13px', color: '#475569' }}>{answer.summary}</div>
                 <CustomReportPreview config={answer.reportConfig} rows={preview.rows || []} tableRows={preview.tableRows || []} tableColumns={preview.tableColumns || []} currency={currency} locale={locale} emptyMessage={preview.warnings?.[0]} />
+                {answer.queryFields && (
+                  <InsightsQueryEditor
+                    spec={answer.spec}
+                    fields={answer.queryFields}
+                    datasetLabel={answer.showYourWork.dataset}
+                    busy={isAsking}
+                    defaultOpen={Boolean(editTarget)}
+                    onRun={(spec) => void runQuery(spec)}
+                  />
+                )}
                 <InsightsExplanation
                   companyId={companyId}
                   spec={answer.spec}

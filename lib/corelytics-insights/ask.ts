@@ -31,6 +31,14 @@ export type AskRequest = {
   preferredChartType: unknown;
 };
 
+export type QueryField = {
+  key: string;
+  label: string;
+  role: 'dimension' | 'measure' | 'date';
+  type: string;
+  aggregations: string[];
+};
+
 export type AskAnswer =
   | {
       status: 'ok';
@@ -39,6 +47,8 @@ export type AskAnswer =
       reportConfig: Record<string, unknown>;
       preview: Record<string, unknown>;
       showYourWork: ShowYourWork;
+      /** The dataset's fields, for editing the query by hand. */
+      queryFields: QueryField[];
     }
   | { status: 'clarify' | 'unsupported'; message: string };
 
@@ -282,9 +292,21 @@ export async function answerQuestion(request: AskRequest): Promise<AskAnswer> {
   if (plan.status !== 'ok') return plan;
 
   const conversation = [...history, question].join(' · ').slice(0, MAX_SAVED_REQUEST_LENGTH);
-  const spec: VisualizationSpec = { ...plan.spec, question: conversation };
+  return buildAnswer(request.companyId, { ...plan.spec, question: conversation }, plan.summary, catalog);
+}
+
+/** Runs a query the user edited directly; no AI is involved. */
+export async function answerEditedSpec(companyId: string, input: unknown): Promise<AskAnswer> {
+  const catalog = await loadCompanyCatalog(companyId);
+  const parsed = validateSpec(input, catalog);
+  if (!parsed.ok) throw new AskInputError(parsed.errors.join(' '));
+  return buildAnswer(companyId, parsed.spec, parsed.spec.description || 'Query edited directly.', catalog);
+}
+
+async function buildAnswer(companyId: string, spec: VisualizationSpec, summary: string, catalog: Awaited<ReturnType<typeof loadCompanyCatalog>>): Promise<AskAnswer> {
+  const conversation = spec.question || '';
   const dataset = catalog.find((item) => item.id === spec.dataset) || getCatalogDataset(spec.dataset)!;
-  const result = await runSpec(request.companyId, spec);
+  const result = await runSpec(companyId, spec);
   const reportConfig = specToReportConfig(spec, dataset, conversation, catalog);
   if (spec.mode === 'aggregate' && spec.timeGrain && spec.dimensions.length === 1) {
     const dimension = spec.dimensions[0];
@@ -301,10 +323,13 @@ export async function answerQuestion(request: AskRequest): Promise<AskAnswer> {
   }
   return {
     status: 'ok',
-    summary: plan.summary,
+    summary,
     spec,
     reportConfig,
     preview: { ...toLegacyPreviewPayload(spec, dataset, result), dataAsOf: result.meta.dataAsOf, warnings: result.meta.warnings },
     showYourWork: describeSpec(spec, dataset, result, catalog),
+    queryFields: dataset.fields
+      .filter((field) => field.sensitivity !== 'restricted')
+      .map((field) => ({ key: field.key, label: field.label, role: field.role, type: field.type, aggregations: field.aggregations })),
   };
 }

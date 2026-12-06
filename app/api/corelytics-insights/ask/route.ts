@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/tenant-security';
 import { presentCompanyJson } from '@/lib/currency/api-response';
 import { assertInsightsAccess } from '@/lib/corelytics-insights/access';
-import { answerQuestion, AskInputError, loadAskSuggestions } from '@/lib/corelytics-insights/ask';
+import { answerEditedSpec, answerQuestion, AskInputError, loadAskSuggestions } from '@/lib/corelytics-insights/ask';
 
 function errorResponse(error: any, fallback: string) {
   const message = String(error?.message || fallback);
@@ -31,6 +31,9 @@ export async function POST(request: NextRequest) {
     const accessError = await assertInsightsAccess(companyId, 'ASK');
     if (accessError) return accessError;
 
+    if (body?.spec) {
+      return NextResponse.json(await presentCompanyJson(request, companyId, await answerEditedSpec(companyId, body.spec)));
+    }
     const answer = await answerQuestion({
       companyId,
       userId: context.userId === 'dev-bypass-user' ? null : context.userId,
