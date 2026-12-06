@@ -59,7 +59,7 @@ const HISTORY_DATASETS: OperationalDatasetSchema[] = [
       { name: 'monthlyBasePay', description: 'Monthly base pay' },
       { name: 'monthlyCompanyBenefits', description: 'Company-paid monthly benefits' },
       { name: 'monthlyNetProfit', description: 'Monthly net profit: billings minus base pay minus company benefits' },
-      { name: 'netMarginPct', description: 'Net profit as % of billings; average it, do not sum it' },
+      { name: 'netMargin', description: 'Net margin: net profit / billings as a fraction (0.25 = 25%); format as percent, average it, do not sum it' },
     ],
   },
   {

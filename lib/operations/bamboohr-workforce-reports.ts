@@ -152,7 +152,7 @@ type RoleProfitabilityRow = {
   monthlyBasePay: number;
   monthlyCompanyBenefits: number;
   monthlyNetProfit: number;
-  netMarginPct: number | null;
+  netMargin: number | null;
 };
 
 type EmployeeCompensationRow = {
@@ -907,7 +907,7 @@ function buildRoleProfitabilityRows(
       monthlyBasePay,
       monthlyCompanyBenefits,
       monthlyNetProfit,
-      netMarginPct: monthlyEstimatedBillings > 0 ? round2((monthlyNetProfit / monthlyEstimatedBillings) * 100) : null,
+      netMargin: monthlyEstimatedBillings > 0 ? Math.round((monthlyNetProfit / monthlyEstimatedBillings) * 10000) / 10000 : null,
     };
   }).sort((left, right) => right.monthlyNetProfit - left.monthlyNetProfit);
 }
