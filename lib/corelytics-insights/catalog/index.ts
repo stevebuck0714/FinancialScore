@@ -20,6 +20,7 @@ export const PRODUCT_MONTHLY_FORECAST_DATASET_ID = 'product_monthly_forecast';
 export const VENDOR_MONTHLY_FORECAST_DATASET_ID = 'vendor_monthly_forecast';
 export const VENDOR_ITEM_PRICES_DATASET_ID = 'vendor_item_prices';
 export const CUSTOMER_CONTRACT_PRICES_DATASET_ID = 'customer_contract_prices';
+export const PRODUCT_SHIPMENTS_DATASET_ID = 'product_shipments';
 export const CUSTOMER_ORDER_HISTORY_DATASET_ID = 'customer_order_history';
 export const CUSTOMER_GROUP_ORDER_HISTORY_DATASET_ID = 'customer_group_order_history';
 export const GL_TRANSACTION_DATASET_ID = 'gl_transactions';
@@ -554,6 +555,43 @@ function buildCustomerContractPricesDataset(): CatalogDataset {
   };
 }
 
+function buildProductShipmentsDataset(): CatalogDataset {
+  const quantity = (key: string, label: string, synonyms: string[]): CatalogField => ({
+    key, label, type: 'number', role: 'measure', synonyms, sensitivity: 'normal', aggregations: NUMERIC_AGGREGATIONS, defaultAggregation: 'sum', format: 'number', sqlExpression: 'NULL',
+  });
+  return {
+    id: PRODUCT_SHIPMENTS_DATASET_ID,
+    label: 'Product Shipments',
+    description: 'Every shipped order line from Infor, by ship month, customer, customer group, and product SKU, with quantity shipped, returns, shipped value (net quantity times order price), and average unit price. Covers all items and customers across the full shipment history, so use it for item-by-customer and item-by-group sales history.',
+    synonyms: ['shipments', 'shipped', 'units shipped', 'sales by item', 'items by customer', 'items by customer group', 'product sales history', 'what customers buy'],
+    kind: 'table',
+    table: 'InforShipmentFact',
+    dateField: 'monthDate',
+    fields: [
+      { key: 'monthDate', label: 'Ship month', type: 'date', role: 'date', synonyms: ['month', 'ship date', 'period', 'date'], sensitivity: 'normal', aggregations: [], sqlExpression: 'NULL' },
+      { key: 'customerName', label: 'Customer', type: 'text', role: 'dimension', synonyms: ['customer', 'client', 'account'], sensitivity: 'normal', aggregations: TEXT_AGGREGATIONS },
+      { key: 'customerGroup', label: 'Customer group', type: 'text', role: 'dimension', synonyms: ['group', 'customer group'], sensitivity: 'normal', aggregations: TEXT_AGGREGATIONS, sqlExpression: 'NULL' },
+      { key: 'itemSku', label: 'Product SKU', type: 'text', role: 'dimension', synonyms: ['product', 'item', 'sku', 'part'], sensitivity: 'normal', aggregations: TEXT_AGGREGATIONS },
+      { key: 'customerPartNumber', label: 'Customer part number', type: 'text', role: 'dimension', synonyms: ['customer part', 'customer part number'], sensitivity: 'normal', aggregations: TEXT_AGGREGATIONS },
+      quantity('qtyShipped', 'Quantity shipped', ['shipped', 'units shipped', 'quantity', 'volume']),
+      quantity('qtyReturned', 'Quantity returned', ['returns', 'returned']),
+      quantity('netQty', 'Net quantity', ['net units', 'net quantity']),
+      { key: 'shippedValue', label: 'Shipped value', type: 'currency', role: 'measure', synonyms: ['revenue', 'sales', 'shipped dollars', 'value'], sensitivity: 'normal', aggregations: NUMERIC_AGGREGATIONS, defaultAggregation: 'sum', format: 'currency', sqlExpression: 'NULL' },
+      { key: 'avgUnitPrice', label: 'Average unit price', type: 'currency', role: 'measure', synonyms: ['unit price', 'average price', 'price'], sensitivity: 'normal', aggregations: ['avg'], defaultAggregation: 'avg', format: 'unitCurrency', sqlExpression: 'NULL' },
+    ],
+    entityFilters: [
+      { field: 'customerName', entityType: 'customer', synonyms: ['customer', 'client', 'account'] },
+      { field: 'customerGroup', entityType: 'customer group', synonyms: ['group', 'customer group'] },
+      { field: 'itemSku', entityType: 'product', synonyms: ['product', 'item', 'sku', 'part'] },
+    ],
+    defaults: { columns: ['monthDate', 'customerName', 'itemSku', 'qtyShipped', 'shippedValue'], sort: [{ field: 'monthDate', direction: 'asc' }], limit: 120, maxLimit: 5000 },
+    supportsAggregate: true,
+    supportsDetail: false,
+    listed: true,
+    freshness: { kind: 'table_created_at', table: 'InforShipmentFact' },
+  };
+}
+
 function buildHubSpotDataset(params: {
   id: string;
   datasetKey: string;
@@ -605,6 +643,7 @@ const catalog: CatalogDataset[] = [
   buildVendorMonthlyForecastDataset(),
   buildVendorItemPricesDataset(),
   buildCustomerContractPricesDataset(),
+  buildProductShipmentsDataset(),
   ...hubSpotDatasets,
   ...reportDatasets.map(toCatalogDataset),
 ];

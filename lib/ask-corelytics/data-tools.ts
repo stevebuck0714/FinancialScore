@@ -1,6 +1,7 @@
 import prisma from '@/lib/prisma';
 import { formatEstDate } from '@/lib/time/eastern';
 import { ASK_PRODUCT_REVENUE_TOOL_DEFINITION, getAskProductRevenue } from '@/lib/ask-corelytics/product-revenue-tool';
+import { loadCustomerGroups } from '@/lib/operations/customer-groups';
 
 /**
  * Read-only, company-scoped data access for Ask Corelytics tool calls.
@@ -282,6 +283,24 @@ export const ASK_DATASETS: Record<string, DatasetDef> = {
     measures: ['annualBaseQty'],
     rowColumns: ['year', 'vendorName', 'customerName', 'itemSku', 'customerPartNumber', 'statusFlag', 'annualBaseQty', 'forecastQty'],
   },
+  product_shipments: {
+    table: 'InforShipmentFact',
+    description:
+      'Every shipped order line from Infor (one row per shipment line, dated shipDate) with customer, customerGroup, itemSku, customerPartNumber, qtyShipped, qtyReturned, unit price, and shippedValue = (qtyShipped - qtyReturned) x price. Covers all items and customers across the full shipment history; use it for item sales history by customer or customer group.',
+    kind: 'flow',
+    dateColumn: 'shipDate',
+    dimensions: ['customerName', 'customerId', 'customerGroup', 'itemSku', 'customerPartNumber', 'orderId'],
+    measures: ['qtyShipped', 'qtyReturned', 'shippedValue'],
+    rowColumns: ['shipDate', 'customerName', 'customerGroup', 'itemSku', 'customerPartNumber', 'orderId', 'qtyShipped', 'qtyReturned', 'price', 'shippedValue'],
+    // $2 is the company's customer-number -> group map (see resolveAskDataset).
+    fromSql: `(SELECT s."companyId", s."shipDate", s."customerId", s."customerName",
+      COALESCE(g.value, TRIM(s."customerName")) AS "customerGroup",
+      s."itemSku", s."customerPartNumber", s."orderId", s."qtyShipped", s."qtyReturned", s."price",
+      (s."qtyShipped" - s."qtyReturned") * COALESCE(s."price", 0) AS "shippedValue"
+      FROM "InforShipmentFact" s
+      LEFT JOIN jsonb_each_text($2::jsonb) g ON g.key = regexp_replace(TRIM(COALESCE(s."customerId", '')), '^0+(?=[0-9])', '')
+      WHERE s."companyId" = $1) t`,
+  },
   vendor_item_prices: {
     table: 'VendorItemPrice',
     description:
@@ -426,6 +445,10 @@ async function listOperationalStoreDatasets(companyId: string) {
 
 async function resolveAskDataset(companyId: string, name: string): Promise<{ def: DatasetDef; baseParams: unknown[] } | null> {
   const builtIn = ASK_DATASETS[name];
+  if (builtIn && name === 'product_shipments') {
+    const groups = await loadCustomerGroups(companyId);
+    return { def: builtIn, baseParams: [companyId, JSON.stringify(Object.fromEntries(groups))] };
+  }
   if (builtIn) return { def: builtIn, baseParams: [companyId] };
   if (!name) return null;
   const row = await prisma.operationalDataset

@@ -2978,6 +2978,34 @@ model VendorMonthlyForecastLine {
   @@index([companyId, year, vendorName])
 }
 
+/// Infor CSI shipment lines (SLCoShips), pulled by lib/infor-m3/csi-shipment-history.ts.
+model InforShipmentFact {
+  id                 String    @id
+  companyId          String
+  sourceKey          String
+  orderId            String    @default("")
+  orderLine          String    @default("")
+  orderRelease       String    @default("")
+  dateSeq            String    @default("")
+  shipDate           DateTime  @db.Date
+  customerId         String?
+  customerSeq        String?
+  customerName       String    @default("")
+  itemSku            String    @default("")
+  customerPartNumber String    @default("")
+  qtyShipped         Float     @default(0)
+  qtyReturned        Float     @default(0)
+  price              Float?
+  packNum            String?
+  recordDate         DateTime?
+  pulledAt           DateTime
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @default(now())
+
+  @@unique([companyId, sourceKey], map: "InforShipmentFact_source_key")
+  @@index([companyId, shipDate], map: "InforShipmentFact_company_shipDate_idx")
+}
+
 /// Current cost per item and primary vendor, as shown on the Vendor Pricing report.
 /// Rebuilt after each Infor sync and each Vendor Pricing save.
 model VendorItemPrice {

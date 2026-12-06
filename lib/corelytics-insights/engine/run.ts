@@ -23,6 +23,7 @@ import {
   CUSTOMER_GROUP_ORDER_HISTORY_DATASET_ID,
   VENDOR_DUTIES_TARIFFS_DATASET_ID,
   VENDOR_MONTHLY_FORECAST_DATASET_ID,
+  PRODUCT_SHIPMENTS_DATASET_ID,
   type CatalogDataset,
   type CatalogField,
 } from '../catalog';
@@ -632,8 +633,11 @@ async function runProductMonthlyForecastSpec(spec: AggregateSpec, dataset: Catal
 
 type MonthRow = { monthDate: Date } & Record<string, unknown>;
 
+/** A measure computed per group as SUM(numerator) / SUM(denominator), whatever aggregation is requested. */
+type RatioMeasures = Record<string, { numerator: string; denominator: string }>;
+
 /** Aggregates rows already expanded to one row per month (forecast reports store a month map per line). */
-function aggregateMonthRows(spec: AggregateSpec, dataset: CatalogDataset, source: MonthRow[], emptyWarning: string): EngineResult {
+function aggregateMonthRows(spec: AggregateSpec, dataset: CatalogDataset, source: MonthRow[], emptyWarning: string, ratios: RatioMeasures = {}): EngineResult {
   let window: DateWindow | null = null;
   if (spec.dateRange?.type === 'fixed') window = resolveFixedWindow(spec.dateRange.start, spec.dateRange.end);
   else if (spec.dateRange?.type === 'relative' && source.length > 0) {
@@ -651,16 +655,28 @@ function aggregateMonthRows(spec: AggregateSpec, dataset: CatalogDataset, source
   const ranked = dimension && spec.timeGrain
     ? new Set(Array.from(filtered.reduce((totals, row) => totals.set(String(row[dimension]), (totals.get(String(row[dimension])) || 0) + Number(row[measureKey] || 0)), new Map<string, number>()).entries()).sort((a, b) => b[1] - a[1]).slice(0, limit).map(([key]) => key))
     : null;
+  const periodStart = (date: Date): Date => {
+    if (spec.timeGrain === 'year') return new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
+    if (spec.timeGrain === 'quarter') return new Date(Date.UTC(date.getUTCFullYear(), Math.floor(date.getUTCMonth() / 3) * 3, 1));
+    return date;
+  };
   const groups = new Map<string, MonthRow[]>();
   filtered.filter((row) => !ranked || ranked.has(String(row[dimension!]))).forEach((row) => {
-    const key = `${spec.timeGrain ? row.monthDate.toISOString().slice(0, 10) : ''}|${dimension ? String(row[dimension]) : ''}`;
+    const key = `${spec.timeGrain ? periodStart(row.monthDate).toISOString().slice(0, 10) : ''}|${dimension ? String(row[dimension]) : ''}`;
     groups.set(key, [...(groups.get(key) || []), row]);
   });
   const rows = Array.from(groups.values()).map((items) => {
     const row: Record<string, EngineValue> = {};
-    if (spec.timeGrain) row[PERIOD_KEY] = items[0].monthDate.toISOString();
+    if (spec.timeGrain) row[PERIOD_KEY] = periodStart(items[0].monthDate).toISOString();
     if (dimension) row[dimension] = String(items[0][dimension]);
     spec.measures.forEach((measure) => {
+      const ratio = ratios[measure.field];
+      if (ratio) {
+        const denominator = items.reduce((total, item) => total + Number(item[ratio.denominator] || 0), 0);
+        const numerator = items.reduce((total, item) => total + Number(item[ratio.numerator] || 0), 0);
+        row[measure.field] = denominator ? numerator / denominator : null;
+        return;
+      }
       row[measure.field] = aggregateProductRevenue(items.map((item) => Number(item[measure.field] || 0)), measure.aggregation);
     });
     return row;
@@ -691,6 +707,48 @@ async function runVendorMonthlyForecastSpec(spec: AggregateSpec, dataset: Catalo
     }));
   });
   return aggregateMonthRows(spec, dataset, source, 'No vendor forecast matched this request.');
+}
+
+async function runProductShipmentsSpec(spec: AggregateSpec, dataset: CatalogDataset, companyId: string): Promise<EngineResult> {
+  const [groups, lines] = await Promise.all([
+    loadCustomerGroups(companyId),
+    prisma.$queryRaw<Array<{
+      monthDate: Date;
+      customerId: string | null;
+      customerName: string;
+      itemSku: string;
+      customerPartNumber: string;
+      qtyShipped: number;
+      qtyReturned: number;
+      shippedValue: number;
+      pricedQty: number;
+    }>>`
+      SELECT date_trunc('month', "shipDate")::date AS "monthDate",
+             "customerId", "customerName", "itemSku", "customerPartNumber",
+             SUM("qtyShipped")::float8 AS "qtyShipped",
+             SUM("qtyReturned")::float8 AS "qtyReturned",
+             SUM(("qtyShipped" - "qtyReturned") * COALESCE("price", 0))::float8 AS "shippedValue",
+             SUM(CASE WHEN "price" IS NOT NULL THEN "qtyShipped" - "qtyReturned" ELSE 0 END)::float8 AS "pricedQty"
+      FROM "InforShipmentFact"
+      WHERE "companyId" = ${companyId}
+      GROUP BY 1, 2, 3, 4, 5
+    `,
+  ]);
+  const source = lines.map((line): MonthRow => ({
+    monthDate: line.monthDate,
+    customerName: String(line.customerName || 'Unassigned'),
+    customerGroup: resolveCustomerGroup(groups, line.customerId, line.customerName) || 'Unassigned',
+    itemSku: String(line.itemSku || 'Unassigned'),
+    customerPartNumber: String(line.customerPartNumber || 'Unassigned'),
+    qtyShipped: Number(line.qtyShipped || 0),
+    qtyReturned: Number(line.qtyReturned || 0),
+    netQty: Number(line.qtyShipped || 0) - Number(line.qtyReturned || 0),
+    shippedValue: Number(line.shippedValue || 0),
+    pricedQty: Number(line.pricedQty || 0),
+  }));
+  return aggregateMonthRows(spec, dataset, source, 'No shipments matched this request.', {
+    avgUnitPrice: { numerator: 'shippedValue', denominator: 'pricedQty' },
+  });
 }
 
 const HUBSPOT_DATASET_KEYS: Record<string, string> = {
@@ -744,6 +802,7 @@ async function dispatch(spec: VisualizationSpec, dataset: CatalogDataset, compan
   if (dataset.id === CUSTOMER_GROUP_ORDER_HISTORY_DATASET_ID) return runCustomerGroupOrderHistorySpec(spec as AggregateSpec, dataset, companyId);
   if (dataset.id === PRODUCT_MONTHLY_FORECAST_DATASET_ID) return runProductMonthlyForecastSpec(spec as AggregateSpec, dataset, companyId);
   if (dataset.id === VENDOR_MONTHLY_FORECAST_DATASET_ID) return runVendorMonthlyForecastSpec(spec as AggregateSpec, dataset, companyId);
+  if (dataset.id === PRODUCT_SHIPMENTS_DATASET_ID) return runProductShipmentsSpec(spec as AggregateSpec, dataset, companyId);
   if (dataset.id in HUBSPOT_DATASET_KEYS) return runHubSpotSpec(spec as AggregateSpec, dataset, companyId);
   if (usesLegacyBambooHr(dataset)) return runLegacyBambooHrSpec(spec as DetailSpec, dataset, companyId);
   if (usesLegacyProductDimension(spec, dataset)) return runLegacyProductSpec(spec as AggregateSpec, dataset, companyId);
