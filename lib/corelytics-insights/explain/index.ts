@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { getOpenAiClient } from '@/lib/ai-gateway';
 import { createModelText } from '@/lib/openai-helpers';
-import { getCatalogDataset } from '../catalog';
+import { loadCompanyCatalog, loadCompanyCatalogDataset } from '../catalog/company';
 import { insightsModel } from '../ai/model';
 import { toLegacyPreviewPayload } from '../engine/legacy-payload';
 import { runSpec } from '../engine/run';
@@ -113,7 +113,7 @@ export async function explainSpec(input: {
   spec: VisualizationSpec;
   present: (payload: Record<string, unknown>) => Promise<Record<string, any>>;
 }): Promise<InsightExplanation> {
-  const dataset = getCatalogDataset(input.spec.dataset);
+  const dataset = await loadCompanyCatalogDataset(input.companyId, input.spec.dataset);
   if (!dataset) throw new ExplainInputError('This report uses a data source that is no longer available.');
   const result = await runSpec(input.companyId, input.spec);
   if (result.rows.length === 0) {
@@ -150,11 +150,11 @@ export async function resolveExplainSpec(companyId: string, body: { reportId?: u
       select: { id: true, config: true },
     });
     if (!report) throw new ExplainInputError('Report not found.', 404);
-    const spec = savedInsightSpec(report.config);
+    const spec = savedInsightSpec(report.config, await loadCompanyCatalog(companyId));
     if (!spec) throw new ExplainInputError('Explanations are available for reports built with Ask. Use Edit to rebuild this report, then save it.');
     return { spec, reportId: report.id };
   }
-  const validation = validateSpec(body.spec);
+  const validation = validateSpec(body.spec, await loadCompanyCatalog(companyId));
   if (!validation.ok) throw new ExplainInputError('This chart could not be explained.');
   return { spec: validation.spec, reportId: null };
 }

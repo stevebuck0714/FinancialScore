@@ -1,5 +1,5 @@
 import { FINANCIAL_DATASET_ID, getCatalogDataset } from '../catalog';
-import { loadCompanyCatalogDataset } from '../catalog/company';
+import { loadCompanyCatalog, loadCompanyCatalogDataset } from '../catalog/company';
 import { loadFreshness } from './freshness';
 import { savedInsightSpec } from '../spec/saved';
 import { toLegacyPreviewPayload } from './legacy-payload';
@@ -11,9 +11,10 @@ import { runSpec } from './run';
  * caller falls back to the legacy preview.
  */
 export async function buildSavedSpecPreview(companyId: string, config: unknown): Promise<Record<string, unknown> | null> {
-  const spec = savedInsightSpec(config);
+  const catalog = await loadCompanyCatalog(companyId);
+  const spec = savedInsightSpec(config, catalog);
   if (!spec) return null;
-  const dataset = await loadCompanyCatalogDataset(companyId, spec.dataset);
+  const dataset = catalog.find((item) => item.id === spec.dataset);
   if (!dataset) return null;
   try {
     const result = await runSpec(companyId, spec);

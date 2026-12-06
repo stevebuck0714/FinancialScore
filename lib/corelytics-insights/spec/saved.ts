@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import type { CatalogDataset } from '../catalog';
 import type { VisualizationSpec } from './schema';
 import { validateSpec } from './validate';
 
@@ -35,7 +36,7 @@ export function legacyConfigFingerprint(config: Record<string, unknown>): string
  * their compatibility fields may be reshaped by the legacy UI, but must never cause
  * a fallback to a renderer that cannot understand an Insights-only dataset.
  */
-export function savedInsightSpec(config: unknown): VisualizationSpec | null {
+export function savedInsightSpec(config: unknown, catalog?: CatalogDataset[]): VisualizationSpec | null {
   if (!config || typeof config !== 'object') return null;
   const record = config as Record<string, unknown>;
   const stored = record[INSIGHT_SPEC_KEY];
@@ -43,6 +44,6 @@ export function savedInsightSpec(config: unknown): VisualizationSpec | null {
   if (!stored || typeof source !== 'string') return null;
   const generatedByInsights = record.generatedBy === 'corelytics-insights';
   if (!generatedByInsights && source !== legacyConfigFingerprint(record)) return null;
-  const validation = validateSpec(stored);
+  const validation = validateSpec(stored, catalog);
   return validation.ok ? validation.spec : null;
 }

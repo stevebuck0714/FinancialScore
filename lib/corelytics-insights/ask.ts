@@ -239,13 +239,13 @@ export async function answerQuestion(request: AskRequest): Promise<AskAnswer> {
   const history = Array.isArray(request.history)
     ? request.history.map((item) => cleanText(item, MAX_QUESTION_LENGTH)).filter(Boolean)
     : [];
-  const previous = request.previousSpec ? validateSpec(request.previousSpec) : null;
   const preferredChartType = CHART_TYPES.has(String(request.preferredChartType)) ? String(request.preferredChartType) : null;
 
   const [availableDatasetIds, catalog] = await Promise.all([
     loadAvailableDatasetIds(request.companyId),
     loadCompanyCatalog(request.companyId),
   ]);
+  const previous = request.previousSpec ? validateSpec(request.previousSpec, catalog) : null;
   const benchmarkSpec = currentIncomeStatementBenchmarkSpec(question);
   const customerTrendSpec = topCustomersRevenueTrendSpec(question);
   const orderTrendSpec = monthlyCustomerOrderTrendSpec(question, previous && previous.ok ? previous.spec : null);
