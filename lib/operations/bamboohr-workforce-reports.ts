@@ -1678,15 +1678,30 @@ export type BambooHrHistory = {
   payChanges: Array<{ employeeKey: string; date: string; jobTitle: string; department: string; payType: string; paidPer: string; annualizedRate: number | null; reason: string }>;
   timeOff: Array<{ requestKey: string; startDate: string; endDate: string | null; type: string; status: string; amount: number | null; unit: string }> | null;
   roleProfitabilityMonthly: RoleProfitabilityMonthRow[];
+  benefitsByTypeMonthly: BenefitTypeMonthRow[];
 };
 
 export type RoleProfitabilityMonthRow = RoleProfitabilityRow & { month: string; asOfDate: string };
 
 type EmployeeHistorySource = { employee: EmployeeRow; detail: Record<string, unknown>; tables: Record<string, TableRow[]> };
 
+export type BenefitTypeMonthRow = {
+  month: string;
+  asOfDate: string;
+  benefit: string;
+  enrolledCount: number;
+  activeEmployeeCount: number;
+  participationRate: number | null;
+  monthlyCompanyContribution: number;
+  monthlyEmployeeContribution: number;
+};
+
 export const ROLE_PROFITABILITY_HISTORY_MONTHS = 12;
-const COMPANY_BENEFIT_DOLLAR_FIELDS = ['5030.4', '5033.4', '4416.4', '4460.4'];
-const COMPANY_RETIREMENT_PERCENT_FIELDS = ['4413.4', '4414.4', '4539.4', '4540.4'];
+const BENEFIT_TYPES = [
+  { label: 'Medical', fields: BAMBOOHR_BENEFIT_FIELDS.medical, employeeFields: ['5030.3', '5033.3'], companyFields: ['5030.4', '5033.4'], percentOfPay: false },
+  { label: 'HSA', fields: BAMBOOHR_BENEFIT_FIELDS.hsa, employeeFields: ['4416.3', '4460.3'], companyFields: ['4416.4', '4460.4'], percentOfPay: false },
+  { label: '401(k)', fields: BAMBOOHR_BENEFIT_FIELDS.retirement401k, employeeFields: ['4413.3', '4414.3', '4539.3', '4540.3'], companyFields: ['4413.4', '4414.4', '4539.4', '4540.4'], percentOfPay: true },
+];
 
 export function roleProfitabilityHistoryStart(today: string): string {
   return addEstCalendarMonths(`${today.slice(0, 7)}-01`, -ROLE_PROFITABILITY_HISTORY_MONTHS);
@@ -1711,21 +1726,23 @@ function tablesAsOf(tables: Record<string, TableRow[]>, asOf: string): Record<st
 }
 
 /**
- * Role profitability as of each month end (today for the current month), counting everyone
- * employed on that date with the role, pay and rate-card year in effect then. BambooHR keeps
- * only current benefit amounts and bill rate levels, so those apply to every month.
+ * Role profitability and benefits by type as of each month end (today for the current month),
+ * counting everyone employed on that date with the role, pay and rate-card year in effect then.
+ * BambooHR keeps only current benefit enrollments, amounts and bill rate levels, so those apply
+ * to every month; 401(k) amounts are % of the pay in effect that month.
  */
-function buildRoleProfitabilityHistory(
+function buildMonthlyWorkforceHistory(
   sources: EmployeeHistorySource[],
   lifecycleRows: TableRow[] | null,
   rateCard: ParsedCogentRateCard | null,
   today: string
-): RoleProfitabilityMonthRow[] {
-  if (!rateCard?.rows?.length || !lifecycleRows?.length) return [];
+): { roles: RoleProfitabilityMonthRow[]; benefits: BenefitTypeMonthRow[] } {
+  const roles: RoleProfitabilityMonthRow[] = [];
+  const benefits: BenefitTypeMonthRow[] = [];
+  if (!lifecycleRows?.length) return { roles, benefits };
   const lifecycleById = new Map(lifecycleRows.map((row) => [asString(row.id), row]));
   const sumFields = (row: TableRow | undefined, fields: string[]) =>
     fields.reduce((sum, field) => sum + (asNumber(row?.[field]) || 0), 0);
-  const rows: RoleProfitabilityMonthRow[] = [];
   for (let monthStart = roleProfitabilityHistoryStart(today); monthStart <= today; monthStart = addEstCalendarMonths(monthStart, 1)) {
     const monthEnd = addEstCalendarDays(addEstCalendarMonths(monthStart, 1), -1);
     const asOf = monthEnd < today ? monthEnd : today;
@@ -1737,19 +1754,40 @@ function buildRoleProfitabilityHistory(
         return Boolean(hireDate && hireDate <= asOf && !(terminationDate && terminationDate <= asOf));
       })
       .map((source) => normalizeCurrentEmployee(source.employee, source.detail, tablesAsOf(source.tables, asOf)));
-    const matches = buildEmployeeBillRateMatches(employees, rateCard, asOf);
-    const benefitsByEmployee = new Map(employees.map((employee) => {
-      const lifecycle = lifecycleById.get(employee.id);
-      return [employee.id, round2(
-        sumFields(lifecycle, COMPANY_BENEFIT_DOLLAR_FIELDS)
-          + monthlyBenefitDollars(sumFields(lifecycle, COMPANY_RETIREMENT_PERCENT_FIELDS), true, employee.annualCost)
-      )];
-    }));
-    for (const row of buildRoleProfitabilityRows(employees, matches, benefitsByEmployee)) {
-      rows.push({ ...row, month: monthStart.slice(0, 7), asOfDate: asOf });
+    const month = monthStart.slice(0, 7);
+    const companyBenefitsByEmployee = new Map<string, number>();
+    for (const type of BENEFIT_TYPES) {
+      let enrolledCount = 0;
+      let company = 0;
+      let employeePaid = 0;
+      for (const employee of employees) {
+        const lifecycle = lifecycleById.get(employee.id);
+        if (!lifecycle || !hasBenefitValue(lifecycle, type.fields)) continue;
+        enrolledCount += 1;
+        const companyDollars = monthlyBenefitDollars(sumFields(lifecycle, type.companyFields), type.percentOfPay, employee.annualCost);
+        company += companyDollars;
+        employeePaid += monthlyBenefitDollars(sumFields(lifecycle, type.employeeFields), type.percentOfPay, employee.annualCost);
+        companyBenefitsByEmployee.set(employee.id, (companyBenefitsByEmployee.get(employee.id) || 0) + companyDollars);
+      }
+      benefits.push({
+        month,
+        asOfDate: asOf,
+        benefit: type.label,
+        enrolledCount,
+        activeEmployeeCount: employees.length,
+        participationRate: employees.length ? Math.round((enrolledCount / employees.length) * 10000) / 10000 : null,
+        monthlyCompanyContribution: round2(company),
+        monthlyEmployeeContribution: round2(employeePaid),
+      });
+    }
+    if (rateCard?.rows?.length) {
+      const matches = buildEmployeeBillRateMatches(employees, rateCard, asOf);
+      for (const row of buildRoleProfitabilityRows(employees, matches, companyBenefitsByEmployee)) {
+        roles.push({ ...row, month, asOfDate: asOf });
+      }
     }
   }
-  return rows;
+  return { roles, benefits };
 }
 
 const historyDate = (value: unknown): string | null => {
@@ -1771,7 +1809,7 @@ function buildBambooHrHistory(
   tablesByEmployee: Array<{ employeeId: string; tables: Record<string, TableRow[]> }>,
   benefitRows: TableRow[] | null,
   timeOffRows: TableRow[] | null,
-  roleProfitabilityMonthly: RoleProfitabilityMonthRow[],
+  monthly: { roles: RoleProfitabilityMonthRow[]; benefits: BenefitTypeMonthRow[] },
 ): BambooHrHistory {
   const employeeKey = (employeeId: string) => createHash('sha256').update(`${companyId}:${employeeId}`).digest('hex').slice(0, 16);
   const history: BambooHrHistory = {
@@ -1801,7 +1839,8 @@ function buildBambooHrHistory(
           }];
         })
       : null,
-    roleProfitabilityMonthly,
+    roleProfitabilityMonthly: monthly.roles,
+    benefitsByTypeMonthly: monthly.benefits,
   };
   for (const { employeeId, tables } of tablesByEmployee) {
     const key = employeeKey(employeeId);
@@ -1885,12 +1924,10 @@ export async function buildAndSaveBambooHrWorkforceReportSnapshotWithHistory(
   const benefitRows = await fetchBambooHrBenefitReport(settings).catch(() => null);
   const currentIds = new Set(employees.map((employee) => asString(employee.id)));
   const historyStart = roleProfitabilityHistoryStart(today);
-  const formerEmployees: TableRow[] = rateCard?.rows?.length
-    ? (benefitRows || []).filter((row) => {
-        const terminationDate = historyDate(row.terminationDate);
-        return asString(row.id) && !currentIds.has(asString(row.id)) && terminationDate != null && terminationDate >= historyStart;
-      })
-    : [];
+  const formerEmployees: TableRow[] = (benefitRows || []).filter((row) => {
+    const terminationDate = historyDate(row.terminationDate);
+    return asString(row.id) && !currentIds.has(asString(row.id)) && terminationDate != null && terminationDate >= historyStart;
+  });
   await mapWithConcurrency(formerEmployees, MAX_CONCURRENCY, (row) => loadEmployee({ id: asString(row.id) }));
   const timeOffRows = timeOffWindow
     ? await fetchBambooHrJson(settings, 'time_off/requests', { start: timeOffWindow.startDate, end: timeOffWindow.endDate })
@@ -1928,7 +1965,7 @@ export async function buildAndSaveBambooHrWorkforceReportSnapshotWithHistory(
       tablesByEmployee,
       benefitRows,
       timeOffRows,
-      buildRoleProfitabilityHistory(historySources, benefitRows, rateCard, today)
+      buildMonthlyWorkforceHistory(historySources, benefitRows, rateCard, today)
     ),
   };
 }

@@ -66,15 +66,15 @@ const HISTORY_DATASETS: OperationalDatasetSchema[] = [
     key: 'bamboohr.benefits_by_type',
     label: 'BambooHR benefits by type',
     description:
-      'Daily snapshot of medical, HSA and 401(k) enrollment and monthly contributions by benefit type, as reported by BambooHR on each sync date (point in time; use the latest date in each period, do not sum across dates).',
-    grain: 'point_in_time',
-    dimensions: [{ name: 'benefit', description: 'Medical, HSA or 401(k)' }],
+      'Medical, HSA and 401(k) enrollment and monthly contributions by benefit type for each month: everyone employed at month end (today for the current month), including people who later left, using their current BambooHR enrollment and amounts; 401(k) dollars use the pay in effect that month. One row per benefit per month; sum months for a period total.',
+    grain: 'flow',
+    dimensions: [{ name: 'month', description: 'YYYY-MM' }, { name: 'benefit', description: 'Medical, HSA or 401(k)' }],
     measures: [
       { name: 'enrolledCount', description: 'Active employees enrolled' },
       { name: 'participationRate', description: 'Enrolled / active employees as a fraction (0.25 = 25%); format as percent' },
       { name: 'monthlyCompanyContribution', description: 'Company-paid monthly contribution' },
       { name: 'monthlyEmployeeContribution', description: 'Employee-paid monthly contribution' },
-      { name: 'activeEmployeeCount', description: 'Active employees on the snapshot date' },
+      { name: 'activeEmployeeCount', description: 'Active employees at month end' },
     ],
   },
   {
@@ -173,6 +173,19 @@ function historyOutput(history: BambooHrHistory, window: OperationalSyncWindow):
       window: { startDate: `${months[0].month}-01`, endDate: months[months.length - 1].asOfDate },
     };
   }
+  if (history.benefitsByTypeMonthly.length) {
+    const months = history.benefitsByTypeMonthly;
+    output['bamboohr.benefits_by_type'] = {
+      rows: months.map(({ month, asOfDate, benefit, ...measures }) => ({
+        date: asOfDate,
+        externalId: `benefit|${month}|${benefit}`,
+        dimensions: { month, benefit },
+        measures,
+      })),
+      replaceWindow: true,
+      window: { startDate: `${months[0].month}-01`, endDate: months[months.length - 1].asOfDate },
+    };
+  }
   if (history.timeOff) {
     output['bamboohr.time_off'] = {
       rows: history.timeOff.filter((row) => inWindow(row.startDate, window)).map((row) => ({
@@ -209,27 +222,6 @@ export const BAMBOOHR_ADAPTER: OperationalSourceAdapter = {
       replace: 'range',
       extraSensitiveKeys: HR_SENSITIVE_KEYS,
     });
-    const benefitDetail = snapshot.workforceMetrics?.benefitsParticipation?.detail;
-    const benefits: OperationalSourceOutput = benefitDetail?.categories?.length
-      ? {
-          'bamboohr.benefits_by_type': {
-            rows: benefitDetail.categories.map((category) => ({
-              date: asOf,
-              externalId: `benefit|${asOf}|${category.key}`,
-              dimensions: { benefit: category.label },
-              measures: {
-                enrolledCount: category.enrolledCount,
-                participationRate: Math.round(category.participationPct * 100) / 10000,
-                monthlyCompanyContribution: category.monthlyCompanyCost ?? category.totalCompanyContribution,
-                monthlyEmployeeContribution: category.monthlyEmployeeCost ?? category.totalEmployeeContribution,
-                activeEmployeeCount: benefitDetail.activeEmployeeCount,
-              },
-            })),
-            replaceWindow: true,
-            window: { startDate: asOf, endDate: asOf },
-          },
-        }
-      : {};
     const hiring = await getBambooHrHiringPayload(companyId)
       .then((payload) =>
         payloadToOutput({ hiring: payload }, {
@@ -241,7 +233,7 @@ export const BAMBOOHR_ADAPTER: OperationalSourceAdapter = {
         }),
       )
       .catch(() => ({}));
-    return { ...workforce, ...benefits, ...hiring, ...historyOutput(history, window) };
+    return { ...workforce, ...hiring, ...historyOutput(history, window) };
   },
   async mock({ companyId, window }) {
     return payloadToOutput(
