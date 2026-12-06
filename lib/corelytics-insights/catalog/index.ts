@@ -474,7 +474,7 @@ function buildProductMonthlyForecastDataset(): CatalogDataset {
     supportsAggregate: true,
     supportsDetail: false,
     listed: true,
-    freshness: { kind: 'table_created_at', table: 'ProductRevenueForecastLine' },
+    freshness: { kind: 'latest_of', sources: [{ table: 'ProductRevenueForecastLine', column: 'updatedAt' }, { table: 'InforShipmentFact', column: 'pulledAt' }] },
   };
 }
 

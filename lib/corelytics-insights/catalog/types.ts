@@ -46,6 +46,8 @@ export type CatalogDatasetKind =
 
 export type CatalogFreshness =
   | { kind: 'table_created_at'; table: string }
+  /** Newest of several timestamps, for datasets built from more than one source (for example forecasts with live actuals). */
+  | { kind: 'latest_of'; sources: Array<{ table: string; column: string }> }
   | { kind: 'financial' }
   | { kind: 'bamboohr' }
   | { kind: 'operational_dataset'; datasetId: string };

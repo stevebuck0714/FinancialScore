@@ -28,6 +28,17 @@ async function datasetDataAsOf(dataset: CatalogDataset, companyId: string): Prom
     `);
     return iso(rows[0]?.latest);
   }
+  if (dataset.freshness.kind === 'latest_of') {
+    const latest = await Promise.all(dataset.freshness.sources.map(async (source) => {
+      const rows = await prisma.$queryRaw<Array<{ latest: Date | null }>>(Prisma.sql`
+        SELECT MAX(${quoteIdentifier(source.column)}) AS "latest"
+        FROM ${quoteIdentifier(source.table)}
+        WHERE "companyId" = ${companyId}
+      `);
+      return iso(rows[0]?.latest);
+    }));
+    return latest.filter((value): value is string => Boolean(value)).sort().pop() || null;
+  }
   if (dataset.freshness.kind === 'financial') {
     const rows = await prisma.$queryRaw<Array<{ latest: Date | null }>>(Prisma.sql`
       SELECT GREATEST(

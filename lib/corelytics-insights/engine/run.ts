@@ -9,7 +9,7 @@ import { loadCustomerGroups, resolveCustomerGroup } from '@/lib/operations/custo
 import { loadItemNamesBySku } from '@/lib/operations/item-names';
 import { loadVendorItemOrderHistory } from '@/lib/operations/vendor-item-order-history';
 import { normalizeMonthQtyMap } from '@/lib/operations/product-revenue-forecast';
-import { resolveThroughMonth } from '@/lib/operations/product-ytd-gap';
+import { loadProductActualQty, withProductActualQty } from '@/lib/operations/product-revenue-forecast-db';
 import { shiftMonth } from '@/lib/business-valuation/fiscal-years';
 import {
   buildDatasetDimensionChartPreview,
@@ -54,7 +54,7 @@ import type { EngineColumn, EngineResult, EngineValue } from './types';
 
 export const CACHE_NAMESPACE = 'corelytics-insights';
 // Increment when engine semantics change, so prior result shapes cannot be reused.
-const CACHE_SCHEMA_VERSION = '7';
+const CACHE_SCHEMA_VERSION = '8';
 const CACHE_TTL_SECONDS = 6 * 60 * 60;
 const STATEMENT_TIMEOUT_MS = 10_000;
 
@@ -625,10 +625,17 @@ type ProductForecastMonth = {
 };
 
 async function runProductMonthlyForecastSpec(spec: AggregateSpec, dataset: CatalogDataset, companyId: string): Promise<EngineResult> {
-  const lines = await prisma.productRevenueForecastLine.findMany({
+  const storedLines = await prisma.productRevenueForecastLine.findMany({
     where: { companyId },
-    select: { year: true, customerName: true, customerGroup: true, itemSku: true, productionType: true, statusFlag: true, forecastQty: true, sgpForecastQty: true, adjustedQty: true, actualQty: true },
+    select: { year: true, customerId: true, customerName: true, customerGroup: true, customerPartNumber: true, itemSku: true, productionType: true, statusFlag: true, forecastQty: true, sgpForecastQty: true, adjustedQty: true, actualQty: true },
   });
+  // Stored actuals are only as fresh as the last forecast save; the forecast report overlays live Infor actuals.
+  const years = Array.from(new Set(storedLines.map((line) => line.year)));
+  const actualsByYear = new Map(await Promise.all(years.map(async (year) => [year, await loadProductActualQty({ companyId, year })] as const)));
+  const lines = years.flatMap((year) => withProductActualQty(
+    storedLines.filter((line) => line.year === year).map((line) => ({ ...line, customerPartNumber: line.customerPartNumber || '', actualQty: normalizeMonthQtyMap(line.actualQty) })),
+    actualsByYear.get(year)!,
+  ));
   const source = lines.flatMap((line) => {
     const forecastQty = normalizeMonthQtyMap(line.forecastQty);
     const sgpForecastQty = normalizeMonthQtyMap(line.sgpForecastQty);
@@ -662,27 +669,14 @@ async function runProductMonthlyForecastSpec(spec: AggregateSpec, dataset: Catal
     && spec.measures.some((measure) => measure.field !== 'actualQty');
   if (!comparesToActual) return aggregateMonthRows(spec, dataset, source, 'No product forecast matched this request.');
 
-  // Same rule as the YTD gap report: totals stop at the last month with complete actuals.
-  type ForecastSettings = { year: number; dataThru: Date | null };
-  const settings: ForecastSettings[] = await prisma.$queryRaw<ForecastSettings[]>`
-    SELECT "year", "dataThru" FROM "ProductRevenueForecastSettings" WHERE "companyId" = ${companyId}
-  `.catch((): ForecastSettings[] => []);
-  const dataThruByYear = new Map(settings.map((row) => [Number(row.year), row.dataThru ? row.dataThru.toISOString().slice(0, 10) : null]));
-  const throughMonthByYear = new Map<number, number>();
-  const throughMonth = (year: number) => {
-    if (!throughMonthByYear.has(year)) throughMonthByYear.set(year, resolveThroughMonth({ year, dataThru: dataThruByYear.get(year) ?? null }));
-    return throughMonthByYear.get(year)!;
-  };
-  const complete = source.filter((row) => row.monthDate.getUTCMonth() + 1 <= throughMonth(row.monthDate.getUTCFullYear()));
-  const result = aggregateMonthRows(spec, dataset, complete, 'No product forecast matched this request.');
-  const cutoffs = Array.from(throughMonthByYear.entries()).filter(([, month]) => month < 12 && month > 0);
-  cutoffs.forEach(([year, month]) => {
-    result.meta.warnings.push(`${year} forecast and actual quantities are compared through ${MONTH_NAMES[month - 1]} ${year}, the last month with complete actuals.`);
-  });
-  return result;
+  // Forecast versus actual runs through the month the report is generated (EST), or an earlier
+  // range end, at full monthly values; later months drop out.
+  const today = formatEstDate();
+  const rangeEnd = spec.dateRange?.type === 'fixed' ? spec.dateRange.end : undefined;
+  const throughMonth = (rangeEnd && rangeEnd < today ? rangeEnd : today).slice(0, 7);
+  const toDate = source.filter((row) => row.monthDate.toISOString().slice(0, 7) <= throughMonth);
+  return aggregateMonthRows(spec, dataset, toDate, 'No product forecast matched this request.');
 }
-
-const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 type MonthRow = { monthDate: Date } & Record<string, unknown>;
 
