@@ -354,6 +354,11 @@ function todayIso(): string {
   return formatEstDate();
 }
 
+function estDateOfInstant(instant: string | null | undefined): string {
+  const parsed = new Date(String(instant || ''));
+  return Number.isNaN(parsed.getTime()) ? todayIso() : formatEstDate(parsed);
+}
+
 function readEmployees(json: unknown): EmployeeRow[] {
   const employees = asRecord(json).employees;
   return Array.isArray(employees)
@@ -1456,7 +1461,7 @@ function buildPayload(
     rateMatchVersion: BAMBOOHR_WORKFORCE_RATE_MATCH_VERSION,
     employeesSampled: employees.length,
     summary: {
-      asOfDate: generatedAt.slice(0, 10),
+      asOfDate: estDateOfInstant(generatedAt),
       headcount: employees.length,
       activeOrCurrentHeadcount: employees.filter((employee) => !/terminated/i.test(employee.employmentStatus)).length,
       billableHeadcount: coveredBillRateLevels,
@@ -1489,7 +1494,7 @@ function buildPayload(
     },
     revenueBillables: {
       summary: {
-        asOfDate: generatedAt.slice(0, 10),
+        asOfDate: estDateOfInstant(generatedAt),
         employeeCount: employees.length,
         billableEmployeeCount: numericBillRatesAvailable ? billRateMatches.length : coveredBillRateLevels,
         billRateLevelCoveragePct: pct(coveredBillRateLevels, employees.length),
@@ -1518,7 +1523,7 @@ function buildPayload(
     },
     unitEconomics: {
       summary: {
-        asOfDate: generatedAt.slice(0, 10),
+        asOfDate: estDateOfInstant(generatedAt),
         avgHourlyCost: average(employees.map((employee) => employee.hourlyCost)),
         avgAnnualCost: average(employees.map((employee) => employee.annualCost)),
         avgMonthlyCost: average(employees.map((employee) => (employee.annualCost == null ? null : round2(employee.annualCost / 12)))),
@@ -1857,7 +1862,7 @@ export function getBambooHrLaborSchedulingPayload(snapshot: BambooHrWorkforceRep
 export function getBambooHrRevenueBillablesPayload(snapshot: BambooHrWorkforceReportSnapshot) {
   const revenueBillables = snapshot.revenueBillables;
   const summary = revenueBillables?.summary || {
-    asOfDate: String(snapshot.generatedAt || '').slice(0, 10),
+    asOfDate: estDateOfInstant(snapshot.generatedAt),
     employeeCount: Number(snapshot.employeesSampled || 0),
     billableEmployeeCount: 0,
     billRateLevelCoveragePct: 0,
@@ -1910,7 +1915,7 @@ export function getBambooHrRevenueBillablesPayload(snapshot: BambooHrWorkforceRe
 export function getBambooHrUnitEconomicsPayload(snapshot: BambooHrWorkforceReportSnapshot) {
   const unitEconomics = snapshot.unitEconomics;
   const summary = unitEconomics?.summary || {
-    asOfDate: String(snapshot.generatedAt || '').slice(0, 10),
+    asOfDate: estDateOfInstant(snapshot.generatedAt),
     avgHourlyCost: snapshot.summary?.avgHourlyCost ?? null,
     avgAnnualCost: snapshot.summary?.avgAnnualCost ?? null,
     avgMonthlyCost: snapshot.summary?.avgMonthlyCost ?? null,

@@ -5284,21 +5284,20 @@ export default function SiteAdminDashboard(props: any) {
   const runBambooHrWorkforceSync = async (companyId: string) => {
     try {
       setSyncingBambooHrCompanyId(companyId);
-      const response = await fetch('/api/operational-system-integrations/bamboohr/sync-workforce-reports', {
+      const response = await fetch('/api/operational-data/store/sources', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ companyId }),
+        body: JSON.stringify({ companyId, sourceCode: 'BAMBOOHR_STANDARD', action: 'run_live' }),
       });
-      const data = await response.json().catch(() => ({}));
+      const data = await response.json().catch(() => ({ error: `BambooHR sync stopped before finishing (HTTP ${response.status}); nothing from this run was stored.` }));
       if (!response.ok || !data?.ok) {
-        throw new Error(data?.details || data?.error || 'Failed to sync BambooHR workforce reports');
+        throw new Error(data?.error || data?.skipped || 'Failed to sync BambooHR');
       }
       await loadBambooHrSettings(companyId);
       await loadOperationalSources(companyId);
-      const summary = data?.summary && typeof data.summary === 'object' ? data.summary : {};
-      alert(
-        `BambooHR workforce sync completed.\n\nEmployees sampled: ${data?.employeesSampled ?? summary?.employeesSampled ?? '—'}\nGenerated: ${data?.generatedAt ? formatEstDateTime(data.generatedAt) : 'now'}`
-      );
+      const datasets = Array.isArray(data?.datasets) ? data.datasets : [];
+      const rows = datasets.reduce((total: number, dataset: { written?: number }) => total + Number(dataset.written || 0), 0);
+      alert(`BambooHR sync completed.\n\nStored ${rows.toLocaleString('en-US')} row(s) across ${datasets.length} dataset(s).`);
     } catch (error: any) {
       alert(`BambooHR workforce sync failed:\n\n${error?.message || 'Unknown error'}`);
       await loadBambooHrSettings(companyId);
