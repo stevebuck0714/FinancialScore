@@ -46,6 +46,23 @@ const HISTORY_DATASETS: OperationalDatasetSchema[] = [
     ],
   },
   {
+    key: 'bamboohr.role_profitability_monthly',
+    label: 'BambooHR role profitability by month',
+    description:
+      'Estimated monthly net profit by role for each month: everyone employed at month end (today for the current month), including people who later left, with the role and pay in effect then. Billings are the Cogent rate card bill rate x 1,920 hours / 12; benefits are current company-paid monthly benefits. One row per role per month; sum months for a period total.',
+    grain: 'flow',
+    dimensions: [{ name: 'month', description: 'YYYY-MM' }, { name: 'role' }],
+    measures: [
+      { name: 'headcount', description: 'Employees in the role at month end' },
+      { name: 'billableHeadcount', description: 'Employees with a rate card bill rate' },
+      { name: 'monthlyEstimatedBillings', description: 'Estimated monthly billings' },
+      { name: 'monthlyBasePay', description: 'Monthly base pay' },
+      { name: 'monthlyCompanyBenefits', description: 'Company-paid monthly benefits' },
+      { name: 'monthlyNetProfit', description: 'Monthly net profit: billings minus base pay minus company benefits' },
+      { name: 'netMarginPct', description: 'Net profit as % of billings; average it, do not sum it' },
+    ],
+  },
+  {
     key: 'bamboohr.time_off',
     label: 'BambooHR time off requests',
     description: 'Time off requests dated by start date, without names. Sum amount for days/hours requested; filter status = "approved" for taken time off.',
@@ -128,6 +145,19 @@ function historyOutput(history: BambooHrHistory, window: OperationalSyncWindow):
     'bamboohr.workforce_events': { rows: eventRows(history, window), replaceWindow: true, window },
   };
   if (history.lifecycle.length) output['bamboohr.headcount_monthly'] = { rows: headcountRows(history, window), replaceWindow: true, window };
+  if (history.roleProfitabilityMonthly.length) {
+    const months = history.roleProfitabilityMonthly;
+    output['bamboohr.role_profitability_monthly'] = {
+      rows: months.map(({ month, asOfDate, role, ...measures }) => ({
+        date: asOfDate,
+        externalId: `role_profit|${month}|${role}`,
+        dimensions: { month, role },
+        measures,
+      })),
+      replaceWindow: true,
+      window: { startDate: `${months[0].month}-01`, endDate: months[months.length - 1].asOfDate },
+    };
+  }
   if (history.timeOff) {
     output['bamboohr.time_off'] = {
       rows: history.timeOff.filter((row) => inWindow(row.startDate, window)).map((row) => ({

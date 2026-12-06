@@ -127,12 +127,29 @@ function snapshotScopeClauses(dataset: CatalogDataset, context: CompileContext):
 type QuerySource = { from: Prisma.Sql; where: Prisma.Sql[] };
 
 /** Restricts snapshot tables so each record is counted once. */
-function querySource(dataset: CatalogDataset, filters: SpecFilter[], context: CompileContext, overTime: boolean): QuerySource {
+function querySource(dataset: CatalogDataset, filters: SpecFilter[], context: CompileContext, timeGrain: string | null): QuerySource {
   const table = quoteIdentifier(requireTable(dataset));
   const snapshot = dataset.snapshot;
   if (!snapshot) return { from: table, where: [] };
   const snapshotColumn = fieldSql(requireField(dataset, snapshot.field));
   const scope = Prisma.join(snapshotScopeClauses(dataset, context), ' AND ');
+  const overTime = Boolean(timeGrain);
+
+  if (snapshot.latest === 'per_period') {
+    const windowClauses: Prisma.Sql[] = [];
+    if (context.window?.start) windowClauses.push(Prisma.sql`${snapshotColumn} >= ${context.window.start}`);
+    if (context.window?.end) windowClauses.push(Prisma.sql`${snapshotColumn} <= ${context.window.end}`);
+    const candidates = Prisma.join([scope, ...windowClauses], ' AND ');
+    return {
+      from: table,
+      where: [timeGrain
+        ? Prisma.sql`${snapshotColumn} IN (
+            SELECT MAX(${snapshotColumn}) FROM ${table} WHERE ${candidates}
+            GROUP BY date_trunc(${timeGrain}, ${snapshotColumn})
+          )`
+        : Prisma.sql`${snapshotColumn} = (SELECT MAX(${snapshotColumn}) FROM ${table} WHERE ${candidates})`],
+    };
+  }
 
   if (snapshot.latest === 'per_key') {
     const keys = Prisma.join(snapshot.keys.map((key) => fieldSql(requireField(dataset, key))), ', ');
@@ -179,7 +196,7 @@ function sortDirection(direction: 'asc' | 'desc'): Prisma.Sql {
 }
 
 export function compileAggregateQuery(spec: AggregateSpec, dataset: CatalogDataset, context: CompileContext): Prisma.Sql {
-  const source = querySource(dataset, spec.filters, context, Boolean(spec.timeGrain));
+  const source = querySource(dataset, spec.filters, context, spec.timeGrain || null);
   const measures = spec.measures.map((measure) => ({ measure, field: requireField(dataset, measure.field) }));
   const dimensions = spec.dimensions.map((key) => requireField(dataset, key));
   const dateField = spec.timeGrain ? requireField(dataset, dataset.dateField || '') : null;
@@ -252,7 +269,9 @@ export function compileAggregateQuery(spec: AggregateSpec, dataset: CatalogDatas
 }
 
 export function compileDetailQuery(spec: DetailSpec, dataset: CatalogDataset, context: CompileContext): Prisma.Sql {
-  const source = querySource(dataset, spec.filters, context, false);
+  const source = dataset.snapshot?.latest === 'per_period'
+    ? { from: quoteIdentifier(requireTable(dataset)), where: [] }
+    : querySource(dataset, spec.filters, context, null);
   const columns = spec.columns.map((key) => requireField(dataset, key));
   const sort = spec.sort.length > 0 ? spec.sort : dataset.defaults.sort;
   const sortedKeys = new Set(sort.map((item) => item.field));

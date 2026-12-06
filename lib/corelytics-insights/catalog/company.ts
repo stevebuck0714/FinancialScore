@@ -63,6 +63,7 @@ export function operationalDatasetToCatalog(row: {
     table: 'OperationalRecord',
     scope: { field: 'datasetId', value: row.id },
     dateField: 'recordDate',
+    ...(row.grain === 'point_in_time' ? { snapshot: { field: 'recordDate', latest: 'per_period' as const } } : {}),
     fields: [
       { key: 'recordDate', label: 'Date', type: 'date', role: 'date', synonyms: ['date', 'period'], sensitivity: 'normal', aggregations: [] },
       ...sourceFields,

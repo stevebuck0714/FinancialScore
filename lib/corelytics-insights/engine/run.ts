@@ -43,7 +43,7 @@ import type { EngineColumn, EngineResult, EngineValue } from './types';
 
 export const CACHE_NAMESPACE = 'corelytics-insights';
 // Increment when engine semantics change, so prior result shapes cannot be reused.
-const CACHE_SCHEMA_VERSION = '4';
+const CACHE_SCHEMA_VERSION = '5';
 const CACHE_TTL_SECONDS = 6 * 60 * 60;
 const STATEMENT_TIMEOUT_MS = 10_000;
 

@@ -53,7 +53,9 @@ export type CatalogEntityFilter = { field: string; entityType: string; synonyms:
  */
 export type CatalogSnapshot =
   | { field: string; latest: 'per_key'; keys: string[] }
-  | { field: string; latest: 'latest_date' };
+  | { field: string; latest: 'latest_date' }
+  /** Repeated full snapshots: use the last snapshot date in each time period (or in the date range). */
+  | { field: string; latest: 'per_period' };
 
 export type CatalogDataset = {
   id: string;
