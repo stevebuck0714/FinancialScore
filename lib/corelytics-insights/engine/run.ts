@@ -22,6 +22,7 @@ import {
   PRODUCT_MONTHLY_REVENUE_DATASET_ID,
   CUSTOMER_GROUP_ORDER_HISTORY_DATASET_ID,
   VENDOR_DUTIES_TARIFFS_DATASET_ID,
+  VENDOR_MONTHLY_FORECAST_DATASET_ID,
   type CatalogDataset,
   type CatalogField,
 } from '../catalog';
@@ -43,7 +44,7 @@ import type { EngineColumn, EngineResult, EngineValue } from './types';
 
 export const CACHE_NAMESPACE = 'corelytics-insights';
 // Increment when engine semantics change, so prior result shapes cannot be reused.
-const CACHE_SCHEMA_VERSION = '5';
+const CACHE_SCHEMA_VERSION = '6';
 const CACHE_TTL_SECONDS = 6 * 60 * 60;
 const STATEMENT_TIMEOUT_MS = 10_000;
 
@@ -626,6 +627,13 @@ async function runProductMonthlyForecastSpec(spec: AggregateSpec, dataset: Catal
     } satisfies ProductForecastMonth;
     });
   });
+  return aggregateMonthRows(spec, dataset, source, 'No product forecast matched this request.');
+}
+
+type MonthRow = { monthDate: Date } & Record<string, unknown>;
+
+/** Aggregates rows already expanded to one row per month (forecast reports store a month map per line). */
+function aggregateMonthRows(spec: AggregateSpec, dataset: CatalogDataset, source: MonthRow[], emptyWarning: string): EngineResult {
   let window: DateWindow | null = null;
   if (spec.dateRange?.type === 'fixed') window = resolveFixedWindow(spec.dateRange.start, spec.dateRange.end);
   else if (spec.dateRange?.type === 'relative' && source.length > 0) {
@@ -635,15 +643,15 @@ async function runProductMonthlyForecastSpec(spec: AggregateSpec, dataset: Catal
   const filtered = source.filter((row) =>
     (!window?.start || row.monthDate >= window.start)
     && (!window?.end || row.monthDate <= window.end)
-    && matchesProductRevenueFilters(row as unknown as Record<string, unknown>, spec)
+    && matchesProductRevenueFilters(row, spec)
   );
   const limit = Math.min(Math.max(spec.limit || dataset.defaults.limit, 1), dataset.defaults.maxLimit);
-  const dimension = spec.dimensions[0] as keyof ProductForecastMonth | undefined;
-  const measureKey = spec.measures[0]?.field as keyof ProductForecastMonth;
+  const dimension = spec.dimensions[0];
+  const measureKey = spec.measures[0]?.field;
   const ranked = dimension && spec.timeGrain
     ? new Set(Array.from(filtered.reduce((totals, row) => totals.set(String(row[dimension]), (totals.get(String(row[dimension])) || 0) + Number(row[measureKey] || 0)), new Map<string, number>()).entries()).sort((a, b) => b[1] - a[1]).slice(0, limit).map(([key]) => key))
     : null;
-  const groups = new Map<string, ProductForecastMonth[]>();
+  const groups = new Map<string, MonthRow[]>();
   filtered.filter((row) => !ranked || ranked.has(String(row[dimension!]))).forEach((row) => {
     const key = `${spec.timeGrain ? row.monthDate.toISOString().slice(0, 10) : ''}|${dimension ? String(row[dimension]) : ''}`;
     groups.set(key, [...(groups.get(key) || []), row]);
@@ -651,14 +659,38 @@ async function runProductMonthlyForecastSpec(spec: AggregateSpec, dataset: Catal
   const rows = Array.from(groups.values()).map((items) => {
     const row: Record<string, EngineValue> = {};
     if (spec.timeGrain) row[PERIOD_KEY] = items[0].monthDate.toISOString();
-    if (dimension) row[String(dimension)] = String(items[0][dimension]);
+    if (dimension) row[dimension] = String(items[0][dimension]);
     spec.measures.forEach((measure) => {
-      row[measure.field] = aggregateProductRevenue(items.map((item) => Number(item[measure.field as keyof ProductForecastMonth] || 0)), measure.aggregation);
+      row[measure.field] = aggregateProductRevenue(items.map((item) => Number(item[measure.field] || 0)), measure.aggregation);
     });
     return row;
-  }).sort((left, right) => String(left[PERIOD_KEY] || '').localeCompare(String(right[PERIOD_KEY] || '')) || (dimension ? String(left[String(dimension)] || '').localeCompare(String(right[String(dimension)] || '')) : 0));
+  }).sort((left, right) => String(left[PERIOD_KEY] || '').localeCompare(String(right[PERIOD_KEY] || '')) || (dimension ? String(left[dimension] || '').localeCompare(String(right[dimension] || '')) : 0));
   const limited = dimension && !spec.timeGrain ? rows.sort((left, right) => Number(right[spec.measures[0].field] || 0) - Number(left[spec.measures[0].field] || 0)).slice(0, limit) : rows;
-  return { columns: buildColumns(spec, dataset), rows: limited, meta: { datasetId: dataset.id, mode: 'aggregate', resolvedDateRange: resolvedRange(window), snapshotFrequency: null, rowCount: limited.length, dataAsOf: null, warnings: limited.length ? [] : ['No product forecast matched this request.'] } };
+  return { columns: buildColumns(spec, dataset), rows: limited, meta: { datasetId: dataset.id, mode: 'aggregate', resolvedDateRange: resolvedRange(window), snapshotFrequency: null, rowCount: limited.length, dataAsOf: null, warnings: limited.length ? [] : [emptyWarning] } };
+}
+
+async function runVendorMonthlyForecastSpec(spec: AggregateSpec, dataset: CatalogDataset, companyId: string): Promise<EngineResult> {
+  const lines = await prisma.vendorMonthlyForecastLine.findMany({
+    where: { companyId },
+    select: { year: true, vendorName: true, customerName: true, customerGroup: true, itemSku: true, productionType: true, statusFlag: true, forecastQty: true, actualQty: true },
+  });
+  const source = lines.flatMap((line) => {
+    const forecastQty = normalizeMonthQtyMap(line.forecastQty);
+    const actualQty = normalizeMonthQtyMap(line.actualQty);
+    const months = new Set([...Object.keys(forecastQty), ...Object.keys(actualQty)]);
+    return Array.from(months).map((month): MonthRow => ({
+      monthDate: new Date(Date.UTC(line.year, Number(month) - 1, 1)),
+      vendorName: String(line.vendorName || 'Unassigned'),
+      customerName: String(line.customerName || 'Unassigned'),
+      customerGroup: String(line.customerGroup || 'Unassigned'),
+      itemSku: String(line.itemSku || 'Unassigned'),
+      productionType: String(line.productionType || 'Unassigned'),
+      statusFlag: String(line.statusFlag || 'Unassigned'),
+      forecastQty: forecastQty[month] || 0,
+      actualQty: actualQty[month] || 0,
+    }));
+  });
+  return aggregateMonthRows(spec, dataset, source, 'No vendor forecast matched this request.');
 }
 
 const HUBSPOT_DATASET_KEYS: Record<string, string> = {
@@ -711,6 +743,7 @@ async function dispatch(spec: VisualizationSpec, dataset: CatalogDataset, compan
   if (dataset.id === PRODUCT_MONTHLY_REVENUE_DATASET_ID) return runProductMonthlyRevenueSpec(spec as AggregateSpec, dataset, companyId);
   if (dataset.id === CUSTOMER_GROUP_ORDER_HISTORY_DATASET_ID) return runCustomerGroupOrderHistorySpec(spec as AggregateSpec, dataset, companyId);
   if (dataset.id === PRODUCT_MONTHLY_FORECAST_DATASET_ID) return runProductMonthlyForecastSpec(spec as AggregateSpec, dataset, companyId);
+  if (dataset.id === VENDOR_MONTHLY_FORECAST_DATASET_ID) return runVendorMonthlyForecastSpec(spec as AggregateSpec, dataset, companyId);
   if (dataset.id in HUBSPOT_DATASET_KEYS) return runHubSpotSpec(spec as AggregateSpec, dataset, companyId);
   if (usesLegacyBambooHr(dataset)) return runLegacyBambooHrSpec(spec as DetailSpec, dataset, companyId);
   if (usesLegacyProductDimension(spec, dataset)) return runLegacyProductSpec(spec as AggregateSpec, dataset, companyId);

@@ -18,7 +18,7 @@ import {
   type VendorPricingEdits,
   type VendorPricingRow,
 } from '@/lib/operations/vendor-pricing';
-import { formatEstDate } from '@/lib/time/eastern';
+import { estYear, formatEstDate } from '@/lib/time/eastern';
 
 let ensureTableOnce: Promise<void> | null = null;
 
@@ -263,6 +263,41 @@ export async function listVendorPricingRows(companyId: string, forecastYear: num
   return rows.sort((a, b) =>
     a.itemSku.localeCompare(b.itemSku, undefined, { numeric: true, sensitivity: 'base' })
   );
+}
+
+function dateOrNull(value: string | null): Date | null {
+  return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00.000Z`) : null;
+}
+
+/**
+ * Replaces the company's VendorItemPrice rows with the Vendor Pricing report rows.
+ * An empty result keeps the prior rows, since it usually means a source read failed.
+ */
+export async function storeVendorItemPrices(companyId: string, year: number, rows: VendorPricingRow[]): Promise<number> {
+  if (rows.length === 0) return 0;
+  const data = rows.map((row) => ({
+    companyId,
+    itemSku: row.itemSku,
+    vendorId: row.vendorId,
+    vendorName: row.vendorName || '',
+    year,
+    currentCost: row.currentCost,
+    currentCostEffectiveDate: dateOrNull(row.currentCostEffectiveDate),
+    newCost: row.newCost,
+    newCostStartDate: dateOrNull(row.startDate),
+    approvalStatus: row.approvalStatus,
+    forecastQty: row.forecastQty,
+  }));
+  await prisma.$transaction([
+    prisma.vendorItemPrice.deleteMany({ where: { companyId } }),
+    prisma.vendorItemPrice.createMany({ data, skipDuplicates: true }),
+  ]);
+  return data.length;
+}
+
+export async function refreshVendorItemPrices(companyId: string): Promise<number> {
+  const year = estYear();
+  return storeVendorItemPrices(companyId, year, await listVendorPricingRows(companyId, year));
 }
 
 export type VendorPricingPatch = Partial<VendorPricingEdits> & { itemSku: string; vendorId: string };

@@ -5,6 +5,7 @@ import {
   listVendorPricingRows,
   sanitizeVendorPricingPatch,
   saveVendorPricingEdits,
+  storeVendorItemPrices,
   type VendorPricingPatch,
 } from '@/lib/operations/vendor-pricing-db';
 import { scheduleOperationalCacheWarmupAfterSave } from '@/lib/operations/operational-cache-save-warmup';
@@ -58,6 +59,9 @@ export async function PUT(request: NextRequest) {
 
     const forecastYear = estYear();
     const rows = await listVendorPricingRows(companyId, forecastYear);
+    await storeVendorItemPrices(companyId, forecastYear, rows).catch((error) => {
+      console.warn('Vendor item price table refresh failed after Vendor Pricing save:', error);
+    });
     return NextResponse.json({ ok: true, companyId, forecastYear, saved, rows });
   } catch (error) {
     console.error('Vendor pricing save failed:', error);

@@ -17,6 +17,9 @@ export const INCOME_STATEMENT_BENCHMARK_DATASET_ID = 'income_statement_benchmark
 export const VENDOR_DUTIES_TARIFFS_DATASET_ID = 'vendor_duties_tariffs';
 export const PRODUCT_MONTHLY_REVENUE_DATASET_ID = 'product_monthly_revenue';
 export const PRODUCT_MONTHLY_FORECAST_DATASET_ID = 'product_monthly_forecast';
+export const VENDOR_MONTHLY_FORECAST_DATASET_ID = 'vendor_monthly_forecast';
+export const VENDOR_ITEM_PRICES_DATASET_ID = 'vendor_item_prices';
+export const CUSTOMER_CONTRACT_PRICES_DATASET_ID = 'customer_contract_prices';
 export const CUSTOMER_ORDER_HISTORY_DATASET_ID = 'customer_order_history';
 export const CUSTOMER_GROUP_ORDER_HISTORY_DATASET_ID = 'customer_group_order_history';
 export const GL_TRANSACTION_DATASET_ID = 'gl_transactions';
@@ -444,6 +447,113 @@ function buildProductMonthlyForecastDataset(): CatalogDataset {
   };
 }
 
+function buildVendorMonthlyForecastDataset(): CatalogDataset {
+  return {
+    id: VENDOR_MONTHLY_FORECAST_DATASET_ID,
+    label: 'Vendor Monthly Forecast',
+    description: 'Monthly forecast purchase quantities and actual quantities by vendor, customer, customer group, and product SKU, from the Vendor Monthly Forecast report.',
+    synonyms: ['vendor forecast', 'purchase forecast', 'forecast by vendor', 'supplier forecast', 'vendor demand', 'forecast purchases'],
+    kind: 'table',
+    table: 'VendorMonthlyForecastLine',
+    dateField: 'monthDate',
+    fields: [
+      { key: 'monthDate', label: 'Month', type: 'date', role: 'date', synonyms: ['month', 'period', 'date'], sensitivity: 'normal', aggregations: [], sqlExpression: `NULL` },
+      { key: 'vendorName', label: 'Vendor', type: 'text', role: 'dimension', synonyms: ['vendor', 'supplier'], sensitivity: 'normal', aggregations: TEXT_AGGREGATIONS },
+      { key: 'customerName', label: 'Customer', type: 'text', role: 'dimension', synonyms: ['customer', 'client', 'account'], sensitivity: 'normal', aggregations: TEXT_AGGREGATIONS },
+      { key: 'customerGroup', label: 'Customer group', type: 'text', role: 'dimension', synonyms: ['group', 'customer group'], sensitivity: 'normal', aggregations: TEXT_AGGREGATIONS },
+      { key: 'itemSku', label: 'Product SKU', type: 'text', role: 'dimension', synonyms: ['product', 'item', 'sku', 'part'], sensitivity: 'normal', aggregations: TEXT_AGGREGATIONS },
+      { key: 'productionType', label: 'Production type', type: 'text', role: 'dimension', synonyms: ['production type', 'mto', 'planned'], sensitivity: 'normal', aggregations: TEXT_AGGREGATIONS },
+      { key: 'statusFlag', label: 'Status', type: 'text', role: 'dimension', synonyms: ['status', 'lost', 'new'], sensitivity: 'normal', aggregations: TEXT_AGGREGATIONS },
+      { key: 'forecastQty', label: 'Forecast quantity', type: 'number', role: 'measure', synonyms: ['forecast', 'forecast quantity', 'forecast units'], sensitivity: 'normal', aggregations: NUMERIC_AGGREGATIONS, defaultAggregation: 'sum' },
+      { key: 'actualQty', label: 'Actual quantity', type: 'number', role: 'measure', synonyms: ['actual', 'actual quantity', 'shipped quantity'], sensitivity: 'normal', aggregations: NUMERIC_AGGREGATIONS, defaultAggregation: 'sum' },
+    ],
+    entityFilters: [
+      { field: 'vendorName', entityType: 'vendor', synonyms: ['vendor', 'supplier'] },
+      { field: 'customerName', entityType: 'customer', synonyms: ['customer', 'client', 'account'] },
+      { field: 'itemSku', entityType: 'product', synonyms: ['product', 'item', 'sku', 'part'] },
+    ],
+    defaults: { columns: ['monthDate', 'vendorName', 'itemSku', 'forecastQty', 'actualQty'], sort: [{ field: 'monthDate', direction: 'asc' }], limit: 120, maxLimit: 5000 },
+    supportsAggregate: true,
+    supportsDetail: false,
+    listed: true,
+    freshness: { kind: 'table_created_at', table: 'VendorMonthlyForecastLine' },
+  };
+}
+
+function buildVendorItemPricesDataset(): CatalogDataset {
+  const unitCost = (key: string, label: string, synonyms: string[], sqlExpression?: string): CatalogField => ({
+    key, label, type: 'currency', role: 'measure', synonyms, sensitivity: 'normal', aggregations: NUMERIC_AGGREGATIONS, defaultAggregation: 'avg', format: 'unitCurrency', sqlExpression,
+  });
+  const dollars = (key: string, label: string, synonyms: string[], sqlExpression: string): CatalogField => ({
+    key, label, type: 'currency', role: 'measure', synonyms, sensitivity: 'normal', aggregations: NUMERIC_AGGREGATIONS, defaultAggregation: 'sum', format: 'currency', sqlExpression,
+  });
+  return {
+    id: VENDOR_ITEM_PRICES_DATASET_ID,
+    label: 'Vendor Item Prices',
+    description: 'Current vendor contract cost per unit for each item and its primary vendor, with any proposed new cost and approval status from the Vendor Pricing report, and the item\'s forecast quantity for the year. Forecast spend fields multiply forecast quantity by unit cost. One row per item; this is the current state, not history.',
+    synonyms: ['vendor pricing', 'vendor prices', 'vendor cost', 'item cost', 'purchase price', 'contract cost', 'price increase', 'cost increase', 'new cost'],
+    kind: 'table',
+    table: 'VendorItemPrice',
+    dateField: 'currentCostEffectiveDate',
+    fields: [
+      { key: 'currentCostEffectiveDate', label: 'Current cost effective date', type: 'date', role: 'date', synonyms: ['effective date', 'price date'], sensitivity: 'normal', aggregations: [] },
+      { key: 'vendorName', label: 'Vendor', type: 'text', role: 'dimension', synonyms: ['vendor', 'supplier'], sensitivity: 'normal', aggregations: TEXT_AGGREGATIONS },
+      { key: 'vendorId', label: 'Vendor ID', type: 'text', role: 'dimension', synonyms: ['vendor number'], sensitivity: 'normal', aggregations: TEXT_AGGREGATIONS },
+      { key: 'itemSku', label: 'Product SKU', type: 'text', role: 'dimension', synonyms: ['product', 'item', 'sku', 'part'], sensitivity: 'normal', aggregations: TEXT_AGGREGATIONS },
+      { key: 'approvalStatus', label: 'New cost approval', type: 'text', role: 'dimension', synonyms: ['approval', 'approval status', 'approved'], sensitivity: 'normal', aggregations: TEXT_AGGREGATIONS },
+      { key: 'newCostStartDate', label: 'New cost start date', type: 'text', role: 'dimension', synonyms: ['new cost start'], sensitivity: 'normal', aggregations: TEXT_AGGREGATIONS, sqlExpression: `to_char("newCostStartDate", 'YYYY-MM-DD')` },
+      unitCost('currentCost', 'Current unit cost', ['current cost', 'unit cost', 'contract cost', 'price']),
+      unitCost('newCost', 'New unit cost', ['new cost', 'proposed cost', 'new price']),
+      unitCost('costChange', 'Unit cost change', ['cost change', 'price change', 'increase'], `"newCost" - "currentCost"`),
+      { key: 'costChangePct', label: 'Unit cost change %', type: 'percent', role: 'measure', synonyms: ['cost change percent', 'price increase percent', 'percent increase'], sensitivity: 'normal', aggregations: NUMERIC_AGGREGATIONS, defaultAggregation: 'avg', format: 'percent', sqlExpression: `("newCost" - "currentCost") / NULLIF("currentCost", 0)` },
+      { key: 'forecastQty', label: 'Forecast quantity', type: 'number', role: 'measure', synonyms: ['forecast quantity', 'forecast units', 'annual quantity'], sensitivity: 'normal', aggregations: NUMERIC_AGGREGATIONS, defaultAggregation: 'sum', format: 'number' },
+      dollars('forecastSpendCurrent', 'Forecast spend at current cost', ['forecast spend', 'annual spend', 'purchase spend'], `"forecastQty" * "currentCost"`),
+      dollars('forecastSpendNew', 'Forecast spend at new cost', ['spend at new cost'], `"forecastQty" * COALESCE("newCost", "currentCost")`),
+      dollars('forecastSpendChange', 'Forecast spend change', ['cost impact', 'price increase impact', 'spend impact'], `"forecastQty" * (COALESCE("newCost", "currentCost") - "currentCost")`),
+    ],
+    entityFilters: [
+      { field: 'vendorName', entityType: 'vendor', synonyms: ['vendor', 'supplier'] },
+      { field: 'itemSku', entityType: 'product', synonyms: ['product', 'item', 'sku', 'part'] },
+    ],
+    defaults: { columns: ['itemSku', 'vendorName', 'currentCost', 'newCost', 'approvalStatus', 'forecastQty'], sort: [{ field: 'itemSku', direction: 'asc' }], limit: 250, maxLimit: 5000 },
+    supportsAggregate: true,
+    supportsDetail: true,
+    listed: true,
+    freshness: { kind: 'table_created_at', table: 'VendorItemPrice' },
+  };
+}
+
+function buildCustomerContractPricesDataset(): CatalogDataset {
+  return {
+    id: CUSTOMER_CONTRACT_PRICES_DATASET_ID,
+    label: 'Customer Contract Prices',
+    description: 'Current selling price per unit by customer group and product SKU: the contract price (from the latest Infor customer order line or the price workbook) and the SGP price. Uses the latest year on file for each group and product.',
+    synonyms: ['contract price', 'customer price', 'selling price', 'sell price', 'sgp price', 'price list'],
+    kind: 'table',
+    table: 'ProductRevenuePrice',
+    dateField: 'contractPriceAsOf',
+    snapshot: { field: 'year', latest: 'per_key', keys: ['customerGroup', 'itemSku'] },
+    fields: [
+      { key: 'contractPriceAsOf', label: 'Price as of', type: 'date', role: 'date', synonyms: ['price date', 'as of'], sensitivity: 'normal', aggregations: [] },
+      { key: 'year', label: 'Price year', type: 'text', role: 'dimension', synonyms: ['year'], sensitivity: 'normal', aggregations: TEXT_AGGREGATIONS, sqlExpression: `"year"::text` },
+      { key: 'customerGroup', label: 'Customer group', type: 'text', role: 'dimension', synonyms: ['group', 'customer group', 'customer'], sensitivity: 'normal', aggregations: TEXT_AGGREGATIONS },
+      { key: 'itemSku', label: 'Product SKU', type: 'text', role: 'dimension', synonyms: ['product', 'item', 'sku', 'part'], sensitivity: 'normal', aggregations: TEXT_AGGREGATIONS },
+      { key: 'contractPriceSource', label: 'Price source', type: 'text', role: 'dimension', synonyms: ['source'], sensitivity: 'normal', aggregations: TEXT_AGGREGATIONS },
+      { key: 'contractPrice', label: 'Contract price', type: 'currency', role: 'measure', synonyms: ['contract price', 'price', 'selling price'], sensitivity: 'normal', aggregations: NUMERIC_AGGREGATIONS, defaultAggregation: 'avg', format: 'unitCurrency' },
+      { key: 'sgpPrice', label: 'SGP price', type: 'currency', role: 'measure', synonyms: ['sgp price', 'sgp'], sensitivity: 'normal', aggregations: NUMERIC_AGGREGATIONS, defaultAggregation: 'avg', format: 'unitCurrency' },
+    ],
+    entityFilters: [
+      { field: 'customerGroup', entityType: 'customer group', synonyms: ['group', 'customer group', 'customer'] },
+      { field: 'itemSku', entityType: 'product', synonyms: ['product', 'item', 'sku', 'part'] },
+    ],
+    defaults: { columns: ['customerGroup', 'itemSku', 'contractPrice', 'sgpPrice', 'contractPriceAsOf'], sort: [{ field: 'customerGroup', direction: 'asc' }], limit: 250, maxLimit: 5000 },
+    supportsAggregate: true,
+    supportsDetail: true,
+    listed: true,
+    freshness: { kind: 'table_created_at', table: 'ProductRevenuePrice' },
+  };
+}
+
 function buildHubSpotDataset(params: {
   id: string;
   datasetKey: string;
@@ -492,6 +602,9 @@ const catalog: CatalogDataset[] = [
   buildApTransactionDataset(),
   buildProductMonthlyRevenueDataset(),
   buildProductMonthlyForecastDataset(),
+  buildVendorMonthlyForecastDataset(),
+  buildVendorItemPricesDataset(),
+  buildCustomerContractPricesDataset(),
   ...hubSpotDatasets,
   ...reportDatasets.map(toCatalogDataset),
 ];

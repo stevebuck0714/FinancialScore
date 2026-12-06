@@ -282,6 +282,26 @@ export const ASK_DATASETS: Record<string, DatasetDef> = {
     measures: ['annualBaseQty'],
     rowColumns: ['year', 'vendorName', 'customerName', 'itemSku', 'customerPartNumber', 'statusFlag', 'annualBaseQty', 'forecastQty'],
   },
+  vendor_item_prices: {
+    table: 'VendorItemPrice',
+    description:
+      'Current vendor contract cost per unit for each item and its primary vendor (Vendor Pricing report), with any proposed newCost, its approvalStatus and newCostStartDate, and the item forecastQty for the year. Current state only; year is the forecast year. Costs are per unit, so compare or average them rather than summing.',
+    kind: 'by_year',
+    dateColumn: 'year',
+    dimensions: ['vendorName', 'vendorId', 'itemSku', 'approvalStatus'],
+    measures: ['currentCost', 'newCost', 'forecastQty'],
+    rowColumns: ['year', 'itemSku', 'vendorName', 'vendorId', 'currentCost', 'currentCostEffectiveDate', 'newCost', 'newCostStartDate', 'approvalStatus', 'forecastQty'],
+  },
+  customer_contract_prices: {
+    table: 'ProductRevenuePrice',
+    description:
+      'Selling price per unit by customerGroup and itemSku for a calendar year: contractPrice (from the latest Infor customer order line, or the price workbook) and sgpPrice. Filter to the latest year for current prices. Prices are per unit, so compare or average them rather than summing.',
+    kind: 'by_year',
+    dateColumn: 'year',
+    dimensions: ['customerGroup', 'itemSku', 'contractPriceSource'],
+    measures: ['contractPrice', 'sgpPrice'],
+    rowColumns: ['year', 'customerGroup', 'itemSku', 'contractPrice', 'sgpPrice', 'contractPriceSource', 'contractPriceAsOf'],
+  },
 };
 
 const MAX_LIMIT = 200;

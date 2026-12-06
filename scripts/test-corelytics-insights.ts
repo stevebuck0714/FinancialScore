@@ -510,12 +510,26 @@ async function main() {
     'sensitive fields are refused'
   );
 
-  // Point-in-time totals use the latest snapshot; trends keep every snapshot date.
+  // Point-in-time totals use the latest snapshot; trends use the last snapshot in each period.
   const arContext = { companyId: 'company-123', window: null, windowField: null, frequency: 'daily' };
   assert.ok(compileAggregateQuery(arSpec.spec as any, arDataset, arContext).text.includes('SELECT MAX('), 'rankings on open invoices use the latest snapshot');
   const arTrend = validateSpec({ ...baseAggregate, dimensions: [], timeGrain: 'month', visualization: { type: 'line' } });
   assert.ok(arTrend.ok);
-  assert.ok(!compileAggregateQuery(arTrend.spec as any, arDataset, arContext).text.includes('SELECT MAX('), 'trends keep history');
+  const arTrendSql = compileAggregateQuery(arTrend.spec as any, arDataset, arContext).text;
+  assert.ok(arTrendSql.includes('SELECT MAX(') && arTrendSql.includes('GROUP BY date_trunc('), 'trends read one snapshot per period');
+  const arRangeTotal = validateSpec({ ...baseAggregate, dateRange: { type: 'fixed', start: '2026-01-01', end: '2026-03-31' } });
+  assert.ok(arRangeTotal.ok);
+  assert.ok(
+    compileAggregateQuery(arRangeTotal.spec as any, arDataset, { ...arContext, window: resolveFixedWindow('2026-01-01', '2026-03-31') }).text.includes('SELECT MAX('),
+    'totals over a date range read the last snapshot in the range'
+  );
+  const arDetail = validateSpec({ ...ordersDetail.spec, dataset: 'customer_open_invoices', columns: ['customerName'], sort: [] });
+  if (arDetail.ok) {
+    assert.ok(
+      !compileDetailQuery(arDetail.spec as any, arDataset, { ...arContext, window: resolveFixedWindow('2026-01-01', '2026-03-31') }).text.includes('SELECT MAX('),
+      'detail tables over a date range keep every snapshot'
+    );
+  }
 
   // Ask: loose planner replies are normalized before validation.
   assert.deepEqual(

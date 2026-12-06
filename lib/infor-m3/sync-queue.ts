@@ -21,6 +21,7 @@ import { warmDailyIndustryBriefCache } from '@/lib/industry-brief/warmup';
 import { refreshAndWarmDutiesTariffsCache } from '@/lib/hts/duties-tariffs-cache';
 import { refreshWholesaleVendorForecastAfterInforSync } from '@/lib/operations/vendor-forecast-infor';
 import { refreshContractPricesFromInfor } from '@/lib/operations/product-contract-price-infor';
+import { refreshVendorItemPrices } from '@/lib/operations/vendor-pricing-db';
 import { refreshVendorItemOrderHistoryAfterSync } from '@/lib/operations/vendor-item-order-history';
 
 const DEFAULT_LEASE_SECONDS = 420;
@@ -2303,6 +2304,13 @@ async function processTask(
         });
         await refreshContractPricesFromInfor(task.companyId).catch((error) => {
           console.warn('Contract price refresh failed after Infor sync completion:', {
+            companyId: task.companyId,
+            runId: task.runId,
+            error: errorToMessage(error, 'unknown error'),
+          });
+        });
+        await refreshVendorItemPrices(task.companyId).catch((error) => {
+          console.warn('Vendor item price refresh failed after Infor sync completion:', {
             companyId: task.companyId,
             runId: task.runId,
             error: errorToMessage(error, 'unknown error'),

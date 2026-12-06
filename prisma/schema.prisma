@@ -2978,6 +2978,27 @@ model VendorMonthlyForecastLine {
   @@index([companyId, year, vendorName])
 }
 
+/// Current cost per item and primary vendor, as shown on the Vendor Pricing report.
+/// Rebuilt after each Infor sync and each Vendor Pricing save.
+model VendorItemPrice {
+  companyId                String
+  itemSku                  String
+  vendorId                 String
+  vendorName               String    @default("")
+  /// Forecast year that forecastQty covers.
+  year                     Int
+  currentCost              Float?
+  currentCostEffectiveDate DateTime? @db.Date
+  newCost                  Float?
+  newCostStartDate         DateTime? @db.Date
+  approvalStatus           String?
+  forecastQty              Float?
+  createdAt                DateTime  @default(now())
+
+  @@id([companyId, itemSku, vendorId])
+  @@index([companyId, vendorName])
+}
+
 model ProductRevenueSettings {
   companyId    String
   year         Int
