@@ -299,7 +299,7 @@ export async function answerQuestion(request: AskRequest): Promise<AskAnswer> {
 export async function answerEditedSpec(companyId: string, input: unknown): Promise<AskAnswer> {
   const catalog = await loadCompanyCatalog(companyId);
   const parsed = validateSpec(input, catalog);
-  if (!parsed.ok) throw new AskInputError(parsed.errors.join(' '));
+  if (parsed.ok === false) throw new AskInputError(parsed.errors.join(' '));
   return buildAnswer(companyId, parsed.spec, parsed.spec.description || 'Query edited directly.', catalog);
 }
 

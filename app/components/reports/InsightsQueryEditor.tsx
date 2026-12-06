@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 
 export type QueryField = {
   key: string;
@@ -68,12 +68,6 @@ export default function InsightsQueryEditor({
   const [jsonMode, setJsonMode] = useState(false);
   const [jsonText, setJsonText] = useState('');
   const [jsonError, setJsonError] = useState('');
-
-  useEffect(() => {
-    setDraft(clone(spec));
-    setJsonMode(false);
-    setJsonError('');
-  }, [spec]);
 
   const update = (change: (next: any) => void) => {
     setDraft((prev: any) => {
