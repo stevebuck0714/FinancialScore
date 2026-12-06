@@ -22,6 +22,7 @@ export const VENDOR_ITEM_PRICES_DATASET_ID = 'vendor_item_prices';
 export const CUSTOMER_CONTRACT_PRICES_DATASET_ID = 'customer_contract_prices';
 export const PRODUCT_SHIPMENTS_DATASET_ID = 'product_shipments';
 export const PART_MARGIN_DATASET_ID = 'part_margin';
+export const VENDOR_PURCHASE_COSTS_DATASET_ID = 'vendor_purchase_costs';
 export const CUSTOMER_ORDER_HISTORY_DATASET_ID = 'customer_order_history';
 export const CUSTOMER_GROUP_ORDER_HISTORY_DATASET_ID = 'customer_group_order_history';
 export const GL_TRANSACTION_DATASET_ID = 'gl_transactions';
@@ -520,7 +521,7 @@ function buildVendorItemPricesDataset(): CatalogDataset {
   return {
     id: VENDOR_ITEM_PRICES_DATASET_ID,
     label: 'Vendor Item Prices',
-    description: 'Current vendor contract cost per unit for each item and its primary vendor, with any proposed new cost and approval status from the Vendor Pricing report, and the item\'s forecast quantity for the year. Forecast spend fields multiply forecast quantity by unit cost. One row per item; this is the current state, not history.',
+    description: 'Current vendor contract cost per unit for each item and its primary vendor, with any proposed new cost and approval status from the Vendor Pricing report, and the item\'s forecast quantity for the year. Forecast spend fields multiply forecast quantity by unit cost. One row per item; this is the current state, not history. For unit cost over time, use Vendor Purchase Costs.',
     synonyms: ['vendor pricing', 'vendor prices', 'vendor cost', 'item cost', 'purchase price', 'contract cost', 'price increase', 'cost increase', 'new cost'],
     kind: 'table',
     table: 'VendorItemPrice',
@@ -664,6 +665,48 @@ function buildPartMarginDataset(): CatalogDataset {
   };
 }
 
+function buildVendorPurchaseCostsDataset(): CatalogDataset {
+  const measure = (key: string, label: string, synonyms: string[], format: 'currency' | 'number'): CatalogField => ({
+    key, label, type: format, role: 'measure', synonyms, sensitivity: 'normal', aggregations: NUMERIC_AGGREGATIONS, defaultAggregation: 'sum', format, sqlExpression: 'NULL',
+  });
+  const computed = (key: string, label: string, synonyms: string[], format: 'unitCurrency' | 'percent'): CatalogField => ({
+    key, label, type: format === 'percent' ? 'percent' : 'currency', role: 'measure', synonyms, sensitivity: 'normal', aggregations: ['avg'], defaultAggregation: 'avg', format, sqlExpression: 'NULL',
+  });
+  return {
+    id: VENDOR_PURCHASE_COSTS_DATASET_ID,
+    label: 'Vendor Purchase Costs',
+    description: 'Vendor unit cost history from purchase order lines: the unit cost paid on every PO line by order month, part, and vendor. First and latest unit cost are the costs on the earliest and most recent PO lines in the date range, so their change shows how vendor cost moved over that period. Customer group is each customer group that buys the part (from shipments and the PO\'s customer order), so filtering by a customer group shows the cost history of that group\'s parts.',
+    synonyms: ['vendor cost history', 'purchase cost', 'purchase price history', 'po cost', 'purchase orders', 'unit cost trend', 'cost change over time', 'vendor price change', 'cost history'],
+    kind: 'table',
+    table: 'VendorItemPrice',
+    dateField: 'monthDate',
+    fields: [
+      { key: 'monthDate', label: 'Order month', type: 'date', role: 'date', synonyms: ['month', 'po date', 'order date', 'period', 'date'], sensitivity: 'normal', aggregations: [], sqlExpression: 'NULL' },
+      { key: 'itemSku', label: 'Product SKU', type: 'text', role: 'dimension', synonyms: ['product', 'item', 'sku', 'part'], sensitivity: 'normal', aggregations: TEXT_AGGREGATIONS, sqlExpression: 'NULL' },
+      { key: 'vendorName', label: 'Vendor', type: 'text', role: 'dimension', synonyms: ['vendor', 'supplier'], sensitivity: 'normal', aggregations: TEXT_AGGREGATIONS, sqlExpression: 'NULL' },
+      { key: 'customerGroup', label: 'Customer group', type: 'text', role: 'dimension', synonyms: ['group', 'customer group', 'customer'], sensitivity: 'normal', aggregations: TEXT_AGGREGATIONS, sqlExpression: 'NULL' },
+      measure('orderedQty', 'Quantity ordered', ['quantity', 'units', 'volume', 'purchased quantity'], 'number'),
+      measure('purchaseAmount', 'Purchase dollars', ['purchase spend', 'spend', 'po dollars', 'purchases'], 'currency'),
+      measure('poLines', 'PO lines', ['orders', 'po count', 'purchase orders'], 'number'),
+      computed('avgUnitCost', 'Average unit cost', ['unit cost', 'vendor cost', 'purchase price', 'cost'], 'unitCurrency'),
+      computed('firstUnitCost', 'First unit cost', ['starting cost', 'beginning cost', 'earliest cost'], 'unitCurrency'),
+      computed('latestUnitCost', 'Latest unit cost', ['current cost', 'ending cost', 'most recent cost'], 'unitCurrency'),
+      computed('unitCostChange', 'Unit cost change', ['cost change', 'price change', 'increase'], 'unitCurrency'),
+      computed('unitCostChangePct', 'Unit cost change %', ['cost change percent', 'percent change', 'percent increase'], 'percent'),
+    ],
+    entityFilters: [
+      { field: 'customerGroup', entityType: 'customer group', synonyms: ['group', 'customer group', 'customer'] },
+      { field: 'vendorName', entityType: 'vendor', synonyms: ['vendor', 'supplier'] },
+      { field: 'itemSku', entityType: 'product', synonyms: ['product', 'item', 'sku', 'part'] },
+    ],
+    defaults: { columns: ['itemSku', 'firstUnitCost', 'latestUnitCost', 'unitCostChange', 'unitCostChangePct'], sort: [{ field: 'purchaseAmount', direction: 'desc' }], limit: 50, maxLimit: 5000 },
+    supportsAggregate: true,
+    supportsDetail: false,
+    listed: true,
+    freshness: { kind: 'table_created_at', table: 'VendorItemPrice' },
+  };
+}
+
 function buildHubSpotDataset(params: {
   id: string;
   datasetKey: string;
@@ -717,6 +760,7 @@ const catalog: CatalogDataset[] = [
   buildCustomerContractPricesDataset(),
   buildProductShipmentsDataset(),
   buildPartMarginDataset(),
+  buildVendorPurchaseCostsDataset(),
   ...hubSpotDatasets,
   ...reportDatasets.map(toCatalogDataset),
 ];
