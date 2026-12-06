@@ -196,6 +196,9 @@ type WorkforceMetrics = {
         employeesWithCompanyContribution: number;
         totalEmployeeContribution: number | null;
         totalCompanyContribution: number | null;
+        /** Monthly dollars; 401(k) contributions are reported as % of pay and converted with each employee's pay. */
+        monthlyEmployeeCost?: number | null;
+        monthlyCompanyCost?: number | null;
       }>;
       plans: Array<{ category: string; plan: string; enrolledCount: number; pctOfCategory: number }>;
       enrollments: Array<{
@@ -347,6 +350,12 @@ function asNumber(value: unknown): number | null {
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+/** BambooHR medical and HSA amounts are monthly dollars; 401(k) amounts are % of pay. */
+function monthlyBenefitDollars(reported: number, isPercentOfPay: boolean, annualPay: number | null): number {
+  if (!isPercentOfPay) return reported;
+  return annualPay ? (reported / 100) * (annualPay / 12) : 0;
 }
 
 function todayIso(): string {
@@ -618,6 +627,7 @@ function buildWorkforceMetrics(
     fields.reduce((sum, field) => sum + (asNumber(row[field]) || 0), 0);
   const contributionPresent = (row: TableRow, fields: string[]) =>
     fields.some((field) => asNumber(row[field]) != null);
+  const employeesById = new Map(currentEmployees.map((employee) => [employee.id, employee]));
   const benefitDetailCategories = benefitCategories.map((category) => {
     const enrolledRows = activeBenefitRows.filter((row) => hasBenefitValue(row, category.fields));
     const employeeContributionRows = enrolledRows.filter((row) => contributionPresent(row, category.employeeContributionFields));
@@ -628,6 +638,13 @@ function buildWorkforceMetrics(
     const totalCompanyContribution = companyContributionRows.length
       ? round2(companyContributionRows.reduce((sum, row) => sum + sumContributions(row, category.companyContributionFields), 0))
       : null;
+    const monthlyCost = (rows: TableRow[], fields: string[]) => rows.length
+      ? round2(rows.reduce((sum, row) => sum + monthlyBenefitDollars(
+          sumContributions(row, fields),
+          category.key === 'retirement401k',
+          employeesById.get(asString(row.id))?.annualCost ?? null
+        ), 0))
+      : null;
     return {
       key: category.key,
       label: category.label,
@@ -637,6 +654,8 @@ function buildWorkforceMetrics(
       employeesWithCompanyContribution: companyContributionRows.length,
       totalEmployeeContribution,
       totalCompanyContribution,
+      monthlyEmployeeCost: monthlyCost(employeeContributionRows, category.employeeContributionFields),
+      monthlyCompanyCost: monthlyCost(companyContributionRows, category.companyContributionFields),
     };
   });
   const benefitDetailPlans = benefitCategories.flatMap((category) => {
@@ -655,7 +674,6 @@ function buildWorkforceMetrics(
       pctOfCategory: pct(count, enrolledCount),
     }));
   });
-  const employeesById = new Map(currentEmployees.map((employee) => [employee.id, employee]));
   const benefitDetailEnrollments = benefitCategories.flatMap((category) =>
     activeBenefitRows.flatMap((row) => {
       if (!hasBenefitValue(row, category.fields)) return [];
@@ -1667,8 +1685,8 @@ export type RoleProfitabilityMonthRow = RoleProfitabilityRow & { month: string; 
 type EmployeeHistorySource = { employee: EmployeeRow; detail: Record<string, unknown>; tables: Record<string, TableRow[]> };
 
 export const ROLE_PROFITABILITY_HISTORY_MONTHS = 12;
-/** BambooHR "company pays" benefit amounts are monthly. */
-const COMPANY_BENEFIT_CONTRIBUTION_FIELDS = ['5030.4', '5033.4', '4416.4', '4460.4', '4413.4', '4414.4', '4539.4', '4540.4'];
+const COMPANY_BENEFIT_DOLLAR_FIELDS = ['5030.4', '5033.4', '4416.4', '4460.4'];
+const COMPANY_RETIREMENT_PERCENT_FIELDS = ['4413.4', '4414.4', '4539.4', '4540.4'];
 
 export function roleProfitabilityHistoryStart(today: string): string {
   return addEstCalendarMonths(`${today.slice(0, 7)}-01`, -ROLE_PROFITABILITY_HISTORY_MONTHS);
@@ -1705,10 +1723,8 @@ function buildRoleProfitabilityHistory(
 ): RoleProfitabilityMonthRow[] {
   if (!rateCard?.rows?.length || !lifecycleRows?.length) return [];
   const lifecycleById = new Map(lifecycleRows.map((row) => [asString(row.id), row]));
-  const benefitsByEmployee = new Map(lifecycleRows.map((row) => [
-    asString(row.id),
-    round2(COMPANY_BENEFIT_CONTRIBUTION_FIELDS.reduce((sum, field) => sum + (asNumber(row[field]) || 0), 0)),
-  ]));
+  const sumFields = (row: TableRow | undefined, fields: string[]) =>
+    fields.reduce((sum, field) => sum + (asNumber(row?.[field]) || 0), 0);
   const rows: RoleProfitabilityMonthRow[] = [];
   for (let monthStart = roleProfitabilityHistoryStart(today); monthStart <= today; monthStart = addEstCalendarMonths(monthStart, 1)) {
     const monthEnd = addEstCalendarDays(addEstCalendarMonths(monthStart, 1), -1);
@@ -1722,6 +1738,13 @@ function buildRoleProfitabilityHistory(
       })
       .map((source) => normalizeCurrentEmployee(source.employee, source.detail, tablesAsOf(source.tables, asOf)));
     const matches = buildEmployeeBillRateMatches(employees, rateCard, asOf);
+    const benefitsByEmployee = new Map(employees.map((employee) => {
+      const lifecycle = lifecycleById.get(employee.id);
+      return [employee.id, round2(
+        sumFields(lifecycle, COMPANY_BENEFIT_DOLLAR_FIELDS)
+          + monthlyBenefitDollars(sumFields(lifecycle, COMPANY_RETIREMENT_PERCENT_FIELDS), true, employee.annualCost)
+      )];
+    }));
     for (const row of buildRoleProfitabilityRows(employees, matches, benefitsByEmployee)) {
       rows.push({ ...row, month: monthStart.slice(0, 7), asOfDate: asOf });
     }

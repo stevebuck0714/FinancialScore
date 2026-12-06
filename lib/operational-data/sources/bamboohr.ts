@@ -220,8 +220,8 @@ export const BAMBOOHR_ADAPTER: OperationalSourceAdapter = {
               measures: {
                 enrolledCount: category.enrolledCount,
                 participationRate: Math.round(category.participationPct * 100) / 10000,
-                monthlyCompanyContribution: category.totalCompanyContribution,
-                monthlyEmployeeContribution: category.totalEmployeeContribution,
+                monthlyCompanyContribution: category.monthlyCompanyCost ?? category.totalCompanyContribution,
+                monthlyEmployeeContribution: category.monthlyEmployeeCost ?? category.totalEmployeeContribution,
                 activeEmployeeCount: benefitDetail.activeEmployeeCount,
               },
             })),
