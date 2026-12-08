@@ -43,12 +43,10 @@ const HEADER_BLUE = '#1F70C1';
 
 export default function KpiSummaryView({
   monthly,
-  companyName,
   displayCurrency,
   locale,
 }: {
   monthly: MonthlyDataRow[];
-  companyName: string;
   displayCurrency?: string | null;
   locale?: string | null;
 }) {
@@ -218,9 +216,10 @@ export default function KpiSummaryView({
   const headerCell: React.CSSProperties = { background: HEADER_BLUE, color: '#fff', fontSize: '12px', fontWeight: 600, letterSpacing: '0.04em', textTransform: 'uppercase', padding: '8px 10px', textAlign: 'right' };
   const cell: React.CSSProperties = { padding: '7px 10px', fontSize: '13px', color: '#1e293b', textAlign: 'right', borderBottom: '1px solid #f1f5f9', whiteSpace: 'nowrap' };
   const gap: React.CSSProperties = { width: '20px', padding: 0, background: 'transparent', border: 'none' };
+  const monthCell: React.CSSProperties = { ...cell, borderBottom: 'none', color: '#334155', fontSize: '12px', fontWeight: 700 };
 
   return (
-    <div className="kpi-summary-container" style={{ maxWidth: '1400px', margin: '0 auto', padding: '32px' }}>
+    <div className="kpi-summary-container" style={{ maxWidth: '1400px', margin: '0 auto', padding: '16px 32px 32px' }}>
       <style>{`
         @media print {
           body * { visibility: hidden !important; }
@@ -236,7 +235,6 @@ export default function KpiSummaryView({
           <h1 style={{ margin: 0, fontSize: '28px', fontWeight: 400, color: '#334155' }}>
             <span style={{ color: HEADER_BLUE, fontWeight: 700 }}>KPI</span> Summary
           </h1>
-          <div style={{ fontSize: '13px', color: '#64748b', marginTop: '2px' }}>{companyName}</div>
         </div>
         <div>
           <select
@@ -265,11 +263,13 @@ export default function KpiSummaryView({
         <tbody>
           <tr>
             <td />
-            <td style={{ ...cell, borderBottom: 'none', color: '#64748b', fontSize: '12px', textAlign: 'center' }}>{monthLabel(currentKey, MONTH_ABBR, true)}</td>
+            <td style={monthCell}>{monthLabel(currentKey, MONTH_ABBR, true)}</td>
             <td style={gap} />
-            <td colSpan={2} style={{ ...cell, borderBottom: 'none', color: '#64748b', fontSize: '12px', textAlign: 'left', paddingLeft: '20px' }}>{monthLabel(priorMonthKey, MONTH_ABBR, true)}</td>
+            <td style={monthCell}>{monthLabel(priorMonthKey, MONTH_ABBR, true)}</td>
+            <td />
             <td style={gap} />
-            <td colSpan={2} style={{ ...cell, borderBottom: 'none', color: '#64748b', fontSize: '12px', textAlign: 'left', paddingLeft: '20px' }}>{monthLabel(priorYearKey, MONTH_ABBR, true)}</td>
+            <td style={monthCell}>{monthLabel(priorYearKey, MONTH_ABBR, true)}</td>
+            <td />
           </tr>
           {metrics.map((section) => (
             <React.Fragment key={section.title}>

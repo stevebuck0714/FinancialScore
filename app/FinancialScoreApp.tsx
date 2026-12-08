@@ -22153,7 +22153,7 @@ function FinancialScorePage() {
       )}
 
       {currentView === 'dashboard' && selectedCompanyId && (
-        <div className="no-print" style={{ maxWidth: '1400px', margin: '0 auto', padding: '32px 32px 0' }}>
+        <div className="no-print" style={{ maxWidth: '1400px', margin: '0 auto', padding: '12px 32px 0' }}>
           <div style={{ display: 'flex', gap: '8px', borderBottom: '2px solid #e2e8f0' }}>
             {([['summary', 'KPI Summary'], ['custom', "Custom KPI's"]] as const).map(([tab, label]) => (
               <button
@@ -22181,7 +22181,6 @@ function FinancialScorePage() {
       {currentView === 'dashboard' && selectedCompanyId && kpiSectionTab === 'summary' && (
         <KpiSummaryView
           monthly={monthly as any}
-          companyName={companyName || ''}
           displayCurrency={companyDisplayCurrency}
           locale={selectedCompany?.locale}
         />
