@@ -446,20 +446,8 @@ export default function SiteAdminDashboard(props: any) {
     Record<string, { monthlyTokenAllowance: number; overagePricePer1MTokens: number }>
   >({});
   const [savingAiUsagePricingCompanyId, setSavingAiUsagePricingCompanyId] = React.useState<string | null>(null);
-  const [editingDataRoomPricingByCompany, setEditingDataRoomPricingByCompany] = React.useState<
-    Record<string, { monthly: number; quarterly: number; annual: number }>
-  >({});
-  const [savingDataRoomPricingCompanyId, setSavingDataRoomPricingCompanyId] = React.useState<string | null>(null);
   const [savingValuationCompanyId, setSavingValuationCompanyId] = React.useState<string | null>(null);
-  const [editingValuationPricingByCompany, setEditingValuationPricingByCompany] = React.useState<
-    Record<string, { monthly: number; quarterly: number; annual: number }>
-  >({});
-  const [savingValuationPricingCompanyId, setSavingValuationPricingCompanyId] = React.useState<string | null>(null);
   const [savingDigitalPresenceCompanyId, setSavingDigitalPresenceCompanyId] = React.useState<string | null>(null);
-  const [editingDigitalPresencePricingByCompany, setEditingDigitalPresencePricingByCompany] = React.useState<
-    Record<string, { monthly: number; quarterly: number; annual: number }>
-  >({});
-  const [savingDigitalPresencePricingCompanyId, setSavingDigitalPresencePricingCompanyId] = React.useState<string | null>(null);
   const [runningFinancialImportByCompany, setRunningFinancialImportByCompany] = React.useState<Record<string, boolean>>({});
   const [financialImportProgressByCompany, setFinancialImportProgressByCompany] = React.useState<Record<string, string>>({});
   const [companyDetailTabByCompany, setCompanyDetailTabByCompany] = React.useState<
@@ -1937,95 +1925,6 @@ export default function SiteAdminDashboard(props: any) {
     return true;
   };
 
-  const getDataRoomSubscriptionStatus = (company: any) => {
-    const uda =
-      company?.userDefinedAllocations &&
-      typeof company.userDefinedAllocations === 'object' &&
-      !Array.isArray(company.userDefinedAllocations)
-        ? company.userDefinedAllocations
-        : {};
-    const dataRoom =
-      uda?.dataRoom &&
-      typeof uda.dataRoom === 'object' &&
-      !Array.isArray(uda.dataRoom)
-        ? uda.dataRoom
-        : {};
-    return String(dataRoom?.subscription?.status || 'inactive').toLowerCase();
-  };
-
-  const getDataRoomPricing = (company: any) => {
-    const uda =
-      company?.userDefinedAllocations &&
-      typeof company.userDefinedAllocations === 'object' &&
-      !Array.isArray(company.userDefinedAllocations)
-        ? company.userDefinedAllocations
-        : {};
-    const dataRoom =
-      uda?.dataRoom &&
-      typeof uda.dataRoom === 'object' &&
-      !Array.isArray(uda.dataRoom)
-        ? uda.dataRoom
-        : {};
-    const pricing =
-      dataRoom?.pricing &&
-      typeof dataRoom.pricing === 'object' &&
-      !Array.isArray(dataRoom.pricing)
-        ? dataRoom.pricing
-        : {};
-
-    const isBusinessCompany = company?.consultantId === null;
-    const defaultMonthly = isBusinessCompany
-      ? Number(defaultDataRoomBusinessMonthlyPrice ?? 0)
-      : Number(defaultDataRoomConsultantMonthlyPrice ?? 0);
-    const defaultQuarterly = isBusinessCompany
-      ? Number(defaultDataRoomBusinessQuarterlyPrice ?? 0)
-      : Number(defaultDataRoomConsultantQuarterlyPrice ?? 0);
-    const defaultAnnual = isBusinessCompany
-      ? Number(defaultDataRoomBusinessAnnualPrice ?? 0)
-      : Number(defaultDataRoomConsultantAnnualPrice ?? 0);
-
-    return {
-      monthly: Number(pricing?.monthly ?? defaultMonthly),
-      quarterly: Number(pricing?.quarterly ?? defaultQuarterly),
-      annual: Number(pricing?.annual ?? defaultAnnual),
-    };
-  };
-
-  const saveDataRoomPricing = async (companyId: string, pricing: { monthly: number; quarterly: number; annual: number }) => {
-    setSavingDataRoomPricingCompanyId(companyId);
-    try {
-      const response = await fetch('/api/companies', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: companyId,
-          dataRoomMonthlyPrice: Number(pricing.monthly || 0),
-          dataRoomQuarterlyPrice: Number(pricing.quarterly || 0),
-          dataRoomAnnualPrice: Number(pricing.annual || 0),
-        }),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data?.error || 'Failed to save DataRoom pricing');
-      }
-      setCompanies((prev: any[]) =>
-        Array.isArray(prev)
-          ? prev.map((c: any) => (c.id === companyId ? { ...c, ...(data?.company || {}) } : c))
-          : prev
-      );
-      setEditingDataRoomPricingByCompany((prev) => {
-        const next = { ...prev };
-        delete next[companyId];
-        return next;
-      });
-      alert('DataRoom pricing saved.');
-    } catch (error: any) {
-      alert(error?.message || 'Failed to save DataRoom pricing');
-    } finally {
-      setSavingDataRoomPricingCompanyId(null);
-    }
-  };
-
   const saveDataRoomEnabledByAdmin = async (companyId: string, enabled: boolean) => {
     setSavingDataRoomCompanyId(companyId);
     try {
@@ -2576,91 +2475,6 @@ export default function SiteAdminDashboard(props: any) {
     return true;
   };
 
-  const getValuationSubscriptionStatus = (company: any) => {
-    const uda =
-      company?.userDefinedAllocations &&
-      typeof company.userDefinedAllocations === 'object' &&
-      !Array.isArray(company.userDefinedAllocations)
-        ? company.userDefinedAllocations
-        : {};
-    const valuation =
-      uda?.valuation &&
-      typeof uda.valuation === 'object' &&
-      !Array.isArray(uda.valuation)
-        ? uda.valuation
-        : {};
-    return String(valuation?.subscription?.status || 'inactive').toLowerCase();
-  };
-
-  const getValuationPricing = (company: any) => {
-    const uda =
-      company?.userDefinedAllocations &&
-      typeof company.userDefinedAllocations === 'object' &&
-      !Array.isArray(company.userDefinedAllocations)
-        ? company.userDefinedAllocations
-        : {};
-    const valuation =
-      uda?.valuation &&
-      typeof uda.valuation === 'object' &&
-      !Array.isArray(uda.valuation)
-        ? uda.valuation
-        : {};
-    const pricing =
-      valuation?.pricing &&
-      typeof valuation.pricing === 'object' &&
-      !Array.isArray(valuation.pricing)
-        ? valuation.pricing
-        : {};
-    return {
-      monthly: Number(pricing?.monthly ?? 0),
-      quarterly: Number(pricing?.quarterly ?? 0),
-      annual: Number(pricing?.annual ?? 0),
-    };
-  };
-
-  const saveValuationPricing = async (companyId: string, pricing: { monthly: number; quarterly: number; annual: number }) => {
-    setSavingValuationPricingCompanyId(companyId);
-    try {
-      const response = await fetch('/api/companies', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: companyId,
-          valuationMonthlyPrice: Number(pricing.monthly || 0),
-          valuationQuarterlyPrice: Number(pricing.quarterly || 0),
-          valuationAnnualPrice: Number(pricing.annual || 0),
-        }),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        const message = data?.message || data?.error || 'Failed to save Valuation pricing';
-        if (response.status === 401) {
-          alert(message);
-          if (typeof window !== 'undefined') {
-            window.location.href = '/?sessionExpired=1';
-          }
-          return;
-        }
-        throw new Error(message);
-      }
-      setCompanies((prev: any[]) =>
-        Array.isArray(prev)
-          ? prev.map((c: any) => (c.id === companyId ? { ...c, ...(data?.company || {}) } : c))
-          : prev
-      );
-      setEditingValuationPricingByCompany((prev) => {
-        const next = { ...prev };
-        delete next[companyId];
-        return next;
-      });
-      alert('Valuation pricing saved.');
-    } catch (error: any) {
-      alert(error?.message || 'Failed to save Valuation pricing');
-    } finally {
-      setSavingValuationPricingCompanyId(null);
-    }
-  };
-
   const saveValuationEnabledByAdmin = async (companyId: string, enabled: boolean) => {
     setSavingValuationCompanyId(companyId);
     try {
@@ -2715,91 +2529,6 @@ export default function SiteAdminDashboard(props: any) {
     return digitalPresence.enabledByAdmin === true;
   };
 
-  const getDigitalPresenceSubscriptionStatus = (company: any) => {
-    const uda =
-      company?.userDefinedAllocations &&
-      typeof company.userDefinedAllocations === 'object' &&
-      !Array.isArray(company.userDefinedAllocations)
-        ? company.userDefinedAllocations
-        : {};
-    const digitalPresence =
-      uda?.digitalPresence &&
-      typeof uda.digitalPresence === 'object' &&
-      !Array.isArray(uda.digitalPresence)
-        ? uda.digitalPresence
-        : {};
-    return String(digitalPresence?.subscription?.status || 'inactive').toLowerCase();
-  };
-
-  const getDigitalPresencePricing = (company: any) => {
-    const uda =
-      company?.userDefinedAllocations &&
-      typeof company.userDefinedAllocations === 'object' &&
-      !Array.isArray(company.userDefinedAllocations)
-        ? company.userDefinedAllocations
-        : {};
-    const digitalPresence =
-      uda?.digitalPresence &&
-      typeof uda.digitalPresence === 'object' &&
-      !Array.isArray(uda.digitalPresence)
-        ? uda.digitalPresence
-        : {};
-    const pricing =
-      digitalPresence?.pricing &&
-      typeof digitalPresence.pricing === 'object' &&
-      !Array.isArray(digitalPresence.pricing)
-        ? digitalPresence.pricing
-        : {};
-    return {
-      monthly: Number(pricing?.monthly ?? 0),
-      quarterly: Number(pricing?.quarterly ?? 0),
-      annual: Number(pricing?.annual ?? 0),
-    };
-  };
-
-  const saveDigitalPresencePricing = async (companyId: string, pricing: { monthly: number; quarterly: number; annual: number }) => {
-    setSavingDigitalPresencePricingCompanyId(companyId);
-    try {
-      const response = await fetch('/api/companies', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: companyId,
-          digitalPresenceMonthlyPrice: Number(pricing.monthly || 0),
-          digitalPresenceQuarterlyPrice: Number(pricing.quarterly || 0),
-          digitalPresenceAnnualPrice: Number(pricing.annual || 0),
-        }),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        const message = data?.message || data?.error || 'Failed to save Digital Presence pricing';
-        if (response.status === 401) {
-          alert(message);
-          if (typeof window !== 'undefined') {
-            window.location.href = '/?sessionExpired=1';
-          }
-          return;
-        }
-        throw new Error(message);
-      }
-      setCompanies((prev: any[]) =>
-        Array.isArray(prev)
-          ? prev.map((c: any) => (c.id === companyId ? { ...c, ...(data?.company || {}) } : c))
-          : prev
-      );
-      setEditingDigitalPresencePricingByCompany((prev) => {
-        const next = { ...prev };
-        delete next[companyId];
-        return next;
-      });
-      alert('Digital Presence pricing saved.');
-    } catch (error: any) {
-      alert(error?.message || 'Failed to save Digital Presence pricing');
-    } finally {
-      setSavingDigitalPresencePricingCompanyId(null);
-    }
-  };
-
   const saveDigitalPresenceEnabledByAdmin = async (companyId: string, enabled: boolean) => {
     setSavingDigitalPresenceCompanyId(companyId);
     try {
@@ -2838,106 +2567,110 @@ export default function SiteAdminDashboard(props: any) {
     }
   };
 
-  const renderDigitalPresencePricingCard = (company: any, headingTag: 'h4' | 'h6' = 'h6') => {
-    const HeadingTag = headingTag;
-    const editingDigitalPresence = editingDigitalPresencePricingByCompany[company.id];
-    const savingPricing = savingDigitalPresencePricingCompanyId === company.id;
-    const savingEnabled = savingDigitalPresenceCompanyId === company.id;
-
+  const renderAdminToggleCard = (args: {
+    label: string;
+    headingTag: 'h4' | 'h6';
+    colors: { background: string; border: string; heading: string };
+    enabled: boolean;
+    saving: boolean;
+    onToggle: () => void;
+  }) => {
+    const HeadingTag = args.headingTag;
     return (
-      <div style={{ display: 'grid', gridTemplateColumns: '150px minmax(0, 1fr) auto', alignItems: 'center', gap: '10px', padding: '10px', background: '#fff7ed', borderRadius: '6px', border: '1px solid #fed7aa' }}>
-        <HeadingTag style={{ fontSize: '14px', fontWeight: '700', color: '#9a3412', margin: 0 }}>Digital Presence Pricing</HeadingTag>
-        {editingDigitalPresence ? (
-          <div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px', marginBottom: '8px' }}>
-              {(['monthly', 'quarterly', 'annual'] as const).map((period) => (
-                <div key={period}>
-                  <label style={{ fontSize: '10px', color: '#64748b', display: 'block', marginBottom: '2px', textTransform: 'capitalize' }}>{period} ($)</label>
-                  <input
-                    type="number"
-                    value={editingDigitalPresence[period]}
-                    onChange={(e) =>
-                      setEditingDigitalPresencePricingByCompany((prev) => ({
-                        ...prev,
-                        [company.id]: {
-                          ...prev[company.id],
-                          [period]: parseFloat(e.target.value) || 0,
-                        },
-                      }))
-                    }
-                    style={{ width: '100%', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '11px' }}
-                  />
-                </div>
-              ))}
-            </div>
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-              <button
-                onClick={() => saveDigitalPresencePricing(company.id, editingDigitalPresence)}
-                disabled={savingPricing}
-                style={{ padding: '6px 12px', background: '#10b981', color: 'white', border: 'none', borderRadius: '4px', fontSize: '12px', fontWeight: '700', cursor: savingPricing ? 'not-allowed' : 'pointer' }}
-              >
-                Save
-              </button>
-              <button
-                onClick={() => {
-                  setEditingDigitalPresencePricingByCompany((prev) => {
-                    const next = { ...prev };
-                    delete next[company.id];
-                    return next;
-                  });
-                }}
-                style={{ padding: '6px 12px', background: '#94a3b8', color: 'white', border: 'none', borderRadius: '4px', fontSize: '12px', fontWeight: '700', cursor: 'pointer' }}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        ) : (
-          <>
-            <div style={{ display: 'flex', gap: '12px', fontSize: '13px', color: '#475569', whiteSpace: 'nowrap' }}>
-              <div><strong>Monthly:</strong> ${getDigitalPresencePricing(company).monthly.toFixed(2)}</div>
-              <div><strong>Quarterly:</strong> ${getDigitalPresencePricing(company).quarterly.toFixed(2)}</div>
-              <div><strong>Annual:</strong> ${getDigitalPresencePricing(company).annual.toFixed(2)}</div>
-              <div><strong>Status:</strong> {getDigitalPresenceEnabledByAdmin(company) ? 'Enabled' : 'Disabled'} | Subscription: {getDigitalPresenceSubscriptionStatus(company)}</div>
-            </div>
-            <div style={{ display: 'none' }}>
-              Status: {getDigitalPresenceEnabledByAdmin(company) ? 'Enabled' : 'Disabled'} | Subscription: {getDigitalPresenceSubscriptionStatus(company)}
-            </div>
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', gridColumn: '3', gridRow: '1' }}>
-              <button
-                onClick={() => saveDigitalPresenceEnabledByAdmin(company.id, !getDigitalPresenceEnabledByAdmin(company))}
-                disabled={savingEnabled}
-                style={{
-                  padding: '6px 12px',
-                  background: getDigitalPresenceEnabledByAdmin(company) ? '#dc2626' : '#2563eb',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '4px',
-                  fontSize: '12px',
-                  fontWeight: '700',
-                  cursor: savingEnabled ? 'not-allowed' : 'pointer',
-                }}
-              >
-                {getDigitalPresenceEnabledByAdmin(company) ? 'Disable Digital Presence' : 'Enable Digital Presence'}
-              </button>
-              <button
-                onClick={() => {
-                  const pricing = getDigitalPresencePricing(company);
-                  setEditingDigitalPresencePricingByCompany((prev) => ({
-                    ...prev,
-                    [company.id]: pricing,
-                  }));
-                }}
-                style={{ padding: '6px 12px', background: '#667eea', color: 'white', border: 'none', borderRadius: '4px', fontSize: '12px', fontWeight: '700', cursor: 'pointer' }}
-              >
-                Edit Pricing
-              </button>
-            </div>
-          </>
-        )}
+      <div style={{ display: 'grid', gridTemplateColumns: '150px minmax(0, 1fr) auto', alignItems: 'center', gap: '10px', padding: '10px', background: args.colors.background, borderRadius: '6px', border: `1px solid ${args.colors.border}` }}>
+        <HeadingTag style={{ fontSize: '14px', fontWeight: '700', color: args.colors.heading, margin: 0 }}>{args.label}</HeadingTag>
+        <div style={{ fontSize: '11px', color: '#475569' }}>
+          Status: {args.enabled ? 'Enabled' : 'Disabled'}
+        </div>
+        <button
+          onClick={args.onToggle}
+          disabled={args.saving}
+          style={{
+            padding: '6px 12px',
+            background: args.enabled ? '#dc2626' : '#2563eb',
+            color: 'white',
+            border: 'none',
+            borderRadius: '4px',
+            fontSize: '12px',
+            fontWeight: '700',
+            cursor: args.saving ? 'not-allowed' : 'pointer',
+            gridColumn: '3',
+            gridRow: '1',
+          }}
+        >
+          {args.enabled ? `Disable ${args.label}` : `Enable ${args.label}`}
+        </button>
       </div>
     );
   };
+
+  const renderDataRoomAccessCard = (company: any, headingTag: 'h4' | 'h6' = 'h6') =>
+    renderAdminToggleCard({
+      label: 'Data Room',
+      headingTag,
+      colors: { background: '#eff6ff', border: '#bfdbfe', heading: '#1e3a8a' },
+      enabled: getDataRoomEnabledByAdmin(company),
+      saving: savingDataRoomCompanyId === company.id,
+      onToggle: () => saveDataRoomEnabledByAdmin(company.id, !getDataRoomEnabledByAdmin(company)),
+    });
+
+  const renderDigitalPresenceAccessCard = (company: any, headingTag: 'h4' | 'h6' = 'h6') =>
+    renderAdminToggleCard({
+      label: 'Digital Presence',
+      headingTag,
+      colors: { background: '#fff7ed', border: '#fed7aa', heading: '#9a3412' },
+      enabled: getDigitalPresenceEnabledByAdmin(company),
+      saving: savingDigitalPresenceCompanyId === company.id,
+      onToggle: () => saveDigitalPresenceEnabledByAdmin(company.id, !getDigitalPresenceEnabledByAdmin(company)),
+    });
+
+  const renderCorelyticsInsightsCard = (company: any, headingTag: 'h4' | 'h6' = 'h6') =>
+    renderAdminToggleCard({
+      label: 'Corelytics Insights',
+      headingTag,
+      colors: { background: '#ecfeff', border: '#a5f3fc', heading: '#155e75' },
+      enabled: getCustomReportsEnabledByAdmin(company),
+      saving: savingCustomReportsCompanyId === company.id,
+      onToggle: () => saveCustomReportsEnabledByAdmin(company.id, !getCustomReportsEnabledByAdmin(company)),
+    });
+
+  const renderCorelyticsScoreCard = (company: any, headingTag: 'h4' | 'h6' = 'h6') =>
+    renderAdminToggleCard({
+      label: 'Corelytics Score',
+      headingTag,
+      colors: { background: '#f0fdf4', border: '#86efac', heading: '#166534' },
+      enabled: getFinancialScoreEnabledByAdmin(company),
+      saving: savingFinancialScoreCompanyId === company.id,
+      onToggle: () => saveFinancialScoreEnabledByAdmin(company.id, !getFinancialScoreEnabledByAdmin(company)),
+    });
+
+  const renderValuationAccessCard = (company: any, headingTag: 'h4' | 'h6' = 'h6') =>
+    renderAdminToggleCard({
+      label: 'Valuation',
+      headingTag,
+      colors: { background: '#f5f3ff', border: '#ddd6fe', heading: '#5b21b6' },
+      enabled: getValuationEnabledByAdmin(company),
+      saving: savingValuationCompanyId === company.id,
+      onToggle: () => saveValuationEnabledByAdmin(company.id, !getValuationEnabledByAdmin(company)),
+    });
+
+  const renderServicePricingCards = (company: any, headingTag: 'h4' | 'h6' = 'h6') => (
+    <>
+      {renderServiceAccessCard(company, 'dailyAlerts', 'Daily Alerts', { background: '#fff7ed', border: '#fed7aa', heading: '#c2410c' })}
+      {renderServiceAccessCard(company, 'operationalReporting', 'Operational Reporting', { background: '#f0fdfa', border: '#99f6e4', heading: '#0f766e' })}
+      {renderServiceAccessCard(company, 'askCorelytics', 'Ask Corelytics', { background: '#eff6ff', border: '#bfdbfe', heading: '#1d4ed8' })}
+      {renderCorelyticsInsightsCard(company, headingTag)}
+      {renderValuationAccessCard(company, headingTag)}
+      {renderDataRoomAccessCard(company, headingTag)}
+      {renderServiceAccessCard(company, 'reportPackages', 'Report Packages', { background: '#f8fafc', border: '#cbd5e1', heading: '#334155' })}
+      {renderServiceAccessCard(company, 'expertAnalysis', 'Expert Analysis', { background: '#fff7ed', border: '#fed7aa', heading: '#c2410c' })}
+      {renderServiceAccessCard(company, 'qualityOfEarnings', 'Quality of Earnings', { background: '#fdf4ff', border: '#f5d0fe', heading: '#a21caf' })}
+      {renderServiceAccessCard(company, 'businessValuation', 'Business Valuation', { background: '#eef2ff', border: '#c7d2fe', heading: '#3730a3' })}
+      {renderCorelyticsScoreCard(company, headingTag)}
+      {renderDigitalPresenceAccessCard(company, headingTag)}
+      {renderAiUsageCard(company)}
+    </>
+  );
 
   const [operationalSyncSettingsByCompany, setOperationalSyncSettingsByCompany] = React.useState<
     Record<
@@ -10066,308 +9799,7 @@ export default function SiteAdminDashboard(props: any) {
                                               )}
                                             </div>
 
-                                            <div style={{ display: 'grid', gridTemplateColumns: '150px minmax(0, 1fr) auto', alignItems: 'center', gap: '10px', padding: '10px', background: '#eff6ff', borderRadius: '6px', border: '1px solid #bfdbfe' }}>
-                                              <h6 style={{ fontSize: '14px', fontWeight: '700', color: '#1e3a8a', margin: 0 }}>DataRoom Pricing</h6>
-                                              {editingDataRoomPricingByCompany[company.id] ? (
-                                                <div>
-                                                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px', marginBottom: '8px' }}>
-                                                    <div>
-                                                      <label style={{ fontSize: '10px', color: '#64748b', display: 'block', marginBottom: '2px' }}>Monthly ($)</label>
-                                                      <input
-                                                        type="number"
-                                                        value={editingDataRoomPricingByCompany[company.id].monthly}
-                                                        onChange={(e) =>
-                                                          setEditingDataRoomPricingByCompany((prev) => ({
-                                                            ...prev,
-                                                            [company.id]: {
-                                                              ...prev[company.id],
-                                                              monthly: parseFloat(e.target.value) || 0,
-                                                            },
-                                                          }))
-                                                        }
-                                                        style={{ width: '100%', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '11px' }}
-                                                      />
-                                                    </div>
-                                                    <div>
-                                                      <label style={{ fontSize: '10px', color: '#64748b', display: 'block', marginBottom: '2px' }}>Quarterly ($)</label>
-                                                      <input
-                                                        type="number"
-                                                        value={editingDataRoomPricingByCompany[company.id].quarterly}
-                                                        onChange={(e) =>
-                                                          setEditingDataRoomPricingByCompany((prev) => ({
-                                                            ...prev,
-                                                            [company.id]: {
-                                                              ...prev[company.id],
-                                                              quarterly: parseFloat(e.target.value) || 0,
-                                                            },
-                                                          }))
-                                                        }
-                                                        style={{ width: '100%', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '11px' }}
-                                                      />
-                                                    </div>
-                                                    <div>
-                                                      <label style={{ fontSize: '10px', color: '#64748b', display: 'block', marginBottom: '2px' }}>Annual ($)</label>
-                                                      <input
-                                                        type="number"
-                                                        value={editingDataRoomPricingByCompany[company.id].annual}
-                                                        onChange={(e) =>
-                                                          setEditingDataRoomPricingByCompany((prev) => ({
-                                                            ...prev,
-                                                            [company.id]: {
-                                                              ...prev[company.id],
-                                                              annual: parseFloat(e.target.value) || 0,
-                                                            },
-                                                          }))
-                                                        }
-                                                        style={{ width: '100%', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '11px' }}
-                                                      />
-                                                    </div>
-                                                  </div>
-                                                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                                                    <button
-                                                      onClick={() => saveDataRoomPricing(company.id, editingDataRoomPricingByCompany[company.id])}
-                                                      disabled={savingDataRoomPricingCompanyId === company.id}
-                                                      style={{ padding: '6px 12px', background: '#10b981', color: 'white', border: 'none', borderRadius: '4px', fontSize: '12px', fontWeight: '700', cursor: savingDataRoomPricingCompanyId === company.id ? 'not-allowed' : 'pointer' }}
-                                                    >
-                                                      Save
-                                                    </button>
-                                                    <button
-                                                      onClick={() => {
-                                                        setEditingDataRoomPricingByCompany((prev) => {
-                                                          const next = { ...prev };
-                                                          delete next[company.id];
-                                                          return next;
-                                                        });
-                                                      }}
-                                                      style={{ padding: '6px 12px', background: '#94a3b8', color: 'white', border: 'none', borderRadius: '4px', fontSize: '12px', fontWeight: '700', cursor: 'pointer' }}
-                                                    >
-                                                      Cancel
-                                                    </button>
-                                                  </div>
-                                                </div>
-                                              ) : (
-                                                <>
-                                                  <div style={{ display: 'flex', gap: '12px', fontSize: '13px', color: '#475569', whiteSpace: 'nowrap' }}>
-                                                    <div><strong>Monthly:</strong> ${getDataRoomPricing(company).monthly.toFixed(2)}</div>
-                                                    <div><strong>Quarterly:</strong> ${getDataRoomPricing(company).quarterly.toFixed(2)}</div>
-                                                    <div><strong>Annual:</strong> ${getDataRoomPricing(company).annual.toFixed(2)}</div>
-                                                    <div><strong>Status:</strong> {getDataRoomEnabledByAdmin(company) ? 'Enabled' : 'Disabled'} | Subscription: {getDataRoomSubscriptionStatus(company)}</div>
-                                                  </div>
-                                                  <div style={{ display: 'none' }}>
-                                                    Status: {getDataRoomEnabledByAdmin(company) ? 'Enabled' : 'Disabled'} | Subscription: {getDataRoomSubscriptionStatus(company)}
-                                                  </div>
-                                                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', gridColumn: '3', gridRow: '1' }}>
-                                                    <button
-                                                      onClick={() => saveDataRoomEnabledByAdmin(company.id, !getDataRoomEnabledByAdmin(company))}
-                                                      disabled={savingDataRoomCompanyId === company.id}
-                                                      style={{
-                                                        padding: '6px 12px',
-                                                        background: getDataRoomEnabledByAdmin(company) ? '#dc2626' : '#2563eb',
-                                                        color: 'white',
-                                                        border: 'none',
-                                                        borderRadius: '4px',
-                                                        fontSize: '12px',
-                                                        fontWeight: '700',
-                                                        cursor: savingDataRoomCompanyId === company.id ? 'not-allowed' : 'pointer',
-                                                      }}
-                                                    >
-                                                      {getDataRoomEnabledByAdmin(company) ? 'Disable DataRoom' : 'Enable DataRoom'}
-                                                    </button>
-                                                    <button
-                                                      onClick={() => {
-                                                        const pricing = getDataRoomPricing(company);
-                                                        setEditingDataRoomPricingByCompany((prev) => ({
-                                                          ...prev,
-                                                          [company.id]: pricing,
-                                                        }));
-                                                      }}
-                                                      style={{ padding: '6px 12px', background: '#667eea', color: 'white', border: 'none', borderRadius: '4px', fontSize: '12px', fontWeight: '700', cursor: 'pointer' }}
-                                                    >
-                                                      Edit Pricing
-                                                    </button>
-                                                  </div>
-                                                </>
-                                              )}
-                                            </div>
-                                            <div style={{ display: 'grid', gridTemplateColumns: '150px minmax(0, 1fr) auto', alignItems: 'center', gap: '10px', padding: '10px', background: '#ecfeff', borderRadius: '6px', border: '1px solid #a5f3fc' }}>
-                                              <h6 style={{ fontSize: '14px', fontWeight: '700', color: '#155e75', margin: 0 }}>Corelytics Insights</h6>
-                                              <div style={{ fontSize: '11px', color: '#475569' }}>
-                                                Status: {getCustomReportsEnabledByAdmin(company) ? 'Enabled' : 'Disabled'}
-                                              </div>
-                                              <button
-                                                onClick={() => saveCustomReportsEnabledByAdmin(company.id, !getCustomReportsEnabledByAdmin(company))}
-                                                disabled={savingCustomReportsCompanyId === company.id}
-                                                style={{
-                                                  padding: '6px 12px',
-                                                  background: getCustomReportsEnabledByAdmin(company) ? '#dc2626' : '#2563eb',
-                                                  color: 'white',
-                                                  border: 'none',
-                                                  borderRadius: '4px',
-                                                  fontSize: '12px',
-                                                  fontWeight: '700',
-                                                  cursor: savingCustomReportsCompanyId === company.id ? 'not-allowed' : 'pointer',
-                                                  gridColumn: '3',
-                                                  gridRow: '1',
-                                                }}
-                                              >
-                                                {getCustomReportsEnabledByAdmin(company) ? 'Disable Corelytics Insights' : 'Enable Corelytics Insights'}
-                                              </button>
-                                            </div>
-                                            <div style={{ display: 'grid', gridTemplateColumns: '150px minmax(0, 1fr) auto', alignItems: 'center', gap: '10px', padding: '10px', background: '#f0fdf4', borderRadius: '6px', border: '1px solid #86efac' }}>
-                                              <h6 style={{ fontSize: '14px', fontWeight: '700', color: '#166534', margin: 0 }}>Corelytics Score</h6>
-                                              <div style={{ fontSize: '11px', color: '#475569' }}>
-                                                Status: {getFinancialScoreEnabledByAdmin(company) ? 'Enabled' : 'Disabled'}
-                                              </div>
-                                              <button
-                                                onClick={() => saveFinancialScoreEnabledByAdmin(company.id, !getFinancialScoreEnabledByAdmin(company))}
-                                                disabled={savingFinancialScoreCompanyId === company.id}
-                                                style={{
-                                                  padding: '6px 12px',
-                                                  background: getFinancialScoreEnabledByAdmin(company) ? '#dc2626' : '#2563eb',
-                                                  color: 'white',
-                                                  border: 'none',
-                                                  borderRadius: '4px',
-                                                  fontSize: '12px',
-                                                  fontWeight: '700',
-                                                  cursor: savingFinancialScoreCompanyId === company.id ? 'not-allowed' : 'pointer',
-                                                  gridColumn: '3',
-                                                  gridRow: '1',
-                                                }}
-                                              >
-                                                {getFinancialScoreEnabledByAdmin(company) ? 'Disable Corelytics Score' : 'Enable Corelytics Score'}
-                                              </button>
-                                            </div>
-                                            {renderServiceAccessCard(company, 'operationalReporting', 'Operational Reporting', { background: '#f0fdfa', border: '#99f6e4', heading: '#0f766e' })}
-                                            {renderServiceAccessCard(company, 'dailyAlerts', 'Daily Alerts', { background: '#fff7ed', border: '#fed7aa', heading: '#c2410c' })}
-                                            {renderServiceAccessCard(company, 'askCorelytics', 'Ask Corelytics', { background: '#eff6ff', border: '#bfdbfe', heading: '#1d4ed8' })}
-                                            {renderServiceAccessCard(company, 'reportPackages', 'Report Packages', { background: '#f8fafc', border: '#cbd5e1', heading: '#334155' })}
-                                            {renderAiUsageCard(company)}
-                                            {renderServiceAccessCard(company, 'expertAnalysis', 'Expert Analysis', { background: '#fff7ed', border: '#fed7aa', heading: '#c2410c' })}
-                                            {renderServiceAccessCard(company, 'qualityOfEarnings', 'Quality of Earnings', { background: '#fdf4ff', border: '#f5d0fe', heading: '#a21caf' })}
-                                            {renderServiceAccessCard(company, 'businessValuation', 'Business Valuation', { background: '#eef2ff', border: '#c7d2fe', heading: '#3730a3' })}
-                                            <div style={{ display: 'grid', gridTemplateColumns: '150px minmax(0, 1fr) auto', alignItems: 'center', gap: '10px', padding: '10px', background: '#f5f3ff', borderRadius: '6px', border: '1px solid #ddd6fe' }}>
-                                              <h6 style={{ fontSize: '14px', fontWeight: '700', color: '#5b21b6', margin: 0 }}>Valuation</h6>
-                                              {editingValuationPricingByCompany[company.id] ? (
-                                                <div>
-                                                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px', marginBottom: '8px' }}>
-                                                    <div>
-                                                      <label style={{ fontSize: '10px', color: '#64748b', display: 'block', marginBottom: '2px' }}>Monthly ($)</label>
-                                                      <input
-                                                        type="number"
-                                                        value={editingValuationPricingByCompany[company.id].monthly}
-                                                        onChange={(e) =>
-                                                          setEditingValuationPricingByCompany((prev) => ({
-                                                            ...prev,
-                                                            [company.id]: {
-                                                              ...prev[company.id],
-                                                              monthly: parseFloat(e.target.value) || 0,
-                                                            },
-                                                          }))
-                                                        }
-                                                        style={{ width: '100%', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '11px' }}
-                                                      />
-                                                    </div>
-                                                    <div>
-                                                      <label style={{ fontSize: '10px', color: '#64748b', display: 'block', marginBottom: '2px' }}>Quarterly ($)</label>
-                                                      <input
-                                                        type="number"
-                                                        value={editingValuationPricingByCompany[company.id].quarterly}
-                                                        onChange={(e) =>
-                                                          setEditingValuationPricingByCompany((prev) => ({
-                                                            ...prev,
-                                                            [company.id]: {
-                                                              ...prev[company.id],
-                                                              quarterly: parseFloat(e.target.value) || 0,
-                                                            },
-                                                          }))
-                                                        }
-                                                        style={{ width: '100%', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '11px' }}
-                                                      />
-                                                    </div>
-                                                    <div>
-                                                      <label style={{ fontSize: '10px', color: '#64748b', display: 'block', marginBottom: '2px' }}>Annual ($)</label>
-                                                      <input
-                                                        type="number"
-                                                        value={editingValuationPricingByCompany[company.id].annual}
-                                                        onChange={(e) =>
-                                                          setEditingValuationPricingByCompany((prev) => ({
-                                                            ...prev,
-                                                            [company.id]: {
-                                                              ...prev[company.id],
-                                                              annual: parseFloat(e.target.value) || 0,
-                                                            },
-                                                          }))
-                                                        }
-                                                        style={{ width: '100%', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '11px' }}
-                                                      />
-                                                    </div>
-                                                  </div>
-                                                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                                                    <button
-                                                      onClick={() => saveValuationPricing(company.id, editingValuationPricingByCompany[company.id])}
-                                                      disabled={savingValuationPricingCompanyId === company.id}
-                                                      style={{ padding: '6px 12px', background: '#10b981', color: 'white', border: 'none', borderRadius: '4px', fontSize: '12px', fontWeight: '700', cursor: savingValuationPricingCompanyId === company.id ? 'not-allowed' : 'pointer' }}
-                                                    >
-                                                      Save
-                                                    </button>
-                                                    <button
-                                                      onClick={() => {
-                                                        setEditingValuationPricingByCompany((prev) => {
-                                                          const next = { ...prev };
-                                                          delete next[company.id];
-                                                          return next;
-                                                        });
-                                                      }}
-                                                      style={{ padding: '6px 12px', background: '#94a3b8', color: 'white', border: 'none', borderRadius: '4px', fontSize: '12px', fontWeight: '700', cursor: 'pointer' }}
-                                                    >
-                                                      Cancel
-                                                    </button>
-                                                  </div>
-                                                </div>
-                                              ) : (
-                                                <>
-                                                  <div style={{ display: 'flex', gap: '12px', fontSize: '13px', color: '#475569', whiteSpace: 'nowrap' }}>
-                                                    <div><strong>Monthly:</strong> ${getValuationPricing(company).monthly.toFixed(2)}</div>
-                                                    <div><strong>Quarterly:</strong> ${getValuationPricing(company).quarterly.toFixed(2)}</div>
-                                                    <div><strong>Annual:</strong> ${getValuationPricing(company).annual.toFixed(2)}</div>
-                                                  </div>
-                                                  <div style={{ display: 'none' }}>
-                                                    Status: {getValuationEnabledByAdmin(company) ? 'Enabled' : 'Disabled'} | Subscription: {getValuationSubscriptionStatus(company)}
-                                                  </div>
-                                                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', gridColumn: '3', gridRow: '1' }}>
-                                                    <button
-                                                      onClick={() => saveValuationEnabledByAdmin(company.id, !getValuationEnabledByAdmin(company))}
-                                                      disabled={savingValuationCompanyId === company.id}
-                                                      style={{
-                                                        padding: '6px 12px',
-                                                        background: getValuationEnabledByAdmin(company) ? '#dc2626' : '#2563eb',
-                                                        color: 'white',
-                                                        border: 'none',
-                                                        borderRadius: '4px',
-                                                        fontSize: '12px',
-                                                        fontWeight: '700',
-                                                        cursor: savingValuationCompanyId === company.id ? 'not-allowed' : 'pointer',
-                                                      }}
-                                                    >
-                                                      {getValuationEnabledByAdmin(company) ? 'Disable Valuation' : 'Enable Valuation'}
-                                                    </button>
-                                                    <button
-                                                      onClick={() => {
-                                                        const pricing = getValuationPricing(company);
-                                                        setEditingValuationPricingByCompany((prev) => ({
-                                                          ...prev,
-                                                          [company.id]: pricing,
-                                                        }));
-                                                      }}
-                                                      style={{ padding: '6px 12px', background: '#667eea', color: 'white', border: 'none', borderRadius: '4px', fontSize: '12px', fontWeight: '700', cursor: 'pointer' }}
-                                                    >
-                                                      Edit Pricing
-                                                    </button>
-                                                  </div>
-                                                </>
-                                              )}
-                                            </div>
-                                            {renderDigitalPresencePricingCard(company)}
+                                            {renderServicePricingCards(company)}
                                           </div>
                                           </div>
 
@@ -13912,309 +13344,7 @@ export default function SiteAdminDashboard(props: any) {
                                     )}
                                   </div>
 
-                                  <div style={{ display: 'grid', gridTemplateColumns: '150px minmax(0, 1fr) auto', alignItems: 'center', gap: '10px', padding: '10px', background: '#eff6ff', borderRadius: '6px', border: '1px solid #bfdbfe' }}>
-                                    <h4 style={{ fontSize: '14px', fontWeight: '600', color: '#1e3a8a', margin: 0 }}>DataRoom Pricing</h4>
-                                    {editingDataRoomPricingByCompany[businessCompany.id] ? (
-                                      <div>
-                                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px', marginBottom: '8px' }}>
-                                          <div>
-                                            <label style={{ fontSize: '11px', color: '#64748b', display: 'block', marginBottom: '2px' }}>Monthly ($)</label>
-                                            <input
-                                              type="number"
-                                              value={editingDataRoomPricingByCompany[businessCompany.id].monthly}
-                                              onChange={(e) =>
-                                                setEditingDataRoomPricingByCompany((prev) => ({
-                                                  ...prev,
-                                                  [businessCompany.id]: {
-                                                    ...prev[businessCompany.id],
-                                                    monthly: parseFloat(e.target.value) || 0,
-                                                  },
-                                                }))
-                                              }
-                                              style={{ width: '100%', padding: '6px 8px', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '12px' }}
-                                            />
-                                          </div>
-                                          <div>
-                                            <label style={{ fontSize: '11px', color: '#64748b', display: 'block', marginBottom: '2px' }}>Quarterly ($)</label>
-                                            <input
-                                              type="number"
-                                              value={editingDataRoomPricingByCompany[businessCompany.id].quarterly}
-                                              onChange={(e) =>
-                                                setEditingDataRoomPricingByCompany((prev) => ({
-                                                  ...prev,
-                                                  [businessCompany.id]: {
-                                                    ...prev[businessCompany.id],
-                                                    quarterly: parseFloat(e.target.value) || 0,
-                                                  },
-                                                }))
-                                              }
-                                              style={{ width: '100%', padding: '6px 8px', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '12px' }}
-                                            />
-                                          </div>
-                                          <div>
-                                            <label style={{ fontSize: '11px', color: '#64748b', display: 'block', marginBottom: '2px' }}>Annual ($)</label>
-                                            <input
-                                              type="number"
-                                              value={editingDataRoomPricingByCompany[businessCompany.id].annual}
-                                              onChange={(e) =>
-                                                setEditingDataRoomPricingByCompany((prev) => ({
-                                                  ...prev,
-                                                  [businessCompany.id]: {
-                                                    ...prev[businessCompany.id],
-                                                    annual: parseFloat(e.target.value) || 0,
-                                                  },
-                                                }))
-                                              }
-                                              style={{ width: '100%', padding: '6px 8px', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '12px' }}
-                                            />
-                                          </div>
-                                        </div>
-                                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                                          <button
-                                            onClick={() => saveDataRoomPricing(businessCompany.id, editingDataRoomPricingByCompany[businessCompany.id])}
-                                            disabled={savingDataRoomPricingCompanyId === businessCompany.id}
-                                            style={{ padding: '6px 12px', background: '#10b981', color: 'white', border: 'none', borderRadius: '4px', fontSize: '12px', fontWeight: '600', cursor: savingDataRoomPricingCompanyId === businessCompany.id ? 'not-allowed' : 'pointer' }}
-                                          >
-                                            Save
-                                          </button>
-                                          <button
-                                            onClick={() => {
-                                              setEditingDataRoomPricingByCompany((prev) => {
-                                                const next = { ...prev };
-                                                delete next[businessCompany.id];
-                                                return next;
-                                              });
-                                            }}
-                                            style={{ padding: '6px 12px', background: '#94a3b8', color: 'white', border: 'none', borderRadius: '4px', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
-                                          >
-                                            Cancel
-                                          </button>
-                                        </div>
-                                      </div>
-                                    ) : (
-                                      <>
-                                        <div style={{ display: 'flex', gap: '12px', fontSize: '12px', color: '#475569', whiteSpace: 'nowrap' }}>
-                                          <div><strong>Monthly:</strong> ${getDataRoomPricing(businessCompany).monthly.toFixed(2)}</div>
-                                          <div><strong>Quarterly:</strong> ${getDataRoomPricing(businessCompany).quarterly.toFixed(2)}</div>
-                                          <div><strong>Annual:</strong> ${getDataRoomPricing(businessCompany).annual.toFixed(2)}</div>
-                                          <div><strong>Status:</strong> {getDataRoomEnabledByAdmin(businessCompany) ? 'Enabled' : 'Disabled'} | Subscription: {getDataRoomSubscriptionStatus(businessCompany)}</div>
-                                        </div>
-                                        <div style={{ display: 'none' }}>
-                                          Status: {getDataRoomEnabledByAdmin(businessCompany) ? 'Enabled' : 'Disabled'} | Subscription: {getDataRoomSubscriptionStatus(businessCompany)}
-                                        </div>
-                                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', gridColumn: '3', gridRow: '1' }}>
-                                          <button
-                                            onClick={() => saveDataRoomEnabledByAdmin(businessCompany.id, !getDataRoomEnabledByAdmin(businessCompany))}
-                                            disabled={savingDataRoomCompanyId === businessCompany.id}
-                                            style={{
-                                              padding: '6px 12px',
-                                              background: getDataRoomEnabledByAdmin(businessCompany) ? '#dc2626' : '#2563eb',
-                                              color: 'white',
-                                              border: 'none',
-                                              borderRadius: '4px',
-                                              fontSize: '12px',
-                                              fontWeight: '600',
-                                              cursor: savingDataRoomCompanyId === businessCompany.id ? 'not-allowed' : 'pointer',
-                                            }}
-                                          >
-                                            {getDataRoomEnabledByAdmin(businessCompany) ? 'Disable DataRoom' : 'Enable DataRoom'}
-                                          </button>
-                                          <button
-                                            onClick={() => {
-                                              const pricing = getDataRoomPricing(businessCompany);
-                                              setEditingDataRoomPricingByCompany((prev) => ({
-                                                ...prev,
-                                                [businessCompany.id]: pricing,
-                                              }));
-                                            }}
-                                            style={{ padding: '6px 12px', background: '#667eea', color: 'white', border: 'none', borderRadius: '4px', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
-                                          >
-                                            Edit Pricing
-                                          </button>
-                                        </div>
-                                      </>
-                                    )}
-                                  </div>
-                                  <div style={{ display: 'grid', gridTemplateColumns: '150px minmax(0, 1fr) auto', alignItems: 'center', gap: '10px', padding: '10px', background: '#ecfeff', borderRadius: '6px', border: '1px solid #a5f3fc' }}>
-                                    <h4 style={{ fontSize: '14px', fontWeight: '600', color: '#155e75', margin: 0 }}>Corelytics Insights</h4>
-                                    <div style={{ fontSize: '11px', color: '#475569' }}>
-                                      Status: {getCustomReportsEnabledByAdmin(businessCompany) ? 'Enabled' : 'Disabled'}
-                                    </div>
-                                    <button
-                                      onClick={() => saveCustomReportsEnabledByAdmin(businessCompany.id, !getCustomReportsEnabledByAdmin(businessCompany))}
-                                      disabled={savingCustomReportsCompanyId === businessCompany.id}
-                                      style={{
-                                        padding: '6px 12px',
-                                        background: getCustomReportsEnabledByAdmin(businessCompany) ? '#dc2626' : '#2563eb',
-                                        color: 'white',
-                                        border: 'none',
-                                        borderRadius: '4px',
-                                        fontSize: '12px',
-                                        fontWeight: '600',
-                                        cursor: savingCustomReportsCompanyId === businessCompany.id ? 'not-allowed' : 'pointer',
-                                        gridColumn: '3',
-                                        gridRow: '1',
-                                      }}
-                                    >
-                                      {getCustomReportsEnabledByAdmin(businessCompany) ? 'Disable Corelytics Insights' : 'Enable Corelytics Insights'}
-                                    </button>
-                                  </div>
-                                  <div style={{ display: 'grid', gridTemplateColumns: '150px minmax(0, 1fr) auto', alignItems: 'center', gap: '10px', padding: '10px', background: '#f0fdf4', borderRadius: '6px', border: '1px solid #86efac' }}>
-                                    <h4 style={{ fontSize: '14px', fontWeight: '600', color: '#166534', margin: 0 }}>Corelytics Score</h4>
-                                    <div style={{ fontSize: '11px', color: '#475569' }}>
-                                      Status: {getFinancialScoreEnabledByAdmin(businessCompany) ? 'Enabled' : 'Disabled'}
-                                    </div>
-                                    <button
-                                      onClick={() => saveFinancialScoreEnabledByAdmin(businessCompany.id, !getFinancialScoreEnabledByAdmin(businessCompany))}
-                                      disabled={savingFinancialScoreCompanyId === businessCompany.id}
-                                      style={{
-                                        padding: '6px 12px',
-                                        background: getFinancialScoreEnabledByAdmin(businessCompany) ? '#dc2626' : '#2563eb',
-                                        color: 'white',
-                                        border: 'none',
-                                        borderRadius: '4px',
-                                        fontSize: '12px',
-                                        fontWeight: '600',
-                                        cursor: savingFinancialScoreCompanyId === businessCompany.id ? 'not-allowed' : 'pointer',
-                                        gridColumn: '3',
-                                        gridRow: '1',
-                                      }}
-                                    >
-                                      {getFinancialScoreEnabledByAdmin(businessCompany) ? 'Disable Corelytics Score' : 'Enable Corelytics Score'}
-                                    </button>
-                                  </div>
-                                  {renderServiceAccessCard(businessCompany, 'operationalReporting', 'Operational Reporting', { background: '#f0fdfa', border: '#99f6e4', heading: '#0f766e' })}
-                                  {renderServiceAccessCard(businessCompany, 'dailyAlerts', 'Daily Alerts', { background: '#fff7ed', border: '#fed7aa', heading: '#c2410c' })}
-                                  {renderServiceAccessCard(businessCompany, 'askCorelytics', 'Ask Corelytics', { background: '#eff6ff', border: '#bfdbfe', heading: '#1d4ed8' })}
-                                  {renderServiceAccessCard(businessCompany, 'reportPackages', 'Report Packages', { background: '#f8fafc', border: '#cbd5e1', heading: '#334155' })}
-                                  {renderAiUsageCard(businessCompany)}
-                                  {renderServiceAccessCard(businessCompany, 'expertAnalysis', 'Expert Analysis', { background: '#fff7ed', border: '#fed7aa', heading: '#c2410c' })}
-                                  {renderServiceAccessCard(businessCompany, 'qualityOfEarnings', 'Quality of Earnings', { background: '#fdf4ff', border: '#f5d0fe', heading: '#a21caf' })}
-                                  {renderServiceAccessCard(businessCompany, 'businessValuation', 'Business Valuation', { background: '#eef2ff', border: '#c7d2fe', heading: '#3730a3' })}
-                                  <div style={{ display: 'grid', gridTemplateColumns: '150px minmax(0, 1fr) auto', alignItems: 'center', gap: '10px', padding: '10px', background: '#f5f3ff', borderRadius: '6px', border: '1px solid #ddd6fe' }}>
-                                    <h4 style={{ fontSize: '14px', fontWeight: '600', color: '#5b21b6', margin: 0 }}>Valuation</h4>
-                                    {editingValuationPricingByCompany[businessCompany.id] ? (
-                                      <div>
-                                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px', marginBottom: '8px' }}>
-                                          <div>
-                                            <label style={{ fontSize: '11px', color: '#64748b', display: 'block', marginBottom: '2px' }}>Monthly ($)</label>
-                                            <input
-                                              type="number"
-                                              value={editingValuationPricingByCompany[businessCompany.id].monthly}
-                                              onChange={(e) =>
-                                                setEditingValuationPricingByCompany((prev) => ({
-                                                  ...prev,
-                                                  [businessCompany.id]: {
-                                                    ...prev[businessCompany.id],
-                                                    monthly: parseFloat(e.target.value) || 0,
-                                                  },
-                                                }))
-                                              }
-                                              style={{ width: '100%', padding: '6px 8px', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '12px' }}
-                                            />
-                                          </div>
-                                          <div>
-                                            <label style={{ fontSize: '11px', color: '#64748b', display: 'block', marginBottom: '2px' }}>Quarterly ($)</label>
-                                            <input
-                                              type="number"
-                                              value={editingValuationPricingByCompany[businessCompany.id].quarterly}
-                                              onChange={(e) =>
-                                                setEditingValuationPricingByCompany((prev) => ({
-                                                  ...prev,
-                                                  [businessCompany.id]: {
-                                                    ...prev[businessCompany.id],
-                                                    quarterly: parseFloat(e.target.value) || 0,
-                                                  },
-                                                }))
-                                              }
-                                              style={{ width: '100%', padding: '6px 8px', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '12px' }}
-                                            />
-                                          </div>
-                                          <div>
-                                            <label style={{ fontSize: '11px', color: '#64748b', display: 'block', marginBottom: '2px' }}>Annual ($)</label>
-                                            <input
-                                              type="number"
-                                              value={editingValuationPricingByCompany[businessCompany.id].annual}
-                                              onChange={(e) =>
-                                                setEditingValuationPricingByCompany((prev) => ({
-                                                  ...prev,
-                                                  [businessCompany.id]: {
-                                                    ...prev[businessCompany.id],
-                                                    annual: parseFloat(e.target.value) || 0,
-                                                  },
-                                                }))
-                                              }
-                                              style={{ width: '100%', padding: '6px 8px', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '12px' }}
-                                            />
-                                          </div>
-                                        </div>
-                                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                                          <button
-                                            onClick={() => saveValuationPricing(businessCompany.id, editingValuationPricingByCompany[businessCompany.id])}
-                                            disabled={savingValuationPricingCompanyId === businessCompany.id}
-                                            style={{ padding: '6px 12px', background: '#10b981', color: 'white', border: 'none', borderRadius: '4px', fontSize: '12px', fontWeight: '600', cursor: savingValuationPricingCompanyId === businessCompany.id ? 'not-allowed' : 'pointer' }}
-                                          >
-                                            Save
-                                          </button>
-                                          <button
-                                            onClick={() => {
-                                              setEditingValuationPricingByCompany((prev) => {
-                                                const next = { ...prev };
-                                                delete next[businessCompany.id];
-                                                return next;
-                                              });
-                                            }}
-                                            style={{ padding: '6px 12px', background: '#94a3b8', color: 'white', border: 'none', borderRadius: '4px', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
-                                          >
-                                            Cancel
-                                          </button>
-                                        </div>
-                                      </div>
-                                    ) : (
-                                      <>
-                                        <div style={{ display: 'flex', gap: '12px', fontSize: '12px', color: '#475569', whiteSpace: 'nowrap' }}>
-                                          <div><strong>Monthly:</strong> ${getValuationPricing(businessCompany).monthly.toFixed(2)}</div>
-                                          <div><strong>Quarterly:</strong> ${getValuationPricing(businessCompany).quarterly.toFixed(2)}</div>
-                                          <div><strong>Annual:</strong> ${getValuationPricing(businessCompany).annual.toFixed(2)}</div>
-                                          <div><strong>Status:</strong> {getValuationEnabledByAdmin(businessCompany) ? 'Enabled' : 'Disabled'} | Subscription: {getValuationSubscriptionStatus(businessCompany)}</div>
-                                        </div>
-                                        <div style={{ display: 'none' }}>
-                                          Status: {getValuationEnabledByAdmin(businessCompany) ? 'Enabled' : 'Disabled'} | Subscription: {getValuationSubscriptionStatus(businessCompany)}
-                                        </div>
-                                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', gridColumn: '3', gridRow: '1' }}>
-                                          <button
-                                            onClick={() => saveValuationEnabledByAdmin(businessCompany.id, !getValuationEnabledByAdmin(businessCompany))}
-                                            disabled={savingValuationCompanyId === businessCompany.id}
-                                            style={{
-                                              padding: '6px 12px',
-                                              background: getValuationEnabledByAdmin(businessCompany) ? '#dc2626' : '#2563eb',
-                                              color: 'white',
-                                              border: 'none',
-                                              borderRadius: '4px',
-                                              fontSize: '12px',
-                                              fontWeight: '600',
-                                              cursor: savingValuationCompanyId === businessCompany.id ? 'not-allowed' : 'pointer',
-                                            }}
-                                          >
-                                            {getValuationEnabledByAdmin(businessCompany) ? 'Disable Valuation' : 'Enable Valuation'}
-                                          </button>
-                                          <button
-                                            onClick={() => {
-                                              const pricing = getValuationPricing(businessCompany);
-                                              setEditingValuationPricingByCompany((prev) => ({
-                                                ...prev,
-                                                [businessCompany.id]: pricing,
-                                              }));
-                                            }}
-                                            style={{ padding: '6px 12px', background: '#667eea', color: 'white', border: 'none', borderRadius: '4px', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
-                                          >
-                                            Edit Pricing
-                                          </button>
-                                        </div>
-                                      </>
-                                    )}
-                                  </div>
-                                  {renderDigitalPresencePricingCard(businessCompany, 'h4')}
+                                  {renderServicePricingCards(businessCompany, 'h4')}
                                 </div>
                               </div>
                               </div>
