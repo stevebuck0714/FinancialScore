@@ -1523,26 +1523,15 @@ export default function OperationsTab({
     const configuredAgingReportKeys: Record<string, string[]> = {
       ar: [
         'arAgingTrend',
-        'arUnpaidByCustomer',
-        'arContractCashFlowSummary',
         'arUnpaidInvoices',
         'arAgingByCustomerTable',
         'arPaidInvoicesByCustomer',
-        'arPaidInvoicesLast12Months',
-        'arCustomerInvoices',
-        'arCollectionsTrend',
         'arCollectionsRiskQueue',
-        'arAgingByClient',
         'arDsoTrend',
-        'arCollectionsByClient',
-        'arInvoiceToCashCycle',
-        'arTopPastDueClients',
       ],
       ap: [
         'apPaymentCadenceTrend',
         'apPastDueRiskQueue',
-        'apUpcomingDueCalendar',
-        'apAging',
         'apVendorSpend',
         'apAccruedPayrollLiabilities',
         'apExpenseRunRate',
@@ -8677,12 +8666,12 @@ export default function OperationsTab({
             marginTop: '24px',
           }}
         >
-          {/* Paid Invoices by Customer */}
+          {/* Collections by Customer */}
           {isSectionEnabled('arPaidInvoicesByCustomer') && (
           <OperationalReportPanel reportKey="arPaidInvoicesByCustomer" canReorder={canManageReportLayout} isSaving={savingReportLayout} onMove={moveStandardReport} style={getReportPanelStyle('arPaidInvoicesByCustomer', {})}>
           <div style={{ background: 'white', padding: '8px 24px 24px', borderRadius: '12px', border: '1px solid #e2e8f0', height: '100%', boxSizing: 'border-box' }}>
             <h3 style={{ fontSize: '18px', fontWeight: '700', color: '#1e293b', marginBottom: '8px' }}>
-              Paid Invoices by Customer
+              Collections by Customer
             </h3>
             <div style={{ marginBottom: '8px', fontSize: '11px', color: '#64748b' }}>
               Payments received, last 12 months: {formatCurrency(paidTotal)}
@@ -9692,7 +9681,7 @@ export default function OperationsTab({
         )}
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
-          {/* Bill Summary Table */}
+          {/* AP Aging by Vendor */}
           {isSectionEnabled('apBillSummary') && (
           <OperationalReportPanel
             reportKey="apBillSummary"
@@ -9703,7 +9692,7 @@ export default function OperationsTab({
           >
           <div style={{ background: 'white', padding: '8px 24px 24px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
             <h3 style={{ fontSize: '18px', fontWeight: '700', color: '#1e293b', marginBottom: '4px' }}>
-              Bill Summary Table
+              AP Aging by Vendor
             </h3>
             <p style={{ fontSize: '12px', color: '#64748b', margin: '0 0 8px', lineHeight: 1.4 }}>
               Open vendor bills by vendor and age, from the accounting system&apos;s bill records. The total can differ
@@ -9954,7 +9943,7 @@ export default function OperationsTab({
           >
           <div style={{ background: 'white', padding: '8px 24px 24px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
             <h3 style={{ fontSize: '18px', fontWeight: '700', color: '#1e293b', marginBottom: '8px' }}>
-              Paid Bills by Vendor
+              Payments by Vendor
             </h3>
             {paidBills.length > 0 ? (
               <div style={{ overflowX: 'auto' }}>
@@ -10063,7 +10052,7 @@ export default function OperationsTab({
             <OperationalReportPanel reportKey="apPaymentCadenceTrend" canReorder={canManageReportLayout} isSaving={savingReportLayout} onMove={moveStandardReport} style={getReportPanelStyle('apPaymentCadenceTrend', {})}>
             <div style={{ background: 'white', padding: '24px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
             <h3 style={{ fontSize: '18px', fontWeight: '700', color: '#1e293b', marginBottom: '8px' }}>
-              Payment Cadence / DPO Proxy
+              DPO Trend
             </h3>
             <div style={{ marginBottom: '12px', fontSize: '11px', color: '#64748b' }}>
               As of: {apAsOfLabel} | Coverage: {apCoverageLabel}

@@ -92,7 +92,24 @@ const DATA_TYPE_GROUP: Record<string, string> = {
 // Staffing (sector 56) AP reports; no other sector offers or renders them.
 const STAFFING_ONLY_REPORT_KEYS = new Set(['apVendorSpend', 'apAccruedPayrollLiabilities', 'apExpenseRunRate']);
 
+// Reports folded into other standard reports; no sector offers or renders them.
+const RETIRED_REPORT_KEYS = new Set([
+  'arAgingByClient',
+  'arCustomerInvoices',
+  'arCollectionsTrend',
+  'arInvoiceToCashCycle',
+  'arTopPastDueClients',
+  'arUnpaidByCustomer',
+  'arPaidInvoicesLast12Months',
+  'arCollectionsByClient',
+  'apAging',
+  'apUnpaidByVendor',
+  'apPaidLast12Months',
+  'apUpcomingDueCalendar',
+]);
+
 export function isReportExcludedForSector(reportKey: string, sectorCategory?: string | null): boolean {
+  if (RETIRED_REPORT_KEYS.has(reportKey)) return true;
   return STAFFING_ONLY_REPORT_KEYS.has(reportKey) && String(sectorCategory || '').trim() !== '56';
 }
 

@@ -86,6 +86,13 @@ export const COMPANY_REPORT_CATALOG: CompanyReportTemplate[] = [
     { key: 'realEstateOfficeReport', label: 'Office Report' },
   ].map((report) => ({ ...report, tabKey: 'dashboard', group: 'Overview', sectorCategories: ['53'] })),
   {
+    key: 'arContractCashFlowSummary',
+    label: 'Customer Contract and Cash Flow Summary',
+    tabKey: 'ar',
+    group: 'AR',
+    sectorCategories: ALL_SECTOR_CATEGORIES,
+  },
+  {
     key: 'overviewBureauExecutiveScorecard',
     label: 'Executive Operational Scorecard',
     tabKey: 'dashboard',

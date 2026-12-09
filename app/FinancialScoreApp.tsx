@@ -9374,7 +9374,10 @@ function FinancialScorePage() {
     try {
       const controller = new AbortController();
       const timeoutMs = 15000;
-      timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
+      timeoutId = window.setTimeout(
+        () => controller.abort(new DOMException('Infor M3 status check timed out', 'TimeoutError')),
+        timeoutMs
+      );
       const response = await fetch(`/api/infor-m3/status?companyId=${companyId}`, {
         signal: controller.signal,
       });
@@ -9559,6 +9562,11 @@ function FinancialScorePage() {
       }
       return data;
     } catch (error) {
+      if (error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+        console.warn('Infor M3 status check timed out after 15s');
+        setInforError('Infor M3 connection status check timed out. Refresh to try again.');
+        return null;
+      }
       console.error('Failed to check Infor M3 status:', error);
       setInforError('Failed to check Infor M3 connection status');
       return null;
