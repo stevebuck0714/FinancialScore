@@ -1654,8 +1654,9 @@ export default function SiteAdminDashboard(props: any) {
 
   const assignCompanyCatalogReport = async (company: any, reportKeyOverride?: string) => {
     const lookup = getCompanyCatalogLookupArgs(company);
+    const overrideTemplate = reportKeyOverride ? getCompanyReportTemplate(reportKeyOverride) : null;
     const selectedTabKey = String(
-      newCompanyCatalogTabByCompany[company?.id] || selectedHubTabByCompany[company?.id] || ''
+      overrideTemplate?.tabKey || newCompanyCatalogTabByCompany[company?.id] || selectedHubTabByCompany[company?.id] || ''
     ).trim();
     const unassigned = getUnassignedCompanyCatalogReports({
       ...lookup,

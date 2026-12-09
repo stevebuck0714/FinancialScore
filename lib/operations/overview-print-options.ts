@@ -98,12 +98,16 @@ export function getOverviewPrintOptions(
       sectionKey: 'overviewBureauExecutiveScorecard',
     });
   }
-  if (sector === '53' && isAssignedCompanyReportEnabled({ reportKey: 'realEstateExecutiveReport', ...companyReportArgs })) {
-    options.push({
-      key: 'realEstateExecutiveReport',
-      label: 'Executive Report',
-      kind: 'dashboard-section',
-      sectionKey: 'realEstateExecutiveReport',
+  if (sector === '53') {
+    [
+      { key: 'realEstateExecutiveDashboard', label: 'Executive Dashboard', overviewSubTab: 're-executive' },
+      { key: 'realEstateRegionalReport', label: 'Regional Report', overviewSubTab: 're-regional' },
+      { key: 'realEstateDivisionReport', label: 'Division Report', overviewSubTab: 're-division' },
+      { key: 'realEstateOfficeReport', label: 'Office Report', overviewSubTab: 're-office' },
+    ].forEach((tab) => {
+      if (isAssignedCompanyReportEnabled({ reportKey: tab.key, ...companyReportArgs })) {
+        options.push({ ...tab, kind: 'overview-subtab' });
+      }
     });
   }
 

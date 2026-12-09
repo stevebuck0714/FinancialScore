@@ -334,19 +334,21 @@ export default function OperationalHubCustomizationCard(props: {
               ) : (
                 <div style={{ display: 'grid', gap: '6px' }}>
                   {unassignedCatalogReports.map((report) => (
-                    <div key={`${companyId}-catalog-${report.key}`} style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', alignItems: 'center' }}>
-                      <div>
-                        <div style={{ fontSize: '12px', color: '#334155' }}>{report.label}</div>
-                        <div style={{ fontSize: '10px', color: '#7c3aed' }}>Assign to this company only</div>
-                      </div>
-                      <button
-                        onClick={() => onAddCatalogReport(report.key)}
-                        disabled={busy}
-                        style={paneButton({ color: '#1d4ed8', disabled: busy })}
-                      >
-                        Add
-                      </button>
-                    </div>
+                    <label
+                      key={`${companyId}-catalog-${report.key}`}
+                      style={{ display: 'flex', gap: '6px', alignItems: 'center', fontSize: '12px', color: '#334155' }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={false}
+                        disabled={busy || !selectedTabOnCompany}
+                        onChange={(event) => {
+                          if (event.target.checked) onAddCatalogReport(report.key);
+                        }}
+                      />
+                      <span>{report.label}</span>
+                      <span style={{ fontSize: '10px', color: '#7c3aed' }}>(assigns to this company only)</span>
+                    </label>
                   ))}
                 </div>
               )}

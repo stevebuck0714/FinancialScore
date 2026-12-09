@@ -35,6 +35,8 @@ interface OpsDashboardProps {
   assignedCompanyReportKeys?: string[];
   /** When set (print package), only render this Overview section/widget. */
   printSectionKey?: string | null;
+  /** Real estate executive report to render; null renders none. */
+  realEstateExecutiveTab?: RealEstateExecutiveTab | null;
   baseCurrency?: string | null;
   reportingCurrency?: string | null;
   locale?: string | null;
@@ -46,6 +48,8 @@ interface OpsDashboardProps {
     onReorder: (orderedIds: string[]) => void;
   };
 }
+
+export type RealEstateExecutiveTab = 'executive' | 'regional' | 'division' | 'office';
 
 const COLORS = ['#0f2b4b', '#1f4e79', '#2e6f9e', '#3e8db5', '#5aa5a7', '#7d8f6a', '#8b6a3d', '#7a4e8a'];
 const AGING_COLORS = ['#3e8db5', '#5aa5a7', '#7d8f6a', '#8b6a3d', '#7a4e8a'];
@@ -61,6 +65,7 @@ export default function OpsDashboard({
   operationalHubSections,
   assignedCompanyReportKeys = [],
   printSectionKey = null,
+  realEstateExecutiveTab = null,
   baseCurrency,
   reportingCurrency,
   locale,
@@ -78,7 +83,7 @@ export default function OpsDashboard({
   const [inventoryFreq, setInventoryFreq] = useState<'daily' | 'weekly' | 'monthly'>('daily');
   const [cashFreq, setCashFreq] = useState<'daily' | 'weekly' | 'monthly'>('daily');
   const [ebitdaFreq, setEbitdaFreq] = useState<'daily' | 'weekly' | 'monthly'>('daily');
-  const [activeRealEstateExecutiveTab, setActiveRealEstateExecutiveTab] = useState<'executive' | 'regional' | 'division' | 'office'>('executive');
+  const activeRealEstateExecutiveTab: RealEstateExecutiveTab = realEstateExecutiveTab || 'executive';
   const [realEstateReportStartDate, setRealEstateReportStartDate] = useState('2026-06-01');
   const [realEstateReportEndDate, setRealEstateReportEndDate] = useState('2026-06-13');
   const [selectedRegionalDashboardRegion, setSelectedRegionalDashboardRegion] = useState('Buffalo / Western NY');
@@ -639,6 +644,7 @@ export default function OpsDashboard({
   };
 
   const isOverviewReportEnabled = (sectionKey: string): boolean => {
+    if (sectionKey === 'realEstateExecutiveReport') return Boolean(realEstateExecutiveTab);
     if (
       sectorHidesGenericOverviewWidgets(industrySectorCategory) &&
       GENERIC_OVERVIEW_WIDGET_REPORT_KEYS.has(sectionKey)
@@ -1484,38 +1490,12 @@ export default function OpsDashboard({
   ];
 
   const renderRealEstateExecutiveReport = () => {
-    if (!isRealEstateSector || !isOverviewReportEnabled('realEstateExecutiveReport')) return null;
-    const tabs = [
-      { key: 'executive' as const, label: 'Executive Dashboard' },
-      { key: 'regional' as const, label: 'Regional Report' },
-      { key: 'division' as const, label: 'Division Report' },
-      { key: 'office' as const, label: 'Office Report' },
-    ];
+    if (!isRealEstateSector || !realEstateExecutiveTab) return null;
     const simpleColumns = (pairs: Array<[string, string]>) => pairs.map(([key, label]) => ({ key, label }));
     const moneyColumn = (key: string, label: string) => ({ key, label, format: formatCurrency });
     const numberColumn = (key: string, label: string) => ({ key, label, format: (value: any) => Number(value || 0).toLocaleString() });
     return (
       <div style={{ background: 'white', borderRadius: '14px', padding: '20px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)', marginBottom: '24px' }}>
-        <div className="ops-print-hide" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', borderBottom: '2px solid #e2e8f0', marginBottom: '18px' }}>
-          {tabs.map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setActiveRealEstateExecutiveTab(tab.key)}
-              style={{
-                padding: '10px 14px',
-                border: 'none',
-                borderBottom: activeRealEstateExecutiveTab === tab.key ? '3px solid #2751d0' : '3px solid transparent',
-                background: 'transparent',
-                color: activeRealEstateExecutiveTab === tab.key ? '#2751d0' : '#64748b',
-                fontWeight: 800,
-                cursor: 'pointer',
-              }}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
         <div
           className="ops-print-hide"
           style={{
@@ -2213,7 +2193,7 @@ export default function OpsDashboard({
       isSaving={Boolean(reportLayout?.isSaving)}
       onReorder={reportLayout?.onReorder || (() => {})}
     >
-    <div style={{ padding: '24px', background: '#f8fafc', minHeight: '100vh' }}>
+    <div style={{ padding: '24px', background: '#f8fafc', minHeight: realEstateExecutiveTab ? undefined : '100vh' }}>
       <div style={{ maxWidth: '1600px', margin: '0 auto' }}>
         {!isRealEstateSector && !printSectionKey && (
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }} className="ops-print-hide">
@@ -2251,10 +2231,10 @@ export default function OpsDashboard({
         </div>
         )}
 
-        {(!printSectionKey || printSectionKey === 'realEstateExecutiveReport') && renderRealEstateExecutiveReport()}
+        {renderRealEstateExecutiveReport()}
 
         {/* Dashboard Grid */}
-        {showStandardDashboardGrid && !(isRealEstateSector && ['regional', 'division', 'office'].includes(activeRealEstateExecutiveTab)) && (
+        {showStandardDashboardGrid && !(isRealEstateSector && realEstateExecutiveTab && realEstateExecutiveTab !== 'executive') && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(500px, 1fr))', gap: '24px' }}>
           
           {/* Customer Sales Widget */}

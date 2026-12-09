@@ -79,13 +79,12 @@ export const COMPANY_REPORT_CATALOG: CompanyReportTemplate[] = [
     group: 'Overview',
     sectorCategories: ALL_SECTOR_CATEGORIES,
   },
-  {
-    key: 'realEstateExecutiveReport',
-    label: 'Executive Report',
-    tabKey: 'dashboard',
-    group: 'Overview',
-    sectorCategories: ['53'],
-  },
+  ...[
+    { key: 'realEstateExecutiveDashboard', label: 'Executive Dashboard' },
+    { key: 'realEstateRegionalReport', label: 'Regional Report' },
+    { key: 'realEstateDivisionReport', label: 'Division Report' },
+    { key: 'realEstateOfficeReport', label: 'Office Report' },
+  ].map((report) => ({ ...report, tabKey: 'dashboard', group: 'Overview', sectorCategories: ['53'] })),
   {
     key: 'overviewBureauExecutiveScorecard',
     label: 'Executive Operational Scorecard',
@@ -485,6 +484,13 @@ export const COMPANY_REPORT_CATALOG: CompanyReportTemplate[] = [
   ].map((report) => ({ ...report, tabKey: 'construction_inventory', group: 'Inventory', sectorCategories: ['23'] })),
 ];
 
+export const HUNT_REAL_ESTATE_REPORT_KEYS = new Set([
+  'realEstateExecutiveDashboard',
+  'realEstateRegionalReport',
+  'realEstateDivisionReport',
+  'realEstateOfficeReport',
+]);
+
 const ATLANTIC_ONLY_GROUP_REPORT_KEYS = new Set([
   'groupsManagement',
   'groupsMarginAnalysis',
@@ -668,7 +674,7 @@ function catalogVisibleForCompany(
   if (report.key === 'customersSalesForecast' && isAtlanticPrecisionCompany(args.companyId, args.companyName)) {
     return false;
   }
-  if (report.key === 'realEstateExecutiveReport') {
+  if (HUNT_REAL_ESTATE_REPORT_KEYS.has(report.key)) {
     return isHuntRealEstateCompany(args.companyId, args.companyName);
   }
   if (report.key === 'overviewBureauExecutiveScorecard') {
@@ -689,7 +695,7 @@ function grandfatherAssignedReportKeys(args: {
 }): string[] {
   const keys: string[] = [];
   if (isHuntRealEstateCompany(args.companyId, args.companyName)) {
-    keys.push('realEstateExecutiveReport');
+    keys.push(...Array.from(HUNT_REAL_ESTATE_REPORT_KEYS));
   }
   if (isCtrPayrollServicesCompany(args.companyId, args.companyName)) {
     keys.push('overviewBureauExecutiveScorecard');

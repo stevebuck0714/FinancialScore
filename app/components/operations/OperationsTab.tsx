@@ -23,7 +23,7 @@ import {
   ResponsiveContainer,
   ReferenceLine
 } from 'recharts';
-import OpsDashboard from './OpsDashboard';
+import OpsDashboard, { type RealEstateExecutiveTab } from './OpsDashboard';
 import BankTransactionsPanel from './BankTransactionsPanel';
 import SuggestInput, { customerIdSuggestionsFor, fetchSuggestions, labeledSuggestionsFor, valueSuggestionsFor } from './SuggestInput';
 import OperationalReportPanel from './OperationalReportPanel';
@@ -951,6 +951,10 @@ export default function OperationsTab({
     | 'ebitda-performance'
     | 'customer-concentration-exposure'
     | 'execution-velocity'
+    | 're-executive'
+    | 're-regional'
+    | 're-division'
+    | 're-office'
     | 'enterprise-reports'
     | 'region-reports'
     | 'service-reports'
@@ -32974,7 +32978,7 @@ Strategies to Improve the CCC
       return renderHealthcareExecutiveOverviewContent();
     }
 
-    const dashboard = (
+    const renderDashboard = (realEstateExecutiveTab: RealEstateExecutiveTab | null = null) => (
       <OpsDashboard
         selectedCompanyId={selectedCompanyId}
         companyName={companyName}
@@ -32984,6 +32988,7 @@ Strategies to Improve the CCC
         operationalHubSections={operationalHubSections}
         assignedCompanyReportKeys={assignedCompanyReportKeys}
         printSectionKey={initialPrintSectionKey || null}
+        realEstateExecutiveTab={realEstateExecutiveTab}
         baseCurrency={companyCurrency.baseCurrency}
         reportingCurrency={companyCurrency.reportingCurrency}
         locale={companyCurrency.locale}
@@ -33021,29 +33026,34 @@ Strategies to Improve the CCC
     if (scorecard && initialPrintSectionKey === 'overviewBureauExecutiveScorecard') {
       return scorecard;
     }
-    if (initialPrintSectionKey === 'realEstateExecutiveReport') {
-      return dashboard;
-    }
 
+    const isRealEstateOverview = String(industrySectorCategory || '').trim() === '53';
+    const realEstateReports = isRealEstateOverview
+      ? [
+          { key: 're-executive' as const, sectionKey: 'realEstateExecutiveDashboard', label: 'Executive Dashboard', tab: 'executive' as const },
+          { key: 're-regional' as const, sectionKey: 'realEstateRegionalReport', label: 'Regional Report', tab: 'regional' as const },
+          { key: 're-division' as const, sectionKey: 'realEstateDivisionReport', label: 'Division Report', tab: 'division' as const },
+          { key: 're-office' as const, sectionKey: 'realEstateOfficeReport', label: 'Office Report', tab: 'office' as const },
+        ].filter((report) => isSectionEnabled(report.sectionKey))
+      : [];
     const overviewReports = [
+      ...realEstateReports.map(({ key, label }) => ({ key, label })),
       ...(isOverviewCashConversionEnabled ? [{ key: 'cash-conversion-analysis' as const, label: 'Cash Conversion Analysis' }] : []),
       ...(isOverviewEbitdaPerformanceEnabled ? [{ key: 'ebitda-performance' as const, label: 'EBITDA Performance' }] : []),
       ...(isOverviewCustomerConcentrationEnabled ? [{ key: 'customer-concentration-exposure' as const, label: 'Customer Concentration Exposure' }] : []),
       ...(isOverviewExecutionVelocityEnabled ? [{ key: 'execution-velocity' as const, label: 'Execution Velocity' }] : []),
     ];
-    const showRealEstateExecutiveReport =
-      String(industrySectorCategory || '').trim() === '53' && isSectionEnabled('realEstateExecutiveReport');
     if (!overviewReports.length) {
-      return scorecard ? <div>{scorecard}{dashboard}</div> : dashboard;
+      return scorecard ? <div>{scorecard}{renderDashboard()}</div> : renderDashboard();
     }
     const effectiveOverviewSubTab = overviewReports.some((tab) => tab.key === activeOverviewSubTab)
       ? activeOverviewSubTab
       : overviewReports[0].key;
+    const activeRealEstateReport = realEstateReports.find((report) => report.key === effectiveOverviewSubTab);
 
     return (
       <div style={{ paddingTop: '8px' }}>
         {scorecard}
-        {showRealEstateExecutiveReport && dashboard}
         <div className="ops-print-hide" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', margin: '0 32px 16px', borderBottom: '2px solid #e2e8f0' }}>
           {overviewReports.map((tab) => (
             <button
@@ -33066,8 +33076,10 @@ Strategies to Improve the CCC
             </button>
           ))}
         </div>
-        <div style={{ padding: '0 32px 32px' }}>
-          {effectiveOverviewSubTab === 'ebitda-performance'
+        <div style={{ padding: activeRealEstateReport ? 0 : '0 32px 32px' }}>
+          {activeRealEstateReport
+            ? renderDashboard(activeRealEstateReport.tab)
+            : effectiveOverviewSubTab === 'ebitda-performance'
             ? renderWholesaleEbitdaPerformance()
             : effectiveOverviewSubTab === 'customer-concentration-exposure'
               ? renderCustomerConcentrationExposure()
