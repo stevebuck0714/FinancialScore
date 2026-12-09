@@ -664,7 +664,7 @@ const HEAVY_PREFETCH_TYPES: OpsDataType[] = ['ar-aging', 'ap-aging'];
 const OPERATIONAL_DATA_CACHE_TTL_MS = 2 * 60 * 1000;
 const PRODUCT_DATA_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const CUSTOMER_DATA_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-const CUSTOMER_CONCENTRATION_CLIENT_CACHE_VERSION = 'customer-concentration-exposure-v10';
+const CUSTOMER_CONCENTRATION_CLIENT_CACHE_VERSION = 'customer-concentration-exposure-v11';
 const CUSTOMER_REVENUE_CLIENT_CACHE_VERSION = 'customer-revenue-source-v13-financial-gross-margin-fallback';
 const CUSTOMER_WIP_CLIENT_CACHE_VERSION = 'customer-backlog-source-v6';
 const WHOLESALE_PRODUCTS_REPORT_CLIENT_CACHE_VERSION = 'wholesale-products-report-90-day-v11-qbd-order-line-rebuild';
@@ -3521,6 +3521,19 @@ export default function OperationsTab({
       setCustomerConcentrationRefreshing(false);
     }
   };
+
+  const customerConcentrationAutoBuildRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (activeOverviewSubTab !== 'customer-concentration-exposure') return;
+    if (customerConcentrationRefreshing || !selectedCompanyId) return;
+    const rows = customerData?.summary?.customerConcentration?.executiveMonthly;
+    if (!Array.isArray(rows) || rows.length === 0) return;
+    if (!rows.every((row: any) => row?.source === 'not_cached')) return;
+    if (customerConcentrationAutoBuildRef.current === selectedCompanyId) return;
+    customerConcentrationAutoBuildRef.current = selectedCompanyId;
+    void refreshCustomerConcentrationExposure();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeOverviewSubTab, selectedCompanyId, customerData?.summary?.customerConcentration, customerConcentrationRefreshing]);
 
   const refreshWholesaleProductsReport = async () => {
     setWholesaleProductsRefreshing(true);
@@ -28927,7 +28940,10 @@ Strategies to Improve the CCC
       };
     });
     const apiExecutiveMonthly = Array.isArray(customerData?.summary?.customerConcentration?.executiveMonthly)
-      ? customerData.summary.customerConcentration.executiveMonthly.map((row: any) => ({
+      ? [...customerData.summary.customerConcentration.executiveMonthly]
+        .sort((a: any, b: any) => String(b?.monthKey || '').localeCompare(String(a?.monthKey || '')))
+        .slice(0, 12)
+        .map((row: any) => ({
           monthKey: row.monthKey,
           month: row.month,
           revenue: Number(row.totalRevenue || row.revenue || 0),

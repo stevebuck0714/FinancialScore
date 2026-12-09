@@ -4510,14 +4510,29 @@ export async function GET(request: NextRequest) {
             sales: buildCustomerHistory(customerHistoricalSourceRows, 'revenue'),
             invoiceVolume: buildCustomerHistory(customerHistoricalSourceRows, 'invoiceCount'),
           };
+          const buildCompletedMonthKeys = () => {
+            const today = new Date();
+            const todayUtc = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+            const effectiveEnd = endDate.getTime() > todayUtc.getTime() ? todayUtc : endDate;
+            const year = effectiveEnd.getUTCFullYear();
+            const month = effectiveEnd.getUTCMonth();
+            const day = effectiveEnd.getUTCDate();
+            const lastDayOfMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+            const endMonth = day >= lastDayOfMonth
+              ? new Date(Date.UTC(year, month, 1))
+              : new Date(Date.UTC(year, month - 1, 1));
+            return Array.from({ length: 36 }, (_, index) => {
+              const d = new Date(Date.UTC(endMonth.getUTCFullYear(), endMonth.getUTCMonth() - index, 1));
+              return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+            });
+          };
+          const completedConcentrationMonthKeys = buildCompletedMonthKeys();
           const concentrationCache = {
             namespace: 'customer-concentration-exposure',
             cacheKey: hashCacheParts([
               companyId,
-              frequency,
-              startDate.toISOString(),
-              endDate.toISOString(),
               sectorCategory,
+              completedConcentrationMonthKeys[0],
               'last-36-completed-months',
             ]),
             dataVersion: CUSTOMER_CONCENTRATION_CACHE_VERSION,
@@ -4542,25 +4557,8 @@ export async function GET(request: NextRequest) {
             : [];
           let customerConcentrationSourceCoverage: Record<string, string> = cachedCustomerConcentration?.sourceCoverage || {};
 
-          const buildCompletedMonthKeys = () => {
-            const today = new Date();
-            const todayUtc = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
-            const effectiveEnd = endDate.getTime() > todayUtc.getTime() ? todayUtc : endDate;
-            const year = effectiveEnd.getUTCFullYear();
-            const month = effectiveEnd.getUTCMonth();
-            const day = effectiveEnd.getUTCDate();
-            const lastDayOfMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-            const endMonth = day >= lastDayOfMonth
-              ? new Date(Date.UTC(year, month, 1))
-              : new Date(Date.UTC(year, month - 1, 1));
-            return Array.from({ length: 36 }, (_, index) => {
-              const d = new Date(Date.UTC(endMonth.getUTCFullYear(), endMonth.getUTCMonth() - index, 1));
-              return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
-            });
-          };
-
           if (!concentrationMonthKeys.length) {
-            concentrationMonthKeys = buildCompletedMonthKeys();
+            concentrationMonthKeys = completedConcentrationMonthKeys;
           }
 
           const formatConcentrationMonth = (monthKey: string) => {
