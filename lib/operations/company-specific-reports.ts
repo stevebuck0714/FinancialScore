@@ -16,9 +16,14 @@ export const ATLANTIC_PRECISION_COMPANY_IDS = new Set([
   'cmmcp278j0002kz0439rlixdj',
 ]);
 
-export const REAL_ESTATE_DIVERSIFIED_COMPANY_IDS = new Set([
-  // DEV / QBE onboarding company used by the Executive Report demo
-  'cmqb6e66i0003qhzgu451he2b',
+export const HUNT_REAL_ESTATE_COMPANY_IDS = new Set([
+  // Production Hunt Real Estate
+  'cmrh220lc0000l704xosiu76m',
+]);
+
+export const CTR_PAYROLL_SERVICES_COMPANY_IDS = new Set([
+  // Production CTR Payroll Services
+  'cmtu0xvr20000l204ooks14kn',
 ]);
 
 export const COGENT_SCIENTIFIC_COMPANY_IDS = new Set([
@@ -68,11 +73,25 @@ export const COMPANY_REPORT_CATALOG: CompanyReportTemplate[] = [
     sectorCategories: ['54', '56'],
   },
   {
+    key: 'overviewStdExecutionVelocity',
+    label: 'Execution Velocity',
+    tabKey: 'dashboard',
+    group: 'Overview',
+    sectorCategories: ALL_SECTOR_CATEGORIES,
+  },
+  {
     key: 'realEstateExecutiveReport',
     label: 'Executive Report',
     tabKey: 'dashboard',
     group: 'Overview',
     sectorCategories: ['53'],
+  },
+  {
+    key: 'overviewBureauExecutiveScorecard',
+    label: 'Executive Operational Scorecard',
+    tabKey: 'dashboard',
+    group: 'Overview',
+    sectorCategories: ['54'],
   },
   {
     key: 'productsProductMarginAnalysis',
@@ -571,13 +590,22 @@ export function isAtlanticPrecisionCompany(
   return name.includes('atlantic precision');
 }
 
-export function isRealEstateDiversifiedCompany(
+export function isHuntRealEstateCompany(
   companyId?: string | null,
   companyName?: string | null
 ): boolean {
-  if (REAL_ESTATE_DIVERSIFIED_COMPANY_IDS.has(String(companyId || '').trim())) return true;
+  if (HUNT_REAL_ESTATE_COMPANY_IDS.has(String(companyId || '').trim())) return true;
   const name = String(companyName || '').trim().toLowerCase();
-  return name.includes('real estate diversified');
+  return name.includes('hunt real estate');
+}
+
+export function isCtrPayrollServicesCompany(
+  companyId?: string | null,
+  companyName?: string | null
+): boolean {
+  if (CTR_PAYROLL_SERVICES_COMPANY_IDS.has(String(companyId || '').trim())) return true;
+  const name = String(companyName || '').trim().toLowerCase();
+  return name.includes('ctr payroll');
 }
 
 export function isCogentScientificCompany(
@@ -640,6 +668,12 @@ function catalogVisibleForCompany(
   if (report.key === 'customersSalesForecast' && isAtlanticPrecisionCompany(args.companyId, args.companyName)) {
     return false;
   }
+  if (report.key === 'realEstateExecutiveReport') {
+    return isHuntRealEstateCompany(args.companyId, args.companyName);
+  }
+  if (report.key === 'overviewBureauExecutiveScorecard') {
+    return isCtrPayrollServicesCompany(args.companyId, args.companyName);
+  }
   if (ATLANTIC_ONLY_VENDOR_REPORT_KEYS.has(report.key) || ATLANTIC_ONLY_GROUP_REPORT_KEYS.has(report.key)) {
     return isAtlanticPrecisionCompany(args.companyId, args.companyName);
   }
@@ -654,8 +688,11 @@ function grandfatherAssignedReportKeys(args: {
   companyName?: string | null;
 }): string[] {
   const keys: string[] = [];
-  if (isRealEstateDiversifiedCompany(args.companyId, args.companyName)) {
+  if (isHuntRealEstateCompany(args.companyId, args.companyName)) {
     keys.push('realEstateExecutiveReport');
+  }
+  if (isCtrPayrollServicesCompany(args.companyId, args.companyName)) {
+    keys.push('overviewBureauExecutiveScorecard');
   }
   if (isAtlanticPrecisionCompany(args.companyId, args.companyName)) {
     COMPANY_REPORT_CATALOG.forEach((report) => {
@@ -694,6 +731,10 @@ export function resolveAssignedCompanyReportKeys(args: {
   if (isAtlanticPrecisionCompany(args.companyId, args.companyName)) {
     assigned.delete('productsPerformance');
   }
+  assigned.forEach((key) => {
+    const template = getCompanyReportTemplate(key);
+    if (template && !catalogVisibleForCompany(template, args)) assigned.delete(key);
+  });
   return assigned;
 }
 

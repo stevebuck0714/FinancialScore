@@ -1885,18 +1885,10 @@ export default function OperationsTab({
   const isWholesaleTradeSector = String(industrySectorCategory || '').trim() === '42';
   const isManufacturingSector = String(industrySectorCategory || '').trim() === '32';
   const isPayrollBureauSector = String(industrySectorCategory || '').trim() === '54';
-  const isOverviewCashConversionEnabled = isWholesaleTradeSector
-    ? isSectionEnabled('overviewStdCashConversionAnalysis')
-    : operationalHubSections.overviewStdCashConversionAnalysis === true;
-  const isOverviewEbitdaPerformanceEnabled = isWholesaleTradeSector
-    ? isSectionEnabled('overviewStdEbitdaPerformance')
-    : operationalHubSections.overviewStdEbitdaPerformance === true;
-  const isOverviewCustomerConcentrationEnabled = isWholesaleTradeSector
-    ? isSectionEnabled('overviewStdCustomerConcentrationExposure')
-    : operationalHubSections.overviewStdCustomerConcentrationExposure === true;
-  const isOverviewExecutionVelocityEnabled = isWholesaleTradeSector
-    ? isSectionEnabled('overviewStdExecutionVelocity')
-    : operationalHubSections.overviewStdExecutionVelocity === true;
+  const isOverviewCashConversionEnabled = isSectionEnabled('overviewStdCashConversionAnalysis');
+  const isOverviewEbitdaPerformanceEnabled = isSectionEnabled('overviewStdEbitdaPerformance');
+  const isOverviewCustomerConcentrationEnabled = isSectionEnabled('overviewStdCustomerConcentrationExposure');
+  const isOverviewExecutionVelocityEnabled = isSectionEnabled('overviewStdExecutionVelocity');
   const isHealthcareEnterpriseReportsEnabled = isSectionEnabled('overviewHealthcareEnterpriseReports');
   const isHealthcareRegionReportsEnabled = isSectionEnabled('overviewHealthcareRegionReports');
   const isHealthcareServiceReportsEnabled = isSectionEnabled('overviewHealthcareServiceReports');
@@ -33015,30 +33007,22 @@ Strategies to Improve the CCC
       />
     );
 
-    if (isBureauExecutiveScorecardEnabled) {
-      const scorecard = (
-        <PayrollBureauExecutiveScorecard
-          data={payrollBureauOpsData}
-          reportLayout={{
-            canReorder: canManageReportLayout,
-            isSaving: savingReportLayout,
-            onMove: moveStandardReport,
-            getPanelStyle: getReportPanelStyle,
-          }}
-        />
-      );
-      if (initialPrintSectionKey === 'overviewBureauExecutiveScorecard') {
-        return scorecard;
-      }
-      if (initialPrintSectionKey) {
-        return dashboard;
-      }
-      return (
-        <div>
-          {scorecard}
-          {dashboard}
-        </div>
-      );
+    const scorecard = isBureauExecutiveScorecardEnabled ? (
+      <PayrollBureauExecutiveScorecard
+        data={payrollBureauOpsData}
+        reportLayout={{
+          canReorder: canManageReportLayout,
+          isSaving: savingReportLayout,
+          onMove: moveStandardReport,
+          getPanelStyle: getReportPanelStyle,
+        }}
+      />
+    ) : null;
+    if (scorecard && initialPrintSectionKey === 'overviewBureauExecutiveScorecard') {
+      return scorecard;
+    }
+    if (initialPrintSectionKey === 'realEstateExecutiveReport') {
+      return dashboard;
     }
 
     const overviewReports = [
@@ -33047,13 +33031,19 @@ Strategies to Improve the CCC
       ...(isOverviewCustomerConcentrationEnabled ? [{ key: 'customer-concentration-exposure' as const, label: 'Customer Concentration Exposure' }] : []),
       ...(isOverviewExecutionVelocityEnabled ? [{ key: 'execution-velocity' as const, label: 'Execution Velocity' }] : []),
     ];
-    if (!overviewReports.length) return dashboard;
+    const showRealEstateExecutiveReport =
+      String(industrySectorCategory || '').trim() === '53' && isSectionEnabled('realEstateExecutiveReport');
+    if (!overviewReports.length) {
+      return scorecard ? <div>{scorecard}{dashboard}</div> : dashboard;
+    }
     const effectiveOverviewSubTab = overviewReports.some((tab) => tab.key === activeOverviewSubTab)
       ? activeOverviewSubTab
       : overviewReports[0].key;
 
     return (
       <div style={{ paddingTop: '8px' }}>
+        {scorecard}
+        {showRealEstateExecutiveReport && dashboard}
         <div className="ops-print-hide" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', margin: '0 32px 16px', borderBottom: '2px solid #e2e8f0' }}>
           {overviewReports.map((tab) => (
             <button

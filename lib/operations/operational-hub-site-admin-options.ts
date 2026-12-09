@@ -19,8 +19,6 @@ import {
   getOperationalHubTabCategories,
   isOperationalHubTabDefaultEnabled as isTabDefaultEnabledForCompany,
 } from '@/lib/operations/operational-dashboard-access';
-import { GENERIC_OVERVIEW_WIDGET_REPORT_KEYS, sectorHidesGenericOverviewWidgets } from '@/lib/operations/overview-print-options';
-
 const OPERATIONAL_HUB_SECTION_OPTIONS: Array<{ key: string; label: string; group: string }> = [
   { key: 'productsProductMarginAnalysis', label: 'Product Margin Analysis', group: 'Products' },
   { key: 'productsWholesaleRawData', label: 'Customer Orders', group: 'Products' },
@@ -333,23 +331,12 @@ const OVERVIEW_STANDARD_REPORT_OPTIONS: Array<{ key: string; label: string; grou
   { key: 'overviewStdCashConversionAnalysis', label: 'Cash Conversion Analysis', group: 'Overview' },
   { key: 'overviewStdEbitdaPerformance', label: 'EBITDA Performance', group: 'Overview' },
   { key: 'overviewStdCustomerConcentrationExposure', label: 'Customer Concentration Exposure', group: 'Overview' },
-  { key: 'overviewStdExecutionVelocity', label: 'Execution Velocity', group: 'Overview' },
-  { key: 'overviewStdArAging', label: 'AR Aging', group: 'Overview' },
-  { key: 'overviewStdApAging', label: 'AP Aging', group: 'Overview' },
-  { key: 'overviewStdCashTrend', label: 'Cash Trend', group: 'Overview' },
-  { key: 'overviewStdInventory', label: 'Inventory', group: 'Overview' },
-  { key: 'overviewStdRevenue', label: 'Revenue', group: 'Overview' },
-  { key: 'overviewStdEbitda', label: 'EBITDA', group: 'Overview' },
 ];
 
 const HEALTHCARE_OVERVIEW_REPORT_OPTIONS: Array<{ key: string; label: string; group: string }> = [
   { key: 'overviewHealthcareEnterpriseReports', label: 'Enterprise Reports', group: 'Overview' },
   { key: 'overviewHealthcareRegionReports', label: 'Region Reports', group: 'Overview' },
   { key: 'overviewHealthcareServiceReports', label: 'Service Reports', group: 'Overview' },
-];
-
-const PAYROLL_BUREAU_OVERVIEW_REPORT_OPTIONS: Array<{ key: string; label: string; group: string }> = [
-  { key: 'overviewBureauExecutiveScorecard', label: withIsolvedHubReportName('Executive Operational Scorecard'), group: 'Overview' },
 ];
 
 export type OperationalHubReportOption = { key: string; label: string; group: string };
@@ -444,17 +431,8 @@ export function getOperationalHubSectionOptionsForCompany(
     if (moduleKey === 'dashboard') {
       const companySectorCategory = String(company?.industrySectorCategory || '').trim();
       const overviewOptions =
-        companySectorCategory === '53'
-          ? []
-          : companySectorCategory === '62'
+        companySectorCategory === '62'
           ? HEALTHCARE_OVERVIEW_REPORT_OPTIONS
-          : companySectorCategory === '54'
-          ? [
-              ...PAYROLL_BUREAU_OVERVIEW_REPORT_OPTIONS,
-              ...OVERVIEW_STANDARD_REPORT_OPTIONS.filter((item) => !GENERIC_OVERVIEW_WIDGET_REPORT_KEYS.has(item.key)),
-            ]
-          : sectorHidesGenericOverviewWidgets(companySectorCategory)
-          ? OVERVIEW_STANDARD_REPORT_OPTIONS.filter((item) => !GENERIC_OVERVIEW_WIDGET_REPORT_KEYS.has(item.key))
           : OVERVIEW_STANDARD_REPORT_OPTIONS;
       const assignedOverview = getAssignedCatalogReportOptions(company, moduleKey, option.label);
       const seen = new Set(overviewOptions.map((item) => item.key));

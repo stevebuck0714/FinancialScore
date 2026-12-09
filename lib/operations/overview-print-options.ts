@@ -18,8 +18,10 @@ export const GENERIC_OVERVIEW_WIDGET_REPORT_KEYS = new Set([
   'overviewStdEbitda',
 ]);
 
-export function sectorHidesGenericOverviewWidgets(sectorCategory?: string | null): boolean {
-  return ['32', '42', '53', '54'].includes(String(sectorCategory || '').trim());
+// Overview standard reports are Cash Conversion, EBITDA Performance and
+// Customer Concentration for every sector; the generic widgets are retired.
+export function sectorHidesGenericOverviewWidgets(_sectorCategory?: string | null): boolean {
+  return true;
 }
 
 /** @deprecated Use GENERIC_OVERVIEW_WIDGET_REPORT_KEYS */
@@ -80,122 +82,24 @@ export function getOverviewPrintOptions(
     ];
   }
 
-  if (['32', '42'].includes(sector)) {
-    const isOverviewSubtabEnabled = (sectionKey: string) =>
-      sector === '42' ? isSectionEnabled(sections, sectionKey) : sections[sectionKey] === true;
-    const wholesalePages: OverviewPrintOption[] = [
-      ...(isOverviewSubtabEnabled('overviewStdCashConversionAnalysis')
-        ? [{
-            key: 'overviewStdCashConversionAnalysis',
-            label: 'Cash Conversion Analysis',
-            kind: 'overview-subtab' as const,
-            overviewSubTab: 'cash-conversion-analysis',
-          }]
-        : []),
-      ...(isOverviewSubtabEnabled('overviewStdEbitdaPerformance')
-        ? [{
-            key: 'overviewStdEbitdaPerformance',
-            label: 'EBITDA Performance',
-            kind: 'overview-subtab' as const,
-            overviewSubTab: 'ebitda-performance',
-          }]
-        : []),
-      ...(isOverviewSubtabEnabled('overviewStdCustomerConcentrationExposure')
-        ? [{
-            key: 'overviewStdCustomerConcentrationExposure',
-            label: 'Customer Concentration Exposure',
-            kind: 'overview-subtab' as const,
-            overviewSubTab: 'customer-concentration-exposure',
-          }]
-        : []),
-      ...(isOverviewSubtabEnabled('overviewStdExecutionVelocity')
-        ? [{
-            key: 'overviewStdExecutionVelocity',
-            label: 'Execution Velocity',
-            kind: 'overview-subtab' as const,
-            overviewSubTab: 'execution-velocity',
-          }]
-        : []),
-    ];
-    return wholesalePages;
+  const companyReportArgs = {
+    companyId: company?.companyId,
+    companyName: company?.companyName,
+    hubConfig: company?.hubConfig,
+    sections,
+  };
+  const options: OverviewPrintOption[] = [];
+
+  if (sector === '54' && isAssignedCompanyReportEnabled({ reportKey: 'overviewBureauExecutiveScorecard', ...companyReportArgs })) {
+    options.push({
+      key: 'overviewBureauExecutiveScorecard',
+      label: withIsolvedHubReportName('Executive Operational Scorecard'),
+      kind: 'dashboard-section',
+      sectionKey: 'overviewBureauExecutiveScorecard',
+    });
   }
-
-  const includeGenericOverviewWidgets = !sectorHidesGenericOverviewWidgets(sector);
-  const dashboardSections: OverviewPrintOption[] = [
-    ...(includeGenericOverviewWidgets && isSectionEnabled(sections, 'overviewStdRevenue')
-      ? [{
-          key: 'overviewStdRevenue',
-          label: 'Revenue',
-          kind: 'dashboard-section' as const,
-          sectionKey: 'overviewStdRevenue',
-        }]
-      : []),
-    ...(includeGenericOverviewWidgets && isSectionEnabled(sections, 'overviewStdArAging')
-      ? [{
-          key: 'overviewStdArAging',
-          label: 'AR Aging',
-          kind: 'dashboard-section' as const,
-          sectionKey: 'overviewStdArAging',
-        }]
-      : []),
-    ...(includeGenericOverviewWidgets && isSectionEnabled(sections, 'overviewStdApAging')
-      ? [{
-          key: 'overviewStdApAging',
-          label: 'AP Aging',
-          kind: 'dashboard-section' as const,
-          sectionKey: 'overviewStdApAging',
-        }]
-      : []),
-    ...(includeGenericOverviewWidgets && isSectionEnabled(sections, 'overviewStdCashTrend')
-      ? [{
-          key: 'overviewStdCashTrend',
-          label: 'Cash Trend',
-          kind: 'dashboard-section' as const,
-          sectionKey: 'overviewStdCashTrend',
-        }]
-      : []),
-    ...(includeGenericOverviewWidgets && isSectionEnabled(sections, 'overviewStdInventory')
-      ? [{
-          key: 'overviewStdInventory',
-          label: 'Inventory',
-          kind: 'dashboard-section' as const,
-          sectionKey: 'overviewStdInventory',
-        }]
-      : []),
-    ...(includeGenericOverviewWidgets && isSectionEnabled(sections, 'overviewStdEbitda')
-      ? [{
-          key: 'overviewStdEbitda',
-          label: 'EBITDA',
-          kind: 'dashboard-section' as const,
-          sectionKey: 'overviewStdEbitda',
-        }]
-      : []),
-  ];
-
-  if (sector === '54') {
-    const bureauScorecard =
-      isSectionEnabled(sections, 'overviewBureauExecutiveScorecard')
-        ? [{
-            key: 'overviewBureauExecutiveScorecard',
-            label: withIsolvedHubReportName('Executive Operational Scorecard'),
-            kind: 'dashboard-section' as const,
-            sectionKey: 'overviewBureauExecutiveScorecard',
-          }]
-        : [];
-    return bureauScorecard;
-  }
-
-  if (
-    sector === '53' &&
-    isAssignedCompanyReportEnabled({
-      reportKey: 'realEstateExecutiveReport',
-      companyId: company?.companyId,
-      companyName: company?.companyName,
-      hubConfig: company?.hubConfig,
-      sections,
-    })
-  ) {
-    dashboardSections.unshift({
+  if (sector === '53' && isAssignedCompanyReportEnabled({ reportKey: 'realEstateExecutiveReport', ...companyReportArgs })) {
+    options.push({
       key: 'realEstateExecutiveReport',
       label: 'Executive Report',
       kind: 'dashboard-section',
@@ -203,5 +107,22 @@ export function getOverviewPrintOptions(
     });
   }
 
-  return dashboardSections;
+  const overviewSubtabs = [
+    { key: 'overviewStdCashConversionAnalysis', label: 'Cash Conversion Analysis', overviewSubTab: 'cash-conversion-analysis' },
+    { key: 'overviewStdEbitdaPerformance', label: 'EBITDA Performance', overviewSubTab: 'ebitda-performance' },
+    { key: 'overviewStdCustomerConcentrationExposure', label: 'Customer Concentration Exposure', overviewSubTab: 'customer-concentration-exposure' },
+  ];
+  overviewSubtabs.forEach((tab) => {
+    if (isSectionEnabled(sections, tab.key)) options.push({ ...tab, kind: 'overview-subtab' });
+  });
+  if (isAssignedCompanyReportEnabled({ reportKey: 'overviewStdExecutionVelocity', ...companyReportArgs })) {
+    options.push({
+      key: 'overviewStdExecutionVelocity',
+      label: 'Execution Velocity',
+      kind: 'overview-subtab',
+      overviewSubTab: 'execution-velocity',
+    });
+  }
+
+  return options;
 }
