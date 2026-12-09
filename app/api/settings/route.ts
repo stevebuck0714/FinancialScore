@@ -54,13 +54,13 @@ export async function GET(request: NextRequest) {
       dataRoomSettings = await prisma.systemSettings.create({
         data: {
           key: 'default_dataroom_pricing',
-          businessMonthlyPrice: 195,
-          businessQuarterlyPrice: 500,
-          businessAnnualPrice: 1750,
+          businessMonthlyPrice: 0,
+          businessQuarterlyPrice: 0,
+          businessAnnualPrice: 0,
           ...(hasBusinessSetupFee ? { businessSetupFee: 0 } : {}),
-          consultantMonthlyPrice: 195,
-          consultantQuarterlyPrice: 500,
-          consultantAnnualPrice: 1750,
+          consultantMonthlyPrice: 0,
+          consultantQuarterlyPrice: 0,
+          consultantAnnualPrice: 0,
           ...(hasConsultantSetupFee ? { consultantSetupFee: 0 } : {}),
         }
       });

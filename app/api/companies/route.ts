@@ -779,9 +779,9 @@ export async function POST(request: NextRequest) {
         setupFee = 0;
       }
     }
-    let dataRoomMonthlyPrice = 195;
-    let dataRoomQuarterlyPrice = 500;
-    let dataRoomAnnualPrice = 1750;
+    let dataRoomMonthlyPrice = 0;
+    let dataRoomQuarterlyPrice = 0;
+    let dataRoomAnnualPrice = 0;
     try {
       let defaultDataRoomPricing = await prisma.systemSettings.findUnique({
         where: { key: "default_dataroom_pricing" },
@@ -790,21 +790,21 @@ export async function POST(request: NextRequest) {
         defaultDataRoomPricing = await prisma.systemSettings.create({
           data: {
             key: "default_dataroom_pricing",
-            businessMonthlyPrice: 195,
-            businessQuarterlyPrice: 500,
-            businessAnnualPrice: 1750,
+            businessMonthlyPrice: 0,
+            businessQuarterlyPrice: 0,
+            businessAnnualPrice: 0,
             businessSetupFee: 0,
-            consultantMonthlyPrice: 195,
-            consultantQuarterlyPrice: 500,
-            consultantAnnualPrice: 1750,
+            consultantMonthlyPrice: 0,
+            consultantQuarterlyPrice: 0,
+            consultantAnnualPrice: 0,
             consultantSetupFee: 0,
           },
         });
       }
       const isBusinessUser = !consultant || consultant.type === "business";
-      dataRoomMonthlyPrice = Number(isBusinessUser ? (defaultDataRoomPricing.businessMonthlyPrice ?? 195) : (defaultDataRoomPricing.consultantMonthlyPrice ?? 195));
-      dataRoomQuarterlyPrice = Number(isBusinessUser ? (defaultDataRoomPricing.businessQuarterlyPrice ?? 500) : (defaultDataRoomPricing.consultantQuarterlyPrice ?? 500));
-      dataRoomAnnualPrice = Number(isBusinessUser ? (defaultDataRoomPricing.businessAnnualPrice ?? 1750) : (defaultDataRoomPricing.consultantAnnualPrice ?? 1750));
+      dataRoomMonthlyPrice = Number(isBusinessUser ? (defaultDataRoomPricing.businessMonthlyPrice ?? 0) : (defaultDataRoomPricing.consultantMonthlyPrice ?? 0));
+      dataRoomQuarterlyPrice = Number(isBusinessUser ? (defaultDataRoomPricing.businessQuarterlyPrice ?? 0) : (defaultDataRoomPricing.consultantQuarterlyPrice ?? 0));
+      dataRoomAnnualPrice = Number(isBusinessUser ? (defaultDataRoomPricing.businessAnnualPrice ?? 0) : (defaultDataRoomPricing.consultantAnnualPrice ?? 0));
     } catch (error) {
       console.warn("Could not load default DataRoom pricing, using fallback.", error);
     }

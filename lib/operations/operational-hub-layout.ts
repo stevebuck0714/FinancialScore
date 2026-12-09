@@ -110,16 +110,12 @@ export const RETAIL_ONLY_PRODUCT_REPORT_KEYS = new Set([
 
 const SECTOR_23_REPORTS_BY_MODULE: Record<string, OperationalHubReportDefinition[]> = {
   construction_inventory: [
-    { key: 'constructionInventoryKpis', label: 'Inventory KPI Cards', group: 'Inventory' },
-    { key: 'hiltiAssetsByCategory', label: 'Equipment & Tools by Category', group: 'Inventory' },
-    { key: 'hiltiAssetsByJob', label: 'Equipment & Tools by Job', group: 'Inventory' },
-    { key: 'hiltiMaintenanceQueue', label: 'Equipment Maintenance & Compliance Queue', group: 'Inventory' },
-    { key: 'hiltiIdleAssets', label: 'Idle / Underutilized Equipment', group: 'Inventory' },
-    { key: 'constructionMaterialsByCategory', label: 'Materials by Category', group: 'Inventory' },
-    { key: 'constructionMaterialsByJob', label: 'Materials by Job', group: 'Inventory' },
-    { key: 'constructionMaterialsReorderQueue', label: 'Materials Reorder Queue', group: 'Inventory' },
-    { key: 'constructionMaterialsAging', label: 'Materials Aging', group: 'Inventory' },
-    { key: 'hiltiAssetRegister', label: 'Equipment Asset Register', group: 'Inventory' },
+    { key: 'inventorySummaryCards', label: 'Inventory Summary Cards', group: 'Inventory' },
+    { key: 'inventoryValueTrend', label: 'Inventory Value Trend', group: 'Inventory' },
+    { key: 'inventoryMovement', label: 'Inventory Movement', group: 'Inventory' },
+    { key: 'inventoryCurrentTable', label: 'Current Inventory Table', group: 'Inventory' },
+    { key: 'inventoryDistribution', label: 'Top 10 SKUs by Inventory Asset Value', group: 'Inventory' },
+    { key: 'inventoryAgingObsolescenceV1', label: 'Inventory Aging & Obsolescence', group: 'Inventory' },
   ],
   job_cost_control: [
     { key: 'jccJobPicker', label: 'Job Picker', group: 'Job Cost Control' },
@@ -130,11 +126,6 @@ const SECTOR_23_REPORTS_BY_MODULE: Record<string, OperationalHubReportDefinition
     { key: 'jccLaborDetail', label: 'Labor + Equipment Detail', group: 'Job Cost Control' },
     { key: 'jccJobSpecificAr', label: 'Job-Specific AR', group: 'Job Cost Control' },
     { key: 'jccJobSpecificAp', label: 'Job-Specific AP', group: 'Job Cost Control' },
-    { key: 'crewtracksKpis', label: 'Crewtracks KPI Cards', group: 'Job Cost Control' },
-    { key: 'crewtracksCrewProductivity', label: 'Crew Productivity', group: 'Job Cost Control' },
-    { key: 'crewtracksJobProductivity', label: 'Job Productivity', group: 'Job Cost Control' },
-    { key: 'crewtracksExceptions', label: 'Crew Exceptions', group: 'Job Cost Control' },
-    { key: 'crewtracksRecentTime', label: 'Recent Crew Time', group: 'Job Cost Control' },
   ],
   project_portfolio: [
     { key: 'ppPortfolioSummary', label: 'Portfolio Summary', group: 'Project Portfolio' },

@@ -11693,6 +11693,9 @@ export async function GET(request: NextRequest) {
           totalObsolescenceExposure: 0,
           inventoryTurnover: null as number | null,
           inventoryAgingLoaded: includeInventoryAging,
+          balanceSheetInventoryValue: storedDailyInventoryRows.length
+            ? Number(storedDailyInventoryRows[storedDailyInventoryRows.length - 1].inventory || 0)
+            : null as number | null,
         };
         inventoryMetrics.top5InventoryValue = [...latestInventoryBySku]
           .sort((a, b) => Number(b.assetValue || 0) - Number(a.assetValue || 0))

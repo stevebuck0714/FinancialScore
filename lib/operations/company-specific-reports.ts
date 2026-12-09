@@ -445,6 +445,25 @@ export const COMPANY_REPORT_CATALOG: CompanyReportTemplate[] = [
     group: 'Unit Economics',
     sectorCategories: ['56'],
   },
+  ...[
+    { key: 'crewtracksKpis', label: 'Crewtracks KPI Cards' },
+    { key: 'crewtracksCrewProductivity', label: 'Crew Productivity' },
+    { key: 'crewtracksJobProductivity', label: 'Job Productivity' },
+    { key: 'crewtracksExceptions', label: 'Crew Exceptions' },
+    { key: 'crewtracksRecentTime', label: 'Recent Crew Time' },
+  ].map((report) => ({ ...report, tabKey: 'job_cost_control', group: 'Job Cost Control', sectorCategories: ['23'] })),
+  ...[
+    { key: 'constructionInventoryKpis', label: 'Inventory KPI Cards' },
+    { key: 'hiltiAssetsByCategory', label: 'Equipment & Tools by Category' },
+    { key: 'hiltiAssetsByJob', label: 'Equipment & Tools by Job' },
+    { key: 'hiltiMaintenanceQueue', label: 'Equipment Maintenance & Compliance Queue' },
+    { key: 'hiltiIdleAssets', label: 'Idle / Underutilized Equipment' },
+    { key: 'constructionMaterialsByCategory', label: 'Materials by Category' },
+    { key: 'constructionMaterialsByJob', label: 'Materials by Job' },
+    { key: 'constructionMaterialsReorderQueue', label: 'Materials Reorder Queue' },
+    { key: 'constructionMaterialsAging', label: 'Materials Aging' },
+    { key: 'hiltiAssetRegister', label: 'Equipment Asset Register' },
+  ].map((report) => ({ ...report, tabKey: 'construction_inventory', group: 'Inventory', sectorCategories: ['23'] })),
 ];
 
 const ATLANTIC_ONLY_GROUP_REPORT_KEYS = new Set([

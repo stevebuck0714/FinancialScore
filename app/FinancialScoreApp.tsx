@@ -1822,12 +1822,12 @@ function FinancialScorePage() {
   const [defaultConsultantQuarterlyPrice, setDefaultConsultantQuarterlyPrice] = useState(500);
   const [defaultConsultantAnnualPrice, setDefaultConsultantAnnualPrice] = useState(1750);
   const [defaultConsultantSetupFee, setDefaultConsultantSetupFee] = useState(0);
-  const [defaultDataRoomBusinessMonthlyPrice, setDefaultDataRoomBusinessMonthlyPrice] = useState(195);
-  const [defaultDataRoomBusinessQuarterlyPrice, setDefaultDataRoomBusinessQuarterlyPrice] = useState(500);
-  const [defaultDataRoomBusinessAnnualPrice, setDefaultDataRoomBusinessAnnualPrice] = useState(1750);
-  const [defaultDataRoomConsultantMonthlyPrice, setDefaultDataRoomConsultantMonthlyPrice] = useState(195);
-  const [defaultDataRoomConsultantQuarterlyPrice, setDefaultDataRoomConsultantQuarterlyPrice] = useState(500);
-  const [defaultDataRoomConsultantAnnualPrice, setDefaultDataRoomConsultantAnnualPrice] = useState(1750);
+  const [defaultDataRoomBusinessMonthlyPrice, setDefaultDataRoomBusinessMonthlyPrice] = useState(0);
+  const [defaultDataRoomBusinessQuarterlyPrice, setDefaultDataRoomBusinessQuarterlyPrice] = useState(0);
+  const [defaultDataRoomBusinessAnnualPrice, setDefaultDataRoomBusinessAnnualPrice] = useState(0);
+  const [defaultDataRoomConsultantMonthlyPrice, setDefaultDataRoomConsultantMonthlyPrice] = useState(0);
+  const [defaultDataRoomConsultantQuarterlyPrice, setDefaultDataRoomConsultantQuarterlyPrice] = useState(0);
+  const [defaultDataRoomConsultantAnnualPrice, setDefaultDataRoomConsultantAnnualPrice] = useState(0);
   
   // State - Projections
   const [defaultBestCaseRevMult, setDefaultBestCaseRevMult] = useState(1.5);
@@ -2499,14 +2499,14 @@ function FinancialScorePage() {
     const isBusinessCompany = selectedCompany?.consultantId === null;
     const defaults = isBusinessCompany
       ? {
-          monthly: defaultDataRoomBusinessMonthlyPrice ?? 195,
-          quarterly: defaultDataRoomBusinessQuarterlyPrice ?? 500,
-          annual: defaultDataRoomBusinessAnnualPrice ?? 1750,
+          monthly: defaultDataRoomBusinessMonthlyPrice ?? 0,
+          quarterly: defaultDataRoomBusinessQuarterlyPrice ?? 0,
+          annual: defaultDataRoomBusinessAnnualPrice ?? 0,
         }
       : {
-          monthly: defaultDataRoomConsultantMonthlyPrice ?? 195,
-          quarterly: defaultDataRoomConsultantQuarterlyPrice ?? 500,
-          annual: defaultDataRoomConsultantAnnualPrice ?? 1750,
+          monthly: defaultDataRoomConsultantMonthlyPrice ?? 0,
+          quarterly: defaultDataRoomConsultantQuarterlyPrice ?? 0,
+          annual: defaultDataRoomConsultantAnnualPrice ?? 0,
         };
     const savedPricing = selectedCompany?.userDefinedAllocations?.dataRoom?.pricing;
     return {
@@ -6087,12 +6087,12 @@ function FinancialScorePage() {
           setDefaultConsultantQuarterlyPrice(data.settings.consultantQuarterlyPrice ?? 500);
           setDefaultConsultantAnnualPrice(data.settings.consultantAnnualPrice ?? 1750);
           setDefaultConsultantSetupFee(data.settings.consultantSetupFee ?? 0);
-          setDefaultDataRoomBusinessMonthlyPrice(data.dataRoomSettings?.businessMonthlyPrice ?? 195);
-          setDefaultDataRoomBusinessQuarterlyPrice(data.dataRoomSettings?.businessQuarterlyPrice ?? 500);
-          setDefaultDataRoomBusinessAnnualPrice(data.dataRoomSettings?.businessAnnualPrice ?? 1750);
-          setDefaultDataRoomConsultantMonthlyPrice(data.dataRoomSettings?.consultantMonthlyPrice ?? 195);
-          setDefaultDataRoomConsultantQuarterlyPrice(data.dataRoomSettings?.consultantQuarterlyPrice ?? 500);
-          setDefaultDataRoomConsultantAnnualPrice(data.dataRoomSettings?.consultantAnnualPrice ?? 1750);
+          setDefaultDataRoomBusinessMonthlyPrice(data.dataRoomSettings?.businessMonthlyPrice ?? 0);
+          setDefaultDataRoomBusinessQuarterlyPrice(data.dataRoomSettings?.businessQuarterlyPrice ?? 0);
+          setDefaultDataRoomBusinessAnnualPrice(data.dataRoomSettings?.businessAnnualPrice ?? 0);
+          setDefaultDataRoomConsultantMonthlyPrice(data.dataRoomSettings?.consultantMonthlyPrice ?? 0);
+          setDefaultDataRoomConsultantQuarterlyPrice(data.dataRoomSettings?.consultantQuarterlyPrice ?? 0);
+          setDefaultDataRoomConsultantAnnualPrice(data.dataRoomSettings?.consultantAnnualPrice ?? 0);
           console.log('? Loaded default pricing from SystemSettings:', {
             business: {
               monthly: data.settings.businessMonthlyPrice ?? 195,
@@ -6107,14 +6107,14 @@ function FinancialScorePage() {
               setupFee: data.settings.consultantSetupFee ?? 0,
             },
             dataRoomBusiness: {
-              monthly: data.dataRoomSettings?.businessMonthlyPrice ?? 195,
-              quarterly: data.dataRoomSettings?.businessQuarterlyPrice ?? 500,
-              annual: data.dataRoomSettings?.businessAnnualPrice ?? 1750,
+              monthly: data.dataRoomSettings?.businessMonthlyPrice ?? 0,
+              quarterly: data.dataRoomSettings?.businessQuarterlyPrice ?? 0,
+              annual: data.dataRoomSettings?.businessAnnualPrice ?? 0,
             },
             dataRoomConsultant: {
-              monthly: data.dataRoomSettings?.consultantMonthlyPrice ?? 195,
-              quarterly: data.dataRoomSettings?.consultantQuarterlyPrice ?? 500,
-              annual: data.dataRoomSettings?.consultantAnnualPrice ?? 1750,
+              monthly: data.dataRoomSettings?.consultantMonthlyPrice ?? 0,
+              quarterly: data.dataRoomSettings?.consultantQuarterlyPrice ?? 0,
+              annual: data.dataRoomSettings?.consultantAnnualPrice ?? 0,
             }
           });
         }

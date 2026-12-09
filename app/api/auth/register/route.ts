@@ -166,9 +166,9 @@ export async function POST(request: NextRequest) {
         const addOnAllocations = buildCompanyAddOnAllocations({
           addOnDefaults: affiliateAddOnDefaults,
           dataRoomPricing: {
-            monthly: Number(dataRoomPricingToUse.businessMonthlyPrice ?? 195),
-            quarterly: Number(dataRoomPricingToUse.businessQuarterlyPrice ?? 500),
-            annual: Number(dataRoomPricingToUse.businessAnnualPrice ?? 1750),
+            monthly: Number(dataRoomPricingToUse.businessMonthlyPrice ?? 0),
+            quarterly: Number(dataRoomPricingToUse.businessQuarterlyPrice ?? 0),
+            annual: Number(dataRoomPricingToUse.businessAnnualPrice ?? 0),
           },
         });
 

@@ -1642,7 +1642,10 @@ export default function OperationsTab({
   const isSectionAllowedForActiveModule = (sectionKey: string): boolean => {
     const sector = String(industrySectorCategory || '').trim();
     const moduleKey = resolveModuleKey(String(activeTab || '').trim());
-    if (sector !== '32' || !['sales', 'customers', 'inventory'].includes(moduleKey)) return true;
+    const filtersModuleReports =
+      (sector === '32' && ['sales', 'customers', 'inventory'].includes(moduleKey)) ||
+      (sector === '23' && moduleKey === 'construction_inventory');
+    if (!filtersModuleReports) return true;
     if (assignedCompanyReportKeySet.has(sectionKey)) {
       return getCompanyReportTemplate(sectionKey)?.tabKey === moduleKey;
     }
@@ -2086,6 +2089,18 @@ export default function OperationsTab({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedJccJobId]);
+
+  // The Construction Inventory tab loads Hilti data as its primary type; the
+  // accounting inventory behind its standard reports is pulled alongside it.
+  useEffect(() => {
+    if (!selectedCompanyId || mapModuleToDataType(activeTab) !== 'hilti-inventory') return;
+    let cancelled = false;
+    void fetchOperationalTypeWithCache('inventory', { preferCache: true })
+      .then((d) => { if (!cancelled && d) setInventoryData(d); })
+      .catch(() => { if (!cancelled) setInventoryData(null); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, selectedCompanyId, startDate, endDate, frequency]);
 
   useEffect(() => {
     if (!dateRangeReady && !hasHydratedDateRangeRef.current) return;
@@ -15526,6 +15541,61 @@ export default function OperationsTab({
   };
 
   // Inventory Tab
+  const renderInventoryTotalCards = (args: {
+    itemCount: number;
+    totalValue: number;
+    metricDateLabel: string;
+    fromBalanceSheet: boolean;
+    top5Value: number;
+    obsolescenceExposure: number;
+    turnoverLabel: string;
+    balanceSheetValue?: number | null;
+  }) => {
+    const cardStyle: React.CSSProperties = { background: 'white', padding: '14px', borderRadius: '8px', border: '1px solid #e2e8f0', flex: '1', minWidth: '0' };
+    const labelStyle: React.CSSProperties = { fontSize: '12px', color: '#64748b', marginBottom: '6px' };
+    const detailStyle: React.CSSProperties = { fontSize: '12px', color: '#64748b', marginTop: '4px' };
+    const balanceSheetDifference =
+      !args.fromBalanceSheet && args.itemCount > 0 && args.balanceSheetValue != null
+        ? args.totalValue - args.balanceSheetValue
+        : null;
+    return (
+      <div style={{ display: 'flex', gap: '12px', marginBottom: '20px' }}>
+        <div style={cardStyle}>
+          <div style={labelStyle}>Total Items</div>
+          <div style={{ fontSize: '28px', fontWeight: '700', color: '#1e293b' }}>{args.itemCount}</div>
+        </div>
+        <div style={cardStyle}>
+          <div style={labelStyle}>Total Value</div>
+          <div style={{ fontSize: '28px', fontWeight: '700', color: '#16a34a' }}>{formatCurrency(args.totalValue)}</div>
+          {args.metricDateLabel && <div style={detailStyle}>Latest workbook: {args.metricDateLabel}</div>}
+          {args.fromBalanceSheet && (
+            <div style={detailStyle}>From the balance sheet Inventory account; items are not tracked individually</div>
+          )}
+          {balanceSheetDifference != null && (
+            <div style={{ ...detailStyle, color: Math.abs(balanceSheetDifference) < 1 ? '#64748b' : '#b45309' }}>
+              {Math.abs(balanceSheetDifference) < 1
+                ? 'Ties to the balance sheet Inventory account'
+                : `Differs from the balance sheet Inventory account (${formatCurrency(Number(args.balanceSheetValue))}) by ${formatCurrency(balanceSheetDifference)}`}
+            </div>
+          )}
+        </div>
+        <div style={cardStyle}>
+          <div style={labelStyle}>Value of Top 5 Inventory Items</div>
+          <div style={{ fontSize: '28px', fontWeight: '700', color: '#0f766e' }}>{formatCurrency(args.top5Value)}</div>
+          {args.metricDateLabel && <div style={detailStyle}>Latest workbook: {args.metricDateLabel}</div>}
+        </div>
+        <div style={cardStyle}>
+          <div style={labelStyle}>Total Obsolescence Exposure</div>
+          <div style={{ fontSize: '28px', fontWeight: '700', color: '#7c3aed' }}>{formatCurrency(args.obsolescenceExposure)}</div>
+        </div>
+        <div style={cardStyle}>
+          <div style={labelStyle}>Inventory Turnover</div>
+          <div style={{ fontSize: '28px', fontWeight: '700', color: '#1d4ed8' }}>{args.turnoverLabel}</div>
+        </div>
+      </div>
+    );
+  };
+
   const renderInventory = () => {
     if (loading || !inventoryData) {
       return (
@@ -15913,8 +15983,10 @@ export default function OperationsTab({
         : 0);
     // Lot-level sources report finished goods and raw materials separately, with no combined totals.
     const splitInventoryCards = showInventoryLotDates || summary?.splitByInventoryType === true;
-    // Only manufacturing lists Inventory Summary Cards in Site Admin; other sectors always show them.
-    const showInventorySummaryCards = !isManufacturingSector || isSectionEnabled('inventorySummaryCards');
+    // Only manufacturing and construction list Inventory Summary Cards in Site Admin; other sectors always show them.
+    const showInventorySummaryCards =
+      !(isManufacturingSector || String(industrySectorCategory || '').trim() === '23') ||
+      isSectionEnabled('inventorySummaryCards');
     const INVENTORY_TYPE_TITLES = { finished: 'Finished Goods', raw: 'Raw Materials, Packaging & WIP' } as const;
     const inventoryProductKey = (row: any) => String(row?.sku || row?.itemId || row?.itemName || '').trim().toUpperCase();
     // A product is a finished good when any of its lots came from a production batch (same rule as the Inventory table).
@@ -16262,55 +16334,17 @@ export default function OperationsTab({
             </div>
           </div>
         ))}
-        {showInventorySummaryCards && !splitInventoryCards && (
-        <div style={{ display: 'flex', gap: '12px', marginBottom: '20px' }}>
-          <div style={{ background: 'white', padding: '14px', borderRadius: '8px', border: '1px solid #e2e8f0', flex: '1', minWidth: '0' }}>
-            <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '6px' }}>Total Items</div>
-            <div style={{ fontSize: '28px', fontWeight: '700', color: '#1e293b' }}>
-              {uniqueSkuCount}
-            </div>
-          </div>
-          <div style={{ background: 'white', padding: '14px', borderRadius: '8px', border: '1px solid #e2e8f0', flex: '1', minWidth: '0' }}>
-            <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '6px' }}>Total Value</div>
-            <div style={{ fontSize: '28px', fontWeight: '700', color: '#16a34a' }}>
-              {formatCurrency(summary.totalValue)}
-            </div>
-            {inventoryMetricDateLabel && (
-              <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px' }}>
-                Latest workbook: {inventoryMetricDateLabel}
-              </div>
-            )}
-            {summary?.valueSource === 'BALANCE_SHEET' && (
-              <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px' }}>
-                From the balance sheet Inventory account; items are not tracked individually
-              </div>
-            )}
-          </div>
-          <div style={{ background: 'white', padding: '14px', borderRadius: '8px', border: '1px solid #e2e8f0', flex: '1', minWidth: '0' }}>
-            <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '6px' }}>Value of Top 5 Inventory Items</div>
-            <div style={{ fontSize: '28px', fontWeight: '700', color: '#0f766e' }}>
-              {formatCurrency(top5InventoryValue)}
-            </div>
-            {inventoryMetricDateLabel && (
-              <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px' }}>
-                Latest workbook: {inventoryMetricDateLabel}
-              </div>
-            )}
-          </div>
-          <div style={{ background: 'white', padding: '14px', borderRadius: '8px', border: '1px solid #e2e8f0', flex: '1', minWidth: '0' }}>
-            <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '6px' }}>Total Obsolescence Exposure</div>
-            <div style={{ fontSize: '28px', fontWeight: '700', color: '#7c3aed' }}>
-              {formatCurrency(totalObsolescenceExposure)}
-            </div>
-          </div>
-          <div style={{ background: 'white', padding: '14px', borderRadius: '8px', border: '1px solid #e2e8f0', flex: '1', minWidth: '0' }}>
-            <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '6px' }}>Inventory Turnover</div>
-            <div style={{ fontSize: '28px', fontWeight: '700', color: '#1d4ed8' }}>
-              {inventoryTurnoverLabel}
-            </div>
-          </div>
-        </div>
-        )}
+        {showInventorySummaryCards && !splitInventoryCards && renderInventoryTotalCards({
+          itemCount: uniqueSkuCount,
+          totalValue: Number(summary.totalValue || 0),
+          metricDateLabel: inventoryMetricDateLabel,
+          fromBalanceSheet: summary?.valueSource === 'BALANCE_SHEET',
+          top5Value: top5InventoryValue,
+          obsolescenceExposure: totalObsolescenceExposure,
+          turnoverLabel: inventoryTurnoverLabel,
+          balanceSheetValue:
+            summary?.balanceSheetInventoryValue == null ? null : Number(summary.balanceSheetInventoryValue),
+        })}
 
         <div style={{ display: 'flex', flexDirection: 'column' }}>
         {/* Inventory Value Trend */}
@@ -22411,13 +22445,7 @@ Strategies to Improve the CCC
   };
 
   const renderHiltiInventory = () => {
-    if (!hiltiInventoryData) {
-      return (
-        <div style={{ padding: '40px', color: '#64748b', fontSize: '14px' }}>
-          Loading Inventory…
-        </div>
-      );
-    }
+    if (!hiltiInventoryData) return null;
 
     const summary = hiltiInventoryData.summary || {};
     const assets: any[] = Array.isArray(hiltiInventoryData.assets) ? hiltiInventoryData.assets : [];
@@ -22439,6 +22467,13 @@ Strategies to Improve the CCC
     const showMaterialsReorder = isSectionEnabled('constructionMaterialsReorderQueue');
     const showMaterialsAging = isSectionEnabled('constructionMaterialsAging');
     const showRegister = isSectionEnabled('hiltiAssetRegister');
+    const showEquipmentSearch = showByCategory || showByJob || showMaintenance || showIdle || showRegister;
+    if (
+      !showKpis && !showEquipmentSearch && !showMaterialsByCategory && !showMaterialsByJob &&
+      !showMaterialsReorder && !showMaterialsAging
+    ) {
+      return null;
+    }
 
     const pct = (value: number) => `${Number(value || 0).toFixed(1)}%`;
     const num = (value: number) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(Number(value || 0));
@@ -22574,7 +22609,7 @@ Strategies to Improve the CCC
       <div style={{ padding: '24px', background: '#f8fafc', minHeight: '100%' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap', alignItems: 'flex-start', marginBottom: '20px' }}>
           <div>
-            <h2 style={{ margin: 0, fontSize: '22px', color: '#0f172a' }}>Inventory</h2>
+            <h2 style={{ margin: 0, fontSize: '22px', color: '#0f172a' }}>Hilti Tools, Equipment & Materials</h2>
             <p style={{ margin: '6px 0 0', color: '#64748b', fontSize: '14px' }}>
               Hilti tools and equipment inventory, jobsite custody, utilization, maintenance, and compliance.
             </p>
@@ -22593,7 +22628,7 @@ Strategies to Improve the CCC
           </div>
         )}
 
-        <div style={{ ...cardStyle, marginBottom: '16px' }}>
+        {showEquipmentSearch && <div style={{ ...cardStyle, marginBottom: '16px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: '14px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
             <div>
               <h3 style={{ margin: '0 0 6px', fontSize: '14px', color: '#0f172a' }}>Find Equipment Location</h3>
@@ -22664,7 +22699,7 @@ Strategies to Improve the CCC
               )}
             </div>
           )}
-        </div>
+        </div>}
 
         {(showByCategory || showByJob) && (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '16px', marginBottom: '16px' }}>
@@ -32224,7 +32259,14 @@ Strategies to Improve the CCC
     if (dataType === 'billing-cash') return withReportLayout(renderBillingCash());
     if (dataType === 'construction-ar') return withReportLayout(renderConstructionAr());
     if (dataType === 'construction-ap') return withReportLayout(renderConstructionAp());
-    if (dataType === 'hilti-inventory') return withReportLayout(renderHiltiInventory());
+    if (dataType === 'hilti-inventory') {
+      return withReportLayout(
+        <>
+          {withPrintReady('inventory', renderInventory())}
+          {renderHiltiInventory()}
+        </>
+      );
+    }
     if (companyCustomTabKeys.includes(moduleKey) || companyCustomTabKeys.includes(resolveModuleKey(moduleKey))) {
       const reportModuleKey = companyCustomTabKeys.includes(moduleKey) ? moduleKey : resolveModuleKey(moduleKey);
       const reports = companyCustomReports.filter((report) => report.tabKey === reportModuleKey);
