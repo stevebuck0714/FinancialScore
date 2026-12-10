@@ -976,19 +976,24 @@ export async function exportElementToWord(
   await exportWordSections([await elementToWordSection(root, options.orientation)], options);
 }
 
-/** Renders an HTML string off-screen at page width so charts get real layout, then exports it to Word. */
-export async function exportHtmlToWord(
-  html: string,
-  options: { title: string; fileName: string; orientation: WordPageOrientation; qoeBranding?: boolean }
-): Promise<void> {
+/** Renders an HTML string off-screen at page width so charts get real layout, then converts it to one Word section. */
+export async function htmlToWordSection(html: string, orientation: WordPageOrientation): Promise<WordSection> {
   const host = document.createElement('div');
   host.setAttribute('aria-hidden', 'true');
   host.style.cssText = 'position: fixed; left: -100000px; top: 0; background: #ffffff; font-family: Arial, sans-serif;';
   host.innerHTML = html;
   document.body.appendChild(host);
   try {
-    await exportElementToWord(host, options);
+    return await elementToWordSection(host, orientation);
   } finally {
     document.body.removeChild(host);
   }
+}
+
+/** Renders an HTML string off-screen at page width so charts get real layout, then exports it to Word. */
+export async function exportHtmlToWord(
+  html: string,
+  options: { title: string; fileName: string; orientation: WordPageOrientation; qoeBranding?: boolean }
+): Promise<void> {
+  await exportWordSections([await htmlToWordSection(html, options.orientation)], options);
 }

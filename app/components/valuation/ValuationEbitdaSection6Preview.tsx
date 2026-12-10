@@ -23,6 +23,8 @@ type Props = {
   ttmFreeCashFlow: number;
   currency?: string | null;
   locale?: string | null;
+  /** Adjusted income statements shown at the end of the report. */
+  incomeStatement?: React.ReactNode;
 };
 
 const sectionTitle = (title: string) => (
@@ -32,7 +34,7 @@ const sectionTitle = (title: string) => (
 );
 
 export default function ValuationEbitdaSection6Preview(props: Props) {
-  const { model, monthly, selections, companyName, latestFinancialSource, ttmEbitda, ebitdaMultiplier, ebitdaEstimatedValue, ttmFreeCashFlow, currency, locale } = props;
+  const { model, monthly, selections, companyName, latestFinancialSource, ttmEbitda, ebitdaMultiplier, ebitdaEstimatedValue, ttmFreeCashFlow, currency, locale, incomeStatement } = props;
   const fmt = model.formatDollars;
   const compact = (value: number) => formatMoneyCompact(value, { currency, locale });
 
@@ -316,6 +318,8 @@ export default function ValuationEbitdaSection6Preview(props: Props) {
             description="Liquidity, leverage, equity cushion, and balance-sheet integrity — aligned with the EBITDA Balance Sheet Quality tab."
           />
         )}
+
+        {incomeStatement && <div className="valuation-print-category">{incomeStatement}</div>}
       </div>
     </div>
   );

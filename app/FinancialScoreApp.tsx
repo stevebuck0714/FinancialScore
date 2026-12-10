@@ -15,6 +15,7 @@ import {
   exportElementToWord,
   exportHtmlToWord,
   exportWordSections,
+  htmlToWordSection,
   safeWordFileName,
   waitForChartsToRender,
   type WordPageOrientation,
@@ -69,6 +70,17 @@ const VALUATION_TABS = [
 ] as const;
 const VALUATION_REPORT_VIEWS = ['valuation-reports'] as const;
 const isValuationReportView = (view: string) => (VALUATION_REPORT_VIEWS as readonly string[]).includes(view);
+/** Standalone SDE Reports pages that render one SDE Valuation category on its own. */
+const VALUATION_QUALITY_REPORTS = [
+  { id: 'quality-revenue', title: 'Revenue Quality', selectionKey: 'sde_revenueQuality' },
+  { id: 'quality-customer', title: 'Customer Quality', selectionKey: 'sde_customerQuality' },
+  { id: 'quality-working-capital', title: 'Working Capital', selectionKey: 'sde_workingCapital' },
+  { id: 'quality-cash-flow', title: 'Cash Flow Quality', selectionKey: 'sde_cashFlowQuality' },
+  { id: 'quality-balance-sheet', title: 'Balance Sheet Quality', selectionKey: 'sde_balanceSheetQuality' },
+] as const;
+/** Valuation report sections rendered as React previews (charts) rather than generated HTML. */
+const RICH_VALUATION_SECTION_IDS: readonly string[] = ['5', '6', '7', ...VALUATION_QUALITY_REPORTS.map((report) => report.id)];
+const valuationPrintSelectionKey = (sectionId: string) => `print_${sectionId}`;
 const QOE_REPORT_TITLE = 'Corelytics Quality of Earnings Report with Cash Proof';
 /** Report sections that fetch their own data mark themselves with `data-report-loading` until ready. */
 const waitForReportContentReady = async (root: HTMLElement, timeoutMs = 45000): Promise<void> => {
@@ -1899,6 +1911,8 @@ function FinancialScorePage() {
     ebitda_customerMixConcentration: true,
     ebitda_cashFlowQuality: true,
     ebitda_balanceSheetQuality: true,
+    ebitda_incomeTrailing12Months: true,
+    ebitda_incomeMonthly: true,
     dcf_workingCapital: true,
     dcf_cashFlowQuality: true,
     dcf_revenueDurability: true,
@@ -1910,6 +1924,9 @@ function FinancialScorePage() {
     go_expansionOpportunities: true,
     go_operationalImprovements: true,
     dr_documentsByCategory: true,
+    ...Object.fromEntries(
+      ['1', '2', '3', '5', '6', '7', ...VALUATION_QUALITY_REPORTS.map((report) => report.id), '10', '11', '12'].map((id) => [valuationPrintSelectionKey(id), false]),
+    ),
   });
   const [valuationSelectionSaveStatus, setValuationSelectionSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [valuationSectionPreview, setValuationSectionPreview] = useState<{ id: string; title: string; content: string } | null>(null);
@@ -1918,6 +1935,9 @@ function FinancialScorePage() {
   const [qoeDownloadAllIndex, setQoeDownloadAllIndex] = useState<number | null>(null);
   const qoeDownloadAllSectionsRef = useRef<WordSection[]>([]);
   const qoeDownloadAllFrontMatterRef = useRef<WordSection[]>([]);
+  const [valuationPrintIndex, setValuationPrintIndex] = useState<number | null>(null);
+  const valuationPrintQueueRef = useRef<Array<{ id: string; title: string; html: string | null }>>([]);
+  const valuationPrintSectionsRef = useRef<WordSection[]>([]);
   const [qoeReportEngagement, setQoeReportEngagement] = useState<any | null>(null);
   const [qoeReportEngagementError, setQoeReportEngagementError] = useState('');
   const [reportLoans, setReportLoans] = useState<{ companyId: string; instruments: any[] | null; error: string }>({ companyId: '', instruments: null, error: '' });
@@ -2004,7 +2024,7 @@ function FinancialScorePage() {
 
   useEffect(() => {
     if (!pendingRichValuationPrint || !valuationSectionPreview) return;
-    if (!['5', '6', '7'].includes(valuationSectionPreview.id) && !valuationSectionPreview.id.startsWith('qoe-')) return;
+    if (!RICH_VALUATION_SECTION_IDS.includes(valuationSectionPreview.id) && !valuationSectionPreview.id.startsWith('qoe-')) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
       const card = document.querySelector<HTMLElement>('.valuation-rich-print-card');
@@ -12560,6 +12580,8 @@ function FinancialScorePage() {
         { key: 'ebitda_customerMixConcentration', label: 'Customer Mix / Concentration' },
         { key: 'ebitda_cashFlowQuality', label: 'Cash Flow Quality' },
         { key: 'ebitda_balanceSheetQuality', label: 'Balance Sheet Quality' },
+        { key: 'ebitda_incomeTrailing12Months', label: 'QoE Adjusted Income Statement — Trailing 12 Months' },
+        { key: 'ebitda_incomeMonthly', label: 'QoE Adjusted Income Statement — Monthly' },
       ],
     },
     {
@@ -12572,9 +12594,14 @@ function FinancialScorePage() {
         { key: 'dcf_balanceSheetQuality', label: 'Balance Sheet Quality' },
       ],
     },
+    ...VALUATION_QUALITY_REPORTS.map((report, index) => ({
+      id: report.id as string,
+      title: `${7 + index}. ${report.title}`,
+      rows: [] as Array<{ key: string; label: string }>,
+    })),
     {
       id: '10',
-      title: '7. Market and Competitors',
+      title: '12. Market and Competitors',
       rows: [
         { key: 'ra_keyRisks', label: 'Market and Competitors' },
         { key: 'ra_mitigation', label: 'Economic Signals' },
@@ -12582,7 +12609,7 @@ function FinancialScorePage() {
     },
     {
       id: '11',
-      title: '8. Growth Opportunities',
+      title: '13. Growth Opportunities',
       rows: [
         { key: 'go_expansionOpportunities', label: 'Expansion Opportunities' },
         { key: 'go_operationalImprovements', label: 'Operational Improvements' },
@@ -12590,7 +12617,7 @@ function FinancialScorePage() {
     },
     {
       id: '12',
-      title: '9. Data Room & Supporting Documents',
+      title: '14. Data Room & Supporting Documents',
       rows: [{ key: 'dr_documentsByCategory', label: 'Documents by Category' }],
     },
   ]), []);
@@ -12652,6 +12679,15 @@ function FinancialScorePage() {
       ].filter((view): view is 'ttm' | 'monthly' => view !== null),
     [valuationBuilderSelections],
   );
+  const ebitdaIncomeStatementViews = useMemo(
+    () =>
+      [
+        valuationBuilderSelections.ebitda_incomeTrailing12Months ? 'ttm' : null,
+        valuationBuilderSelections.ebitda_incomeMonthly ? 'monthly' : null,
+      ].filter((view): view is 'ttm' | 'monthly' => view !== null),
+    [valuationBuilderSelections],
+  );
+  const valuationQualityReportPreview = VALUATION_QUALITY_REPORTS.find((report) => report.id === valuationSectionPreview?.id) ?? null;
   const buildBusinessOverviewReportText = useCallback((): string => {
     const businessRows = [
       { key: 'bo_companyBackgroundHistory', label: 'Company Background & History' },
@@ -14364,7 +14400,7 @@ function FinancialScorePage() {
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;');
-    const content = buildValuationSectionReportText('10', '7. Market and Competitors');
+    const content = buildValuationSectionReportText('10', '12. Market and Competitors');
     const lines = content.split(/\r?\n/).map((line) => line.trim());
     const title = (lines.find(Boolean) || 'Market and Competitors').replace(/^\d+\.\s*/, '');
     type ScanLine = { type: 'subheading' | 'bullet' | 'paragraph'; text: string };
@@ -14597,7 +14633,7 @@ function FinancialScorePage() {
   );
   const handleValuationSectionPrint = useCallback(
     (sectionId: string, sectionTitle: string) => {
-      if (['5', '6', '7'].includes(sectionId) && sdeValuationReportPreviewModel) {
+      if (RICH_VALUATION_SECTION_IDS.includes(sectionId) && sdeValuationReportPreviewModel) {
         const content = buildValuationSectionReportText(sectionId, sectionTitle);
         setValuationSectionPreview({ id: sectionId, title: sectionTitle, content });
         setPendingRichValuationPrint(true);
@@ -14664,7 +14700,7 @@ function FinancialScorePage() {
       if (valuationWordExportingId) return;
       const content = buildValuationSectionReportText(sectionId, sectionTitle);
       setValuationWordExportingId(sectionId);
-      if (['5', '6', '7'].includes(sectionId) && sdeValuationReportPreviewModel) {
+      if (RICH_VALUATION_SECTION_IDS.includes(sectionId) && sdeValuationReportPreviewModel) {
         setValuationSectionPreview({ id: sectionId, title: sectionTitle, content });
         setPendingRichValuationWordExport(true);
         return;
@@ -14716,6 +14752,84 @@ function FinancialScorePage() {
       setValuationWordExportingId(null);
     };
   }, [pendingRichValuationWordExport, valuationSectionPreview, valuationWordExportOptions]);
+  const valuationPrintSelectedCount = useMemo(
+    () => valuationSectionDefinitions.filter((section) => valuationBuilderSelections[valuationPrintSelectionKey(section.id)]).length,
+    [valuationSectionDefinitions, valuationBuilderSelections],
+  );
+  const startValuationPrintSelected = useCallback(() => {
+    if (valuationWordExportingId) return;
+    const selected = valuationSectionDefinitions.filter((section) => valuationBuilderSelections[valuationPrintSelectionKey(section.id)]);
+    if (selected.length === 0) {
+      alert('Select at least one section to print.');
+      return;
+    }
+    const queue = selected.map((section) => ({
+      id: section.id,
+      title: section.title,
+      html: RICH_VALUATION_SECTION_IDS.includes(section.id)
+        ? null
+        : buildValuationSectionStyledHtml(section.id, buildValuationSectionReportText(section.id, section.title)),
+    }));
+    valuationPrintQueueRef.current = queue;
+    valuationPrintSectionsRef.current = [];
+    setValuationWordExportingId('valuation-print');
+    setValuationSectionPreview(queue[0].html === null ? { id: queue[0].id, title: queue[0].title, content: '' } : null);
+    setValuationPrintIndex(0);
+  }, [valuationWordExportingId, valuationSectionDefinitions, valuationBuilderSelections, buildValuationSectionStyledHtml, buildValuationSectionReportText]);
+  useEffect(() => {
+    if (valuationPrintIndex === null) return;
+    const queue = valuationPrintQueueRef.current;
+    const section = queue[valuationPrintIndex];
+    const finish = () => {
+      valuationPrintQueueRef.current = [];
+      valuationPrintSectionsRef.current = [];
+      setValuationPrintIndex(null);
+      setValuationWordExportingId(null);
+      setValuationSectionPreview(null);
+    };
+    if (!section || (section.html === null && !valuationSectionPreview)) {
+      finish();
+      return;
+    }
+    if (section.html === null && valuationSectionPreview?.id !== section.id) return;
+    let cancelled = false;
+    const run = async () => {
+      try {
+        const { orientation } = valuationWordExportOptions(section.id, section.title);
+        let wordSection: WordSection;
+        if (section.html === null) {
+          const card = document.querySelector<HTMLElement>('.valuation-rich-print-card');
+          if (!card) throw new Error('Valuation preview did not render');
+          await waitForReportContentReady(card);
+          await waitForChartsToRender(card);
+          if (cancelled) return;
+          wordSection = await elementToWordSection(card, orientation);
+        } else {
+          wordSection = await htmlToWordSection(section.html, orientation);
+        }
+        if (cancelled) return;
+        valuationPrintSectionsRef.current.push(wordSection);
+        const next = queue[valuationPrintIndex + 1];
+        if (next) {
+          setValuationSectionPreview(next.html === null ? { id: next.id, title: next.title, content: '' } : null);
+          setValuationPrintIndex(valuationPrintIndex + 1);
+          return;
+        }
+        const title = `Corelytics Valuation Report - ${companyName || 'Company'}`;
+        await exportWordSections(valuationPrintSectionsRef.current, { title, fileName: safeWordFileName(title) });
+        finish();
+      } catch (error) {
+        if (cancelled) return;
+        console.error('Failed to export the selected valuation sections to Word:', error);
+        alert('Unable to print the selected sections to Word. Please try again.');
+        finish();
+      }
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [valuationPrintIndex, valuationSectionPreview, valuationWordExportOptions, companyName]);
   const startQoeDownloadAll = useCallback(async () => {
     if (valuationWordExportingId || qoeReportSectionDefinitions.length === 0) return;
     if (!selectedCompanyId) return;
@@ -22588,8 +22702,9 @@ function FinancialScorePage() {
 
             <div style={{ padding: '18px 22px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc', color: '#334155', fontSize: '13px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
               <span>
-                This page defines the report sections and required content for build-out. It is structured to be viewable and print-ready.
+                This page defines the report sections and required content for build-out. Check Include in Print on each section, then use Print to download one Word document of the selected sections.
               </span>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
               <button
                 onClick={handleSaveValuationSelections}
                 disabled={valuationSelectionSaveStatus === 'saving'}
@@ -22626,6 +22741,30 @@ function FinancialScorePage() {
                       ? 'Retry Save'
                       : 'Save Selections'}
               </button>
+              <button
+                onClick={startValuationPrintSelected}
+                disabled={!!valuationWordExportingId || valuationPrintSelectedCount === 0}
+                title={valuationPrintSelectedCount === 0
+                  ? 'Check Include in Print on at least one section'
+                  : 'Download the selected sections as one Word document, each section starting on a new page'}
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid #1f70c1',
+                  background: '#eff6ff',
+                  color: '#1f70c1',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  cursor: valuationWordExportingId || valuationPrintSelectedCount === 0 ? 'not-allowed' : 'pointer',
+                  opacity: (valuationWordExportingId && valuationWordExportingId !== 'valuation-print') || valuationPrintSelectedCount === 0 ? 0.6 : 1,
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {valuationPrintIndex !== null
+                  ? `Preparing ${valuationPrintIndex + 1} of ${valuationPrintQueueRef.current.length}...`
+                  : `Print (${valuationPrintSelectedCount})`}
+              </button>
+              </div>
             </div>
 
             <div style={{ padding: '20px', display: 'grid', gap: '12px', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
@@ -22641,14 +22780,26 @@ function FinancialScorePage() {
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                    <div style={{ fontSize: '16px', fontWeight: 800, color: '#1e293b' }}>{section.title}</div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      <div style={{ fontSize: '16px', fontWeight: 800, color: '#1e293b' }}>{section.title}</div>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 700, color: '#1f70c1', cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={!!valuationBuilderSelections[valuationPrintSelectionKey(section.id)]}
+                          onChange={(e) => setValuationBuilderSelections((prev) => ({ ...prev, [valuationPrintSelectionKey(section.id)]: e.target.checked }))}
+                        />
+                        Include in Print
+                      </label>
+                    </div>
                     <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                      <button
-                        onClick={() => setValuationSectionExpanded((prev) => ({ ...prev, [section.id]: !prev[section.id] }))}
-                        style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff', color: '#334155', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
-                      >
-                        {valuationSectionExpanded[section.id] ? 'Collapse' : 'Expand'}
-                      </button>
+                      {section.rows.length > 0 && (
+                        <button
+                          onClick={() => setValuationSectionExpanded((prev) => ({ ...prev, [section.id]: !prev[section.id] }))}
+                          style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff', color: '#334155', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          {valuationSectionExpanded[section.id] ? 'Collapse' : 'Expand'}
+                        </button>
+                      )}
                       <button
                         onClick={() => handleValuationSectionView(section.id, section.title)}
                         style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff', color: '#334155', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
@@ -23056,6 +23207,17 @@ function FinancialScorePage() {
                 ttmFreeCashFlow={valuationExecutiveOverview.ttmFreeCashFlow}
                 currency={companyDisplayCurrency}
                 locale={selectedCompany?.locale}
+                incomeStatement={
+                  ebitdaIncomeStatementViews.length > 0 ? (
+                    <SdeAdjustedIncomeStatement
+                      companyId={selectedCompanyId}
+                      monthly={monthly}
+                      refreshKey={sdeIncomeStatementRefreshKey}
+                      reportViews={ebitdaIncomeStatementViews}
+                      embedded
+                    />
+                  ) : null
+                }
               />
             ) : valuationSectionPreview.id === '6' && !sdeValuationReportPreviewModel ? (
               <div style={{ marginTop: '10px', padding: '14px', border: '1px solid #fecaca', borderRadius: '10px', background: '#fef2f2', color: '#991b1b', fontSize: '13px' }}>
@@ -23081,6 +23243,27 @@ function FinancialScorePage() {
               <div style={{ marginTop: '10px', padding: '14px', border: '1px solid #fecaca', borderRadius: '10px', background: '#fef2f2', color: '#991b1b', fontSize: '13px' }}>
                 DCF Valuation preview needs at least one month of financial data for this company.
               </div>
+            ) : valuationQualityReportPreview ? (
+              sdeValuationReportPreviewModel ? (
+                <ValuationSdeSection5Preview
+                  model={sdeValuationReportPreviewModel}
+                  monthly={monthly as MonthlyDataRow[]}
+                  selections={{ [valuationQualityReportPreview.selectionKey]: true }}
+                  reportSubtitle={valuationQualityReportPreview.title}
+                  companyName={companyName || ''}
+                  latestFinancialSource={latestFinancialSource}
+                  sdeExecutiveSummaryApi={sdeExecutiveSummaryApi}
+                  sdeExecutiveFinancialSummaryApi={sdeExecutiveFinancialSummaryApi}
+                  sdeRecommendationsApi={sdeRecommendationsApi}
+                  currency={companyDisplayCurrency}
+                  locale={selectedCompany?.locale}
+                  adjustmentSummary={sdeReportAdjustmentSummary}
+                />
+              ) : (
+                <div style={{ marginTop: '10px', padding: '14px', border: '1px solid #fecaca', borderRadius: '10px', background: '#fef2f2', color: '#991b1b', fontSize: '13px' }}>
+                  {valuationQualityReportPreview.title} preview needs at least one month of financial data for this company.
+                </div>
+              )
             ) : valuationSectionPreview.id === '2' ? (
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '10px', overflow: 'hidden', background: '#fff' }}>
                 <div style={{ padding: '18px 20px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc' }}>

@@ -35,6 +35,8 @@ type Props = {
   qualityOfEarningsStatements?: React.ReactNode;
   /** QoE only: Revenue Quality cites the Cash Proof tax return comparison for this company. */
   companyId?: string | null;
+  /** Report header subtitle; defaults to the section name for the variant. */
+  reportSubtitle?: string;
 };
 
 /** The Cash Proof's tax return conclusion, or nothing when no returns are in the cash proof. */
@@ -282,7 +284,7 @@ function QoeWaterfallChart({
 }
 
 export default function ValuationSdeSection5Preview(props: Props) {
-  const { model, monthly, selections, companyName, latestFinancialSource, sdeExecutiveFinancialSummaryApi, sdeRecommendationsApi, currency, locale, variant = 'sde', adjustmentSummary, qualityOfEarningsStatements, companyId } = props;
+  const { model, monthly, selections, companyName, latestFinancialSource, sdeExecutiveFinancialSummaryApi, sdeRecommendationsApi, currency, locale, variant = 'sde', adjustmentSummary, qualityOfEarningsStatements, companyId, reportSubtitle } = props;
   const isQoe = variant === 'qoe';
   const fmt = model.formatDollars;
   const compact = (value: number) => formatMoneyCompact(value, { currency, locale });
@@ -513,7 +515,7 @@ export default function ValuationSdeSection5Preview(props: Props) {
       `}</style>
       <div style={{ padding: '18px 20px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc' }}>
         <div style={{ fontSize: '20px', color: '#0f172a', fontWeight: 800, letterSpacing: '-0.02em' }}>{isQoe ? 'Corelytics QoE Report' : 'Corelytics Valuation Report'}</div>
-        <div style={{ fontSize: '18px', color: '#1e293b', fontWeight: 800, marginTop: '6px' }}>{isQoe ? 'QoE Summary' : 'SDE Valuation'}</div>
+        <div style={{ fontSize: '18px', color: '#1e293b', fontWeight: 800, marginTop: '6px' }}>{reportSubtitle || (isQoe ? 'QoE Summary' : 'SDE Valuation')}</div>
         <div style={{ fontSize: '16px', color: '#475569', marginTop: '4px', lineHeight: 1.45 }}>
           Prepared for: <strong>{companyName || 'Selected Company'}</strong> | Generated: {new Date().toLocaleDateString('en-US')}
         </div>
