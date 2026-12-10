@@ -1329,6 +1329,23 @@ async function deriveCustomerSalesFromRawInvoices(
       SELECT
         "miProgram",
         "payload",
+        "fetchedAt",
+        "createdAt",
+        -- Raw ingest stores a copy of each SLArtrans row per sync run, so
+        -- revenue must be summed over one row per source record. RowPointer
+        -- comes first because CSI's _ItemId embeds the row's last-update stamp.
+        COALESCE(
+          NULLIF("payload"->>'RowPointer', ''),
+          NULLIF("payload"->>'_RowPointer', ''),
+          NULLIF("payload"->>'_ItemId', ''),
+          NULLIF("payload"->>'ItemId', ''),
+          concat_ws('|',
+            "payload"->>'CoNum', "payload"->>'CustNum', "payload"->>'Type',
+            "payload"->>'InvNum', "payload"->>'InvSeq', "payload"->>'ApplyToInvNum',
+            "payload"->>'RecordDate', "payload"->>'InvDate', "payload"->>'CheckNum',
+            "payload"->>'Amount'
+          )
+        ) AS source_id,
         COALESCE(
           CASE
             WHEN "payload"->>'InvDate' ~ '^\\d{8}' THEN to_date(LEFT("payload"->>'InvDate', 8), 'YYYYMMDD')
@@ -1414,6 +1431,11 @@ async function deriveCustomerSalesFromRawInvoices(
             END
           ) BETWEEN ${startDate}::date AND ${endDate}::date
         )
+    ),
+    deduped_rows AS (
+      SELECT DISTINCT ON (source_id) *
+      FROM raw_rows
+      ORDER BY source_id, "fetchedAt" DESC, "createdAt" DESC
     )
     SELECT
       date_trunc('month', invoice_date)::date AS month_start,
@@ -1421,7 +1443,7 @@ async function deriveCustomerSalesFromRawInvoices(
       NULLIF(TRIM(COALESCE(customer_name, '')), '') AS customer_name,
       SUM(ABS(amount))::double precision AS revenue,
       COUNT(DISTINCT COALESCE(invoice_no, customer_id || ':' || invoice_date::text || ':' || amount::text))::int AS invoice_count
-    FROM raw_rows
+    FROM deduped_rows
     WHERE invoice_date >= ${startDate}::date
       AND invoice_date <= ${endDate}::date
       AND amount <> 0
