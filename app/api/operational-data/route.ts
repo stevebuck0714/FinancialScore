@@ -94,7 +94,7 @@ const CUSTOMER_OPERATIONAL_CACHE_TTL_SECONDS = 30 * 24 * 60 * 60;
 const INVENTORY_OPERATIONAL_CACHE_TTL_SECONDS = 30 * 24 * 60 * 60;
 const CUSTOMER_CONCENTRATION_CACHE_TTL_SECONDS = 30 * 24 * 60 * 60;
 const CUSTOMER_CONCENTRATION_CACHE_VERSION = 'customer-concentration-exposure-v11';
-const CUSTOMER_REVENUE_SOURCE_VERSION = 'customer-revenue-source-v14-slartrans-run-dedupe';
+const CUSTOMER_REVENUE_SOURCE_VERSION = 'customer-revenue-source-v15-slartrans-net-credit-memos';
 const CUSTOMER_WIP_SOURCE_VERSION = 'customer-backlog-source-v4';
 const HIRING_SOURCE_VERSION = 'bamboohr-hiring-full-pagination-v2';
 const CUSTOMER_BACKLOG_MIN_ORDER_DATE = '2023-06-01';
@@ -1441,15 +1441,18 @@ async function deriveCustomerSalesFromRawInvoices(
       date_trunc('month', invoice_date)::date AS month_start,
       NULLIF(TRIM(COALESCE(customer_id, '')), '') AS customer_id,
       NULLIF(TRIM(COALESCE(customer_name, '')), '') AS customer_name,
-      SUM(ABS(amount))::double precision AS revenue,
-      COUNT(DISTINCT COALESCE(invoice_no, customer_id || ':' || invoice_date::text || ':' || amount::text))::int AS invoice_count
+      SUM(CASE WHEN trans_type = 'C' THEN -ABS(amount) ELSE ABS(amount) END)::double precision AS revenue,
+      COUNT(DISTINCT CASE
+        WHEN trans_type = 'C' THEN NULL
+        ELSE COALESCE(invoice_no, customer_id || ':' || invoice_date::text || ':' || amount::text)
+      END)::int AS invoice_count
     FROM deduped_rows
     WHERE invoice_date >= ${startDate}::date
       AND invoice_date <= ${endDate}::date
       AND amount <> 0
-      AND (trans_type IS NULL OR trans_type NOT IN ('P', 'C'))
+      AND (trans_type IS NULL OR trans_type <> 'P')
     GROUP BY 1, 2, 3
-    HAVING SUM(ABS(amount)) > 0
+    HAVING SUM(CASE WHEN trans_type = 'C' THEN -ABS(amount) ELSE ABS(amount) END) <> 0
     ORDER BY 1 ASC, 3 ASC
   `);
 
