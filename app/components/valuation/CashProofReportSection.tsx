@@ -8,6 +8,7 @@ import {
   REVENUE_ADJUSTMENT_CATEGORY_ORDER,
   REVENUE_STATUS_LABELS,
 } from '@/lib/cash-proof/revenue-reconciliation';
+import { EXPENSE_ADJUSTMENT_CATEGORIES, EXPENSE_ADJUSTMENT_CATEGORY_ORDER } from '@/lib/cash-proof/expense-reconciliation';
 import { ACCOUNT_LEVEL_EXCEPTIONS, TRANSACTION_EXCEPTION_ORDER, TRANSACTION_EXCEPTION_TYPES } from '@/lib/cash-proof/transaction-match';
 import { TAX_RETURN_BASIS_LABELS, TAX_RETURN_FORMS, TAX_RETURN_STATUS_LABELS, taxReturnConclusion } from '@/lib/cash-proof/tax-return';
 import {
@@ -23,6 +24,7 @@ import {
   formatMonthLabel,
   formatPercent,
   makeMoneyFormatter,
+  expenseReconciliationRows,
   reconciliationRows,
   type CashProofResponse,
 } from './cashProofClient';
@@ -32,6 +34,7 @@ type Selections = {
   tieOutDetail: boolean;
   exceptions: boolean;
   depositsToRevenue: boolean;
+  disbursementsToExpenses: boolean;
   taxReturns: boolean;
   methodology: boolean;
 };
@@ -185,6 +188,76 @@ export default function CashProofReportSection({
     return `Bank deposits, after removing non-revenue deposits and adjusting for the change in receivables, support reported revenue within ${recon.tolerancePct}% for every fiscal period reviewed${explained.length ? ` (${explained.map((p) => p.label).join(', ')} after documented explanations)` : ''}. Across the review period, implied revenue of ${money(recon.total.impliedRevenue)} compares with reported revenue of ${money(recon.total.reportedRevenue)}.`;
   })();
 
+  const expenseRecon = data?.expenseReconciliation ?? null;
+  const expenseColumns = expenseRecon ? [...expenseRecon.periods, expenseRecon.total] : [];
+  const expenseRows = expenseRecon ? expenseReconciliationRows(expenseColumns) : [];
+  const usedExpenseCategories = EXPENSE_ADJUSTMENT_CATEGORY_ORDER.filter((c) => expenseColumns.some((p) => (p.byCategory[c] || 0) !== 0));
+  const expenseConclusion = (() => {
+    if (!expenseRecon || expenseRecon.periods.length === 0) return '';
+    if (expenseRecon.total.missingDeposits > 0) {
+      return 'The disbursements-to-expenses proof is incomplete until deposits are entered for every bank statement.';
+    }
+    const variances = expenseRecon.periods.filter((p) => p.status === 'VARIANCE');
+    const explained = expenseRecon.periods.filter((p) => p.status === 'EXPLAINED');
+    const incomplete = expenseRecon.periods.filter((p) => p.status === 'INCOMPLETE');
+    if (variances.length > 0) {
+      const understated = variances.filter((p) => (p.difference ?? 0) < 0);
+      return `Reported operating costs differ from bank payments by more than ${expenseRecon.tolerancePct}% in ${variances.map((p) => p.label).join(', ')} with no explanation${
+        understated.length ? `; in ${understated.map((p) => p.label).join(', ')} the books show less cost than the bank payments support, which may mean expenses are missing or understated` : ''
+      }.`;
+    }
+    if (incomplete.length > 0) {
+      return `${incomplete.map((p) => p.label).join(', ')} could not be reconciled because reported costs, payables, or month-end cash are missing from the books.`;
+    }
+    return `Cash paid out of the bank, after removing transfers, debt service, owner draws, asset purchases, and taxes and adjusting for payables${expenseRows.some((r) => r.key === 'inventory') ? ' and inventory' : ''}, supports reported operating costs within ${expenseRecon.tolerancePct}% for every fiscal period reviewed${explained.length ? ` (${explained.map((p) => p.label).join(', ')} after documented explanations)` : ''}. Across the review period, implied operating costs of ${money(expenseRecon.total.impliedCosts)} compare with reported operating costs of ${money(expenseRecon.total.reportedCosts)}.`;
+  })();
+
+  /** The lender's question: does bank activity support the revenue and expenses the seller reported, and what does any gap do to earnings? */
+  const bottomLine = (() => {
+    if (!recon || recon.periods.length === 0) return null;
+    const periodsOk = (periods: Array<{ status: string }>) => periods.every((p) => p.status === 'RECONCILED' || p.status === 'EXPLAINED');
+    const revenueOk = periodsOk(recon.periods);
+    const expensesOk = expenseRecon ? periodsOk(expenseRecon.periods) : false;
+    const unresolved = [...recon.periods, ...(expenseRecon?.periods || [])].some((p) => p.status === 'VARIANCE');
+    const tone: 'good' | 'bad' | 'pending' = revenueOk && expensesOk ? 'good' : unresolved ? 'bad' : 'pending';
+    const headline =
+      tone === 'good'
+        ? 'Bank activity supports the revenue and expenses reported by the seller.'
+        : tone === 'bad'
+          ? 'Bank activity does not fully support the revenue and expenses reported by the seller.'
+          : 'The cash proof is not complete, so it cannot yet confirm that bank activity supports reported revenue and expenses.';
+    const pctOf = (amount: number, base: number | null) => (base ? ` (${formatPercent((Math.abs(amount) / Math.abs(base)) * 100)})` : '');
+    const parts: string[] = [];
+    const rev = recon.total;
+    if (rev.difference !== null && rev.reportedRevenue !== null) {
+      parts.push(
+        Math.abs(rev.difference) < 0.5
+          ? `Reported revenue of ${money(rev.reportedRevenue)} agrees to verified customer collections.`
+          : `Reported revenue of ${money(rev.reportedRevenue)} is ${money(Math.abs(rev.difference))}${pctOf(rev.difference, rev.reportedRevenue)} ${rev.difference > 0 ? 'more' : 'less'} than verified customer collections support${rev.difference > 0 ? '' : ', which is conservative for the lender'}.`,
+      );
+    }
+    const exp = expenseRecon?.total;
+    if (exp && exp.difference !== null && exp.reportedCosts !== null) {
+      parts.push(
+        Math.abs(exp.difference) < 0.5
+          ? `Reported operating costs of ${money(exp.reportedCosts)} agree to operating payments out of the bank.`
+          : `Reported operating costs of ${money(exp.reportedCosts)} are ${money(Math.abs(exp.difference))}${pctOf(exp.difference, exp.reportedCosts)} ${exp.difference < 0 ? 'less than the operating payments out of the bank, so some costs may be missing or understated' : 'more than the operating payments out of the bank'}.`,
+      );
+    }
+    if (rev.difference !== null && exp && exp.difference !== null && rev.reportedRevenue) {
+      const earningsGap = rev.difference - exp.difference;
+      const material = Math.abs(earningsGap) > (Math.abs(rev.reportedRevenue) * recon.tolerancePct) / 100;
+      parts.push(
+        !material
+          ? `Taken together, reported earnings are within ${recon.tolerancePct}% of revenue of what bank activity supports for the review period.`
+          : earningsGap > 0
+            ? `Taken together, the books show earnings about ${money(earningsGap)} higher than bank activity supports for the review period. Unless explained, that amount should not be relied on to size the loan.`
+            : `Taken together, the books show earnings about ${money(-earningsGap)} lower than bank activity supports for the review period, so reported earnings are not overstated.`,
+      );
+    }
+    return { tone, headline, detail: parts.join(' ') };
+  })();
+
   const taxYears = data?.taxReturns ?? [];
   const taxConclusion = taxReturnConclusion(taxYears, recon?.tolerancePct ?? engagement?.revenueTolerancePct ?? 0);
 
@@ -232,7 +305,22 @@ export default function CashProofReportSection({
             {selections.summary && (
               <div className="cash-proof-report-section">
                 <div className="cash-proof-section-title" style={sectionTitle}>Summary</div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: '8px', marginBottom: '10px' }}>
+                {bottomLine && (
+                  <div
+                    style={{
+                      border: `1px solid ${bottomLine.tone === 'good' ? '#6ee7b7' : bottomLine.tone === 'bad' ? '#fca5a5' : '#cbd5e1'}`,
+                      borderLeft: `4px solid ${bottomLine.tone === 'good' ? '#047857' : bottomLine.tone === 'bad' ? '#b91c1c' : '#64748b'}`,
+                      background: bottomLine.tone === 'good' ? '#ecfdf5' : bottomLine.tone === 'bad' ? '#fef2f2' : '#f8fafc',
+                      borderRadius: '8px',
+                      padding: '10px 12px',
+                      marginBottom: '10px',
+                    }}
+                  >
+                    <div style={{ fontSize: '13px', fontWeight: 800, color: '#0f172a' }}>{bottomLine.headline}</div>
+                    {bottomLine.detail && <p style={{ fontSize: '12px', color: '#334155', lineHeight: 1.6, margin: '4px 0 0' }}>{bottomLine.detail}</p>}
+                  </div>
+                )}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: '8px', marginBottom: '10px' }}>
                   {[
                     ['Review Period', `${formatMonthLabel(engagement.periodStartMonth)} – ${formatMonthLabel(engagement.periodEndMonth)}`],
                     ['Bank Accounts', String(includedAccounts.length)],
@@ -243,6 +331,12 @@ export default function CashProofReportSection({
                       'Revenue Supported',
                       recon
                         ? `${recon.periods.filter((p) => p.status === 'RECONCILED' || p.status === 'EXPLAINED').length} of ${recon.periods.length} years`
+                        : '—',
+                    ],
+                    [
+                      'Expenses Supported',
+                      expenseRecon
+                        ? `${expenseRecon.periods.filter((p) => p.status === 'RECONCILED' || p.status === 'EXPLAINED').length} of ${expenseRecon.periods.length} years`
                         : '—',
                     ],
                   ].map(([label, value]) => (
@@ -258,6 +352,9 @@ export default function CashProofReportSection({
                 )}
                 {revenueConclusion && (
                   <p style={{ fontSize: '12px', color: '#334155', lineHeight: 1.6, margin: '6px 0 0' }}>{revenueConclusion}</p>
+                )}
+                {expenseConclusion && (
+                  <p style={{ fontSize: '12px', color: '#334155', lineHeight: 1.6, margin: '6px 0 0' }}>{expenseConclusion}</p>
                 )}
                 {taxConclusion && (
                   <p style={{ fontSize: '12px', color: '#334155', lineHeight: 1.6, margin: '6px 0 0' }}>{taxConclusion}</p>
@@ -687,6 +784,116 @@ export default function CashProofReportSection({
               </div>
             )}
 
+            {selections.disbursementsToExpenses && expenseRecon && (
+              <div className="cash-proof-report-section">
+                <div className="cash-proof-section-title" style={sectionTitle}>Disbursements to Expenses</div>
+                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                  <thead>
+                    <tr>
+                      <th style={{ ...th, textAlign: 'left' }} />
+                      {expenseColumns.map((p) => (
+                        <th key={p.key} style={th}>
+                          {p.label}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {expenseRows.map((row) => (
+                      <tr key={row.key}>
+                        <td
+                          style={{
+                            ...td,
+                            textAlign: 'left',
+                            fontWeight: row.emphasis ? 700 : 400,
+                            borderTop: row.topBorder && row.key !== 'openingCash' ? '2px solid #e2e8f0' : undefined,
+                          }}
+                        >
+                          {row.label}
+                        </td>
+                        {expenseColumns.map((p) => (
+                          <td
+                            key={p.key}
+                            style={{
+                              ...td,
+                              fontWeight: row.emphasis ? 700 : 400,
+                              borderTop: row.topBorder && row.key !== 'openingCash' ? '2px solid #e2e8f0' : undefined,
+                            }}
+                          >
+                            {money(row.value(p))}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                    <tr>
+                      <td style={{ ...td, textAlign: 'left' }}>Variance</td>
+                      {expenseColumns.map((p) => (
+                        <td key={p.key} style={td}>
+                          {formatPercent(p.variancePct)}
+                        </td>
+                      ))}
+                    </tr>
+                    <tr>
+                      <td style={{ ...td, textAlign: 'left' }}>Status</td>
+                      {expenseColumns.map((p) => (
+                        <td key={p.key} style={td}>
+                          <span style={badge(REVENUE_STATUS_COLORS[p.status])}>{REVENUE_STATUS_LABELS[p.status]}</span>
+                        </td>
+                      ))}
+                    </tr>
+                  </tbody>
+                </table>
+
+                {usedExpenseCategories.length > 0 && (
+                  <>
+                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#1e293b', margin: '14px 0 6px' }}>
+                      Non-Operating Payments and Adjustments
+                    </div>
+                    <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                      <thead>
+                        <tr>
+                          <th style={{ ...th, textAlign: 'left' }}>Category</th>
+                          {expenseColumns.map((p) => (
+                            <th key={p.key} style={th}>
+                              {p.label}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {usedExpenseCategories.map((c) => (
+                          <tr key={c}>
+                            <td style={{ ...td, textAlign: 'left' }}>{EXPENSE_ADJUSTMENT_CATEGORIES[c].label}</td>
+                            {expenseColumns.map((p) => {
+                              const amount = p.byCategory[c];
+                              return (
+                                <td key={p.key} style={td}>
+                                  {amount ? money(EXPENSE_ADJUSTMENT_CATEGORIES[c].sign * amount) : '—'}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </>
+                )}
+
+                {expenseRecon.periods.some((p) => p.note) && (
+                  <div style={{ marginTop: '12px', display: 'grid', gap: '6px' }}>
+                    {expenseRecon.periods
+                      .filter((p) => p.note)
+                      .map((p) => (
+                        <p key={p.key} style={{ fontSize: '12px', color: '#334155', lineHeight: 1.6, margin: 0 }}>
+                          <strong>{p.label}:</strong> {p.note}
+                        </p>
+                      ))}
+                  </div>
+                )}
+                <p style={{ fontSize: '12px', color: '#334155', lineHeight: 1.6, margin: '10px 0 0' }}>{expenseConclusion}</p>
+              </div>
+            )}
+
             {selections.taxReturns && taxYears.length > 0 && (
               <div className="cash-proof-report-section">
                 <div className="cash-proof-section-title" style={sectionTitle}>Tax Return Revenue</div>
@@ -829,6 +1036,20 @@ export default function CashProofReportSection({
                   year, with differences over {recon?.tolerancePct ?? engagement.revenueTolerancePct}% of reported revenue
                   requiring a documented explanation.
                 </p>
+                {expenseRecon && (
+                  <p style={{ fontSize: '12px', color: '#334155', lineHeight: 1.6, margin: '8px 0 0' }}>
+                    Expenses were tested the same way. Cash paid out of the tested accounts each month was calculated as opening
+                    book cash plus statement deposits less closing book cash. Payments that are not operating costs (transfers
+                    between company accounts, loan principal and interest, owner draws, asset purchases, income and sales tax,
+                    customer funds, and refunds) were removed, operating costs paid from outside the tested accounts were added,
+                    and the result was adjusted for the change in accounts payable
+                    {expenseRows.some((r) => r.key === 'inventory') ? ' and inventory' : ''} to arrive at implied operating costs.
+                    Implied operating costs were compared with cost of goods sold plus operating expenses reported in the books,
+                    excluding interest and depreciation, for each fiscal year, with differences over{' '}
+                    {expenseRecon.tolerancePct}% of reported costs requiring a documented explanation. Reported costs below the
+                    bank payments point to expenses that may be missing or understated, which would overstate earnings.
+                  </p>
+                )}
                 {taxYears.some((y) => y.status !== 'NOT_PROVIDED') && (
                   <p style={{ fontSize: '12px', color: '#334155', lineHeight: 1.6, margin: '8px 0 0' }}>
                     For each complete fiscal year, gross receipts less returns and allowances from the business income tax

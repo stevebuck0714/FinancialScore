@@ -9,6 +9,7 @@ import {
   listCashAccountMappings,
   loadBalanceSheetCashByMonth,
   loadCashBookBalances,
+  loadExpenseBasisByMonth,
   loadRevenueBasisByMonth,
   monthRange,
   resolveLatestFinancialMonth,
@@ -21,6 +22,13 @@ import {
   type RevenueAdjustmentCategory,
   type RevenueReconciliation,
 } from './revenue-reconciliation';
+import {
+  EXPENSE_NOTE_PREFIX,
+  computeExpenseReconciliation,
+  isExpenseAdjustmentCategory,
+  type ExpenseAdjustmentCategory,
+  type ExpenseReconciliation,
+} from './expense-reconciliation';
 import { selectExpansionMonths, selectSampleMonths, type SampleSelectionReason } from './sampling';
 import { scanBankStatements, type StatementScan } from './statement-scan';
 import {
@@ -37,7 +45,12 @@ import type { DetectedStatementAccount } from '@/lib/bank-statements/account-mat
 import { loadDetectedStatementAccounts } from '@/lib/bank-statements/detected-accounts';
 import { computeTieOut, type CashProofSampleStatus, type TieOutResult } from './tie-out';
 import { runTransactionMatch, type TransactionMatchSummary } from './transaction-match-run';
-import { loadBookDepositAdjustments, type BookDepositAdjustment } from './book-deposit-classification';
+import {
+  loadBookDepositAdjustments,
+  loadBookPaymentAdjustments,
+  type BookDepositAdjustment,
+  type BookPaymentAdjustment,
+} from './book-deposit-classification';
 import { bankSuggestionNote, loadBankDepositClassification, type BankDepositSuggestion } from './bank-deposit-classification';
 import {
   SEVERITY_ORDER,
@@ -80,6 +93,8 @@ export type CashProofRevenueAdjustmentView = {
   description: string | null;
   createdAt: string;
 };
+
+export type CashProofExpenseAdjustmentView = Omit<CashProofRevenueAdjustmentView, 'category'> & { category: ExpenseAdjustmentCategory };
 
 export type CashProofSampleView = {
   id: string;
@@ -158,6 +173,10 @@ export type CashProofState = {
     suggestions: Array<BankDepositSuggestion & { added: boolean; note: string }>;
   };
   revenueReconciliation: RevenueReconciliation | null;
+  expenseAdjustments: CashProofExpenseAdjustmentView[];
+  /** Non-operating payments read from the books; `applied` is false until that account-month has statement deposits. */
+  bookPayments: { supported: boolean; adjustments: Array<BookPaymentAdjustment & { applied: boolean }> };
+  expenseReconciliation: ExpenseReconciliation | null;
   /** Complete fiscal years compared with the income tax return. */
   taxReturns: TaxReturnComparison[];
   taxReturnScan: TaxReturnScan | null;
@@ -181,6 +200,7 @@ export type CashProofState = {
     netDifference: number;
     depositMonthsMissing: number;
     revenuePeriodsOpen: number;
+    expensePeriodsOpen: number;
     taxReturnsMissing: number;
     taxReturnPeriodsOpen: number;
     transactionExceptionsOpen: number;
@@ -274,6 +294,7 @@ export async function loadCashProofState(companyId: string): Promise<CashProofSt
     netDifference: 0,
     depositMonthsMissing: 0,
     revenuePeriodsOpen: 0,
+    expensePeriodsOpen: 0,
     taxReturnsMissing: 0,
     taxReturnPeriodsOpen: 0,
     transactionExceptionsOpen: 0,
@@ -290,6 +311,9 @@ export async function loadCashProofState(companyId: string): Promise<CashProofSt
       bookDeposits: { supported: false, adjustments: [] },
       bankDeposits: { adjustments: [], suggestions: [] },
       revenueReconciliation: null,
+      expenseAdjustments: [],
+      bookPayments: { supported: false, adjustments: [] },
+      expenseReconciliation: null,
       taxReturns: [],
       taxReturnScan: null,
       taxReturnDocuments,
@@ -305,9 +329,11 @@ export async function loadCashProofState(companyId: string): Promise<CashProofSt
   }
 
   const months = monthRange(engagement.periodStartMonth, engagement.periodEndMonth);
-  const [balanceSheetCash, revenueBasis, bookDepositResult, bankDepositResult] = await Promise.all([
-    loadBalanceSheetCashByMonth(companyId, engagement.periodStartMonth, engagement.periodEndMonth),
-    loadRevenueBasisByMonth(companyId, shiftMonth(engagement.periodStartMonth, -1), engagement.periodEndMonth),
+  const openingMonth = shiftMonth(engagement.periodStartMonth, -1);
+  const [balanceSheetCash, revenueBasis, expenseBasis, bookDepositResult, bankDepositResult, bookPaymentResult] = await Promise.all([
+    loadBalanceSheetCashByMonth(companyId, openingMonth, engagement.periodEndMonth),
+    loadRevenueBasisByMonth(companyId, openingMonth, engagement.periodEndMonth),
+    loadExpenseBasisByMonth(companyId, openingMonth, engagement.periodEndMonth),
     loadBookDepositAdjustments(
       companyId,
       engagement.bankAccounts.filter((a) => a.included),
@@ -325,6 +351,15 @@ export async function loadCashProofState(companyId: string): Promise<CashProofSt
     ).catch((e) => {
       console.error('Cash proof bank deposit classification failed:', e);
       return { adjustments: [] as BookDepositAdjustment[], suggestions: [] as BankDepositSuggestion[] };
+    }),
+    loadBookPaymentAdjustments(
+      companyId,
+      engagement.bankAccounts.filter((a) => a.included),
+      `${engagement.periodStartMonth}-01`,
+      lastDayOfMonth(engagement.periodEndMonth),
+    ).catch((e) => {
+      console.error('Cash proof book payment classification failed:', e);
+      return { supported: false, adjustments: [] as BookPaymentAdjustment[] };
     }),
   ]);
 
@@ -422,6 +457,7 @@ export async function loadCashProofState(companyId: string): Promise<CashProofSt
       Math.round(counted.reduce((sum, s) => sum + (s.tieOut.difference ?? 0), 0) * 100) / 100,
     depositMonthsMissing: 0,
     revenuePeriodsOpen: 0,
+    expensePeriodsOpen: 0,
     taxReturnsMissing: 0,
     taxReturnPeriodsOpen: 0,
     transactionExceptionsOpen: 0,
@@ -450,15 +486,17 @@ export async function loadCashProofState(companyId: string): Promise<CashProofSt
   summary.transactionExceptionsOpen = transactionExceptions.filter((e) => e.status === 'OPEN').length;
 
   const includedAccounts = accounts.filter((a) => a.included);
-  const revenueAdjustments: CashProofRevenueAdjustmentView[] = engagement.revenueAdjustments.map((r) => ({
+  const handEntries = engagement.revenueAdjustments.map((r) => ({
     id: r.id,
     bankAccountId: r.bankAccountId,
     month: r.month,
-    category: r.category as RevenueAdjustmentCategory,
+    category: r.category,
     amount: r.amount,
     description: r.description,
     createdAt: r.createdAt.toISOString(),
   }));
+  const revenueAdjustments = handEntries.filter((r) => !isExpenseAdjustmentCategory(r.category)) as CashProofRevenueAdjustmentView[];
+  const expenseAdjustments = handEntries.filter((r) => isExpenseAdjustmentCategory(r.category)) as CashProofExpenseAdjustmentView[];
   const appliesTo = (adj: BookDepositAdjustment) => {
     const account = accountById.get(adj.bankAccountId);
     return Boolean(account && !account.depositsCategory && account.deposits[adj.month]);
@@ -506,6 +544,53 @@ export async function loadCashProofState(companyId: string): Promise<CashProofSt
   summary.revenuePeriodsOpen = revenueReconciliation.periods.filter(
     (p) => p.status === 'VARIANCE' || p.status === 'INCOMPLETE',
   ).length;
+
+  // Every payment out of a customer-funds account is client money, so the whole account's outflow is removed.
+  const customerFundsAccounts = includedAccounts.filter((a) => a.depositsCategory === 'CUSTOMER_FUNDS');
+  const customerFundsIds = new Set(customerFundsAccounts.map((a) => a.id));
+  const bookPayments: CashProofState['bookPayments'] = {
+    supported: bookPaymentResult.supported,
+    adjustments: bookPaymentResult.adjustments
+      .filter((adj) => !customerFundsIds.has(adj.bankAccountId))
+      .map((adj) => ({ ...adj, applied: Boolean(accountById.get(adj.bankAccountId)?.deposits[adj.month]) })),
+  };
+  const customerFundsOutflows = customerFundsAccounts.flatMap((a) =>
+    months.flatMap((month) => {
+      const opening = a.balances[shiftMonth(month, -1)]?.value;
+      const closing = a.balances[month]?.value;
+      const deposits = a.deposits[month]?.value;
+      if (opening === undefined || closing === undefined || deposits === undefined) return [];
+      const amount = Math.round((opening + deposits - closing) * 100) / 100;
+      return amount > 0 ? [{ month, category: 'DISB_CUSTOMER_FUNDS', amount }] : [];
+    }),
+  );
+  // The month before the period has no per-account balances; balance-sheet cash stands in, less the
+  // first month's gap between balance-sheet cash and the tested accounts (cash on hand, excluded accounts).
+  const cashByMonth: Record<string, number | null> = Object.fromEntries(months.map((m) => [m, completeness[m]?.bookTotal ?? null]));
+  const firstGap = completeness[months[0]]?.difference;
+  cashByMonth[openingMonth] =
+    openingMonth in balanceSheetCash && firstGap !== null && firstGap !== undefined
+      ? Math.round((balanceSheetCash[openingMonth] + firstGap) * 100) / 100
+      : null;
+  const expenseReconciliation = computeExpenseReconciliation({
+    months,
+    fiscalYearEndMonth: engagement.fiscalYearEndMonth,
+    tolerancePct: engagement.revenueTolerancePct,
+    depositsByMonth: Object.fromEntries(months.map((m) => [m, includedAccounts.map((a) => a.deposits[m]?.value ?? null)])),
+    cashByMonth,
+    adjustments: [
+      ...expenseAdjustments.filter((r) => !r.bankAccountId || includedIds.has(r.bankAccountId)),
+      ...bookPayments.adjustments.filter((a) => a.applied),
+      ...customerFundsOutflows,
+    ],
+    basisByMonth: expenseBasis,
+    periodNotes: Object.fromEntries(
+      Object.entries((engagement.revenuePeriodNotes as Record<string, string> | null) || {})
+        .filter(([key]) => key.startsWith(EXPENSE_NOTE_PREFIX))
+        .map(([key, note]) => [key.slice(EXPENSE_NOTE_PREFIX.length), note]),
+    ),
+  });
+  summary.expensePeriodsOpen = expenseReconciliation.periods.filter((p) => p.status === 'VARIANCE').length;
   const taxReturns = computeTaxReturnComparison(
     revenueReconciliation.periods,
     (engagement.taxReturns as Record<string, TaxReturnEntry> | null) || {},
@@ -537,6 +622,9 @@ export async function loadCashProofState(companyId: string): Promise<CashProofSt
     bookDeposits,
     bankDeposits,
     revenueReconciliation,
+    expenseAdjustments,
+    bookPayments,
+    expenseReconciliation,
     taxReturns,
     taxReturnScan: (engagement.taxReturnScan as unknown as TaxReturnScan | null) ?? null,
     taxReturnDocuments,
@@ -748,6 +836,16 @@ export type CashProofAction =
     }
   | { action: 'delete-revenue-adjustment'; engagementId: string; adjustmentId: string }
   | { action: 'set-revenue-period-note'; engagementId: string; periodKey: string; note: string | null }
+  | {
+      action: 'add-expense-adjustment';
+      engagementId: string;
+      month: string;
+      category: ExpenseAdjustmentCategory;
+      amount: number;
+      bankAccountId?: string | null;
+      description?: string | null;
+    }
+  | { action: 'set-expense-period-note'; engagementId: string; periodKey: string; note: string | null }
   | {
       action: 'set-tax-return';
       engagementId: string;
@@ -1094,12 +1192,17 @@ export async function runCashProofAction(companyId: string, userId: string, inpu
       }
       return;
     }
-    case 'add-revenue-adjustment': {
+    case 'add-revenue-adjustment':
+    case 'add-expense-adjustment': {
       const engagement = await requireEngagement(companyId, input.engagementId);
       if (!MONTH_RE.test(input.month) || input.month < engagement.periodStartMonth || input.month > engagement.periodEndMonth) {
         throw new CashProofError('Month is outside the cash proof period');
       }
-      if (!(input.category in REVENUE_ADJUSTMENT_CATEGORIES)) throw new CashProofError('Choose a category');
+      const validCategory =
+        input.action === 'add-expense-adjustment'
+          ? isExpenseAdjustmentCategory(input.category)
+          : input.category in REVENUE_ADJUSTMENT_CATEGORIES;
+      if (!validCategory) throw new CashProofError('Choose a category');
       const amount = optionalNumber(input.amount);
       if (amount === null || amount <= 0) throw new CashProofError('Amount must be greater than zero');
       const bankAccountId = optionalText(input.bankAccountId, 100);
@@ -1125,10 +1228,12 @@ export async function runCashProofAction(companyId: string, userId: string, inpu
       if (count === 0) throw new CashProofError('Adjustment not found', 404);
       return;
     }
-    case 'set-revenue-period-note': {
+    case 'set-revenue-period-note':
+    case 'set-expense-period-note': {
       const engagement = await requireEngagement(companyId, input.engagementId);
-      const key = String(input.periodKey || '');
-      if (!/^FY\d{4}$/.test(key)) throw new CashProofError('Unknown period');
+      const period = String(input.periodKey || '');
+      if (!/^FY\d{4}$/.test(period)) throw new CashProofError('Unknown period');
+      const key = input.action === 'set-expense-period-note' ? `${EXPENSE_NOTE_PREFIX}${period}` : period;
       const notes = { ...((engagement.revenuePeriodNotes as Record<string, string> | null) || {}) };
       const note = optionalText(input.note, 2000);
       if (note) notes[key] = note;
@@ -1276,6 +1381,12 @@ export async function runCashProofAction(companyId: string, userId: string, inpu
       if (summary.revenuePeriodsOpen > 0) {
         throw new CashProofError(
           `${summary.revenuePeriodsOpen} fiscal period(s) in Deposits to Revenue are not reconciled or explained`,
+          409,
+        );
+      }
+      if (summary.expensePeriodsOpen > 0) {
+        throw new CashProofError(
+          `${summary.expensePeriodsOpen} fiscal period(s) in Disbursements to Expenses differ from reported costs with no explanation`,
           409,
         );
       }

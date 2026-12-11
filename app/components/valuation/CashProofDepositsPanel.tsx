@@ -21,7 +21,7 @@ import { buttonStyle, cardStyle, cardTitleStyle, inputStyle, stickyCol, tdStyle,
 type Money = (value: number | null | undefined) => string;
 type Run = (label: string, body: Record<string, unknown>) => Promise<boolean>;
 
-function RevenueStatusBadge({ status }: { status: RevenueReconciliationPeriod['status'] }) {
+export function RevenueStatusBadge({ status }: { status: RevenueReconciliationPeriod['status'] }) {
   const c = REVENUE_STATUS_COLORS[status];
   return (
     <span
@@ -46,11 +46,12 @@ const subHeading: CSSProperties = { ...cardTitleStyle, fontSize: '13px', marginB
 const linkButton: CSSProperties = { background: 'none', border: 'none', padding: 0, color: '#2751d0', cursor: 'pointer', fontSize: '12px' };
 const shortDate = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}/${iso.slice(0, 4)}`;
 
-type AutoAdjustment = CashProofResponse['bookDeposits']['adjustments'][number];
+type AutoAdjustment = Omit<CashProofResponse['bookDeposits']['adjustments'][number], 'category'> & { category: string };
 
-/** Non-revenue deposits found automatically, one row per account-month and category, expandable to its transactions. */
-function AutoAdjustmentsTable({
+/** Adjustments found automatically, one row per account-month and category, expandable to its transactions. */
+export function AutoAdjustmentsTable({
   adjustments,
+  categories = REVENUE_ADJUSTMENT_CATEGORIES,
   emptyText,
   reasonLabel,
   showType,
@@ -58,6 +59,7 @@ function AutoAdjustmentsTable({
   money,
 }: {
   adjustments: AutoAdjustment[];
+  categories?: Record<string, { label: string; sign: number }>;
   emptyText: string;
   reasonLabel: string;
   showType: boolean;
@@ -81,7 +83,7 @@ function AutoAdjustmentsTable({
         </thead>
         <tbody>
           {[...adjustments].reverse().map((adj) => {
-            const def = REVENUE_ADJUSTMENT_CATEGORIES[adj.category];
+            const def = categories[adj.category];
             const key = `${adj.bankAccountId}|${adj.month}|${adj.category}`;
             const open = openKey === key;
             return (

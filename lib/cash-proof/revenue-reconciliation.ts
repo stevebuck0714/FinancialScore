@@ -94,7 +94,7 @@ export function fiscalYearOf(month: string, fiscalYearEndMonth: number): number 
   return m > fiscalYearEndMonth ? y + 1 : y;
 }
 
-function prevMonth(month: string): string {
+export function prevMonth(month: string): string {
   const [y, m] = month.split('-').map(Number);
   return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
 }
@@ -243,23 +243,27 @@ export function computeRevenueReconciliation(input: {
     };
   };
 
+  const periods = fiscalPeriodGroups(months, fiscalYearEndMonth).map((g) => rollUp(g.key, g.label, g.months, g.complete));
+  const total = rollUp('TOTAL', 'Review Period Total', months, true);
+
+  return { months: monthLines, periods, total, tolerancePct };
+}
+
+/** Review-period months grouped by fiscal year, labelled the way both cash proof reconciliations show them. */
+export function fiscalPeriodGroups(months: string[], fiscalYearEndMonth: number) {
   const groups = new Map<number, string[]>();
   for (const month of months) {
     const fy = fiscalYearOf(month, fiscalYearEndMonth);
     if (!groups.has(fy)) groups.set(fy, []);
     groups.get(fy)!.push(month);
   }
-  const periods: RevenueReconciliationPeriod[] = [];
   const fyKeys = [...groups.keys()].sort((a, b) => a - b);
-  fyKeys.forEach((fy, idx) => {
+  return fyKeys.map((fy, idx) => {
     const groupMonths = groups.get(fy)!;
     const complete = groupMonths.length === 12;
     const range = `${monthShort(groupMonths[0])} – ${monthShort(groupMonths[groupMonths.length - 1])}`;
     let label = `FY${fy}`;
     if (!complete) label = idx === fyKeys.length - 1 ? `FY${fy} YTD (${range})` : `FY${fy} partial (${range})`;
-    periods.push(rollUp(`FY${fy}`, label, groupMonths, complete));
+    return { key: `FY${fy}`, label, months: groupMonths, complete };
   });
-  const total = rollUp('TOTAL', 'Review Period Total', months, true);
-
-  return { months: monthLines, periods, total, tolerancePct };
 }

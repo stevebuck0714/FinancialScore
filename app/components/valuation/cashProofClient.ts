@@ -2,6 +2,7 @@ import type { CashProofState, CashProofTransactionMatchView, TransactionExceptio
 import type { TransactionExceptionSeverity } from '@/lib/cash-proof/transaction-match';
 import type { CashProofSampleStatus } from '@/lib/cash-proof/tie-out';
 import type { RevenueReconciliationLine, RevenueReconciliationStatus } from '@/lib/cash-proof/revenue-reconciliation';
+import type { ExpenseReconciliationLine } from '@/lib/cash-proof/expense-reconciliation';
 import type { StatementScanStatus } from '@/lib/cash-proof/statement-scan';
 import type { TaxReturnStatus } from '@/lib/cash-proof/tax-return';
 import type { TaxReturnScanStatus } from '@/lib/cash-proof/tax-return-scan';
@@ -109,6 +110,32 @@ export function reconciliationRows(lines: RevenueReconciliationLine[]): Reconcil
     { key: 'difference', label: 'Difference (Reported − Implied)', value: (l) => l.difference, emphasis: true },
   ];
   return rows.filter((r): r is ReconciliationRow => r !== null);
+}
+
+export type ExpenseReconciliationRow = Omit<ReconciliationRow, 'value'> & {
+  value: (line: ExpenseReconciliationLine) => number | null;
+};
+
+/** Disbursements-to-expenses lines; the inventory row only appears when the company carries inventory. */
+export function expenseReconciliationRows(lines: ExpenseReconciliationLine[]): ExpenseReconciliationRow[] {
+  const hasInventory = lines.some((l) => (l.inventoryChange ?? 0) !== 0);
+  const rows: Array<ExpenseReconciliationRow | null> = [
+    { key: 'openingCash', label: 'Opening Cash', value: (l) => l.openingCash, topBorder: true },
+    { key: 'bankDeposits', label: 'Add: Total Bank Deposits', value: (l) => l.bankDeposits },
+    { key: 'closingCash', label: 'Less: Closing Cash', value: (l) => (l.closingCash === null ? null : -l.closingCash) },
+    { key: 'disbursements', label: 'Total Cash Disbursements', value: (l) => l.disbursements, emphasis: true },
+    { key: 'nonOperating', label: 'Less: Non-Operating Payments', value: (l) => -l.nonOperating },
+    { key: 'addBacks', label: 'Add: Costs Paid Outside the Accounts', value: (l) => l.addBacks },
+    { key: 'operating', label: 'Operating Disbursements', value: (l) => l.operatingDisbursements, emphasis: true },
+    { key: 'payables', label: 'Change in Accounts Payable', value: (l) => l.payablesChange },
+    hasInventory
+      ? { key: 'inventory', label: 'Less: Change in Inventory', value: (l) => (l.inventoryChange === null ? null : -l.inventoryChange) }
+      : null,
+    { key: 'implied', label: 'Implied Operating Costs', value: (l) => l.impliedCosts, emphasis: true, topBorder: true },
+    { key: 'reported', label: 'Reported Operating Costs', value: (l) => l.reportedCosts },
+    { key: 'difference', label: 'Difference (Reported − Implied)', value: (l) => l.difference, emphasis: true },
+  ];
+  return rows.filter((r): r is ExpenseReconciliationRow => r !== null);
 }
 
 export function formatPercent(value: number | null | undefined) {

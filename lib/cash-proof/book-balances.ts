@@ -8,6 +8,7 @@ import {
   type MonthlyByAccount,
 } from '@/lib/sde/account-monthly-sources';
 import type { RevenueBasis } from './revenue-reconciliation';
+import type { ExpenseBasis } from './expense-reconciliation';
 
 export type BookBalanceSource = 'qbo_reports' | 'gl_anchor' | 'trial_balance' | 'manual';
 
@@ -313,6 +314,38 @@ export async function loadRevenueBasisByMonth(
       receivables: Number(row.receivables) || 0,
       contractAssets: Number(row.contractAssets) || 0,
       contractLiabilities: Number(row.contractLiabilities) || 0,
+    };
+  }
+  return out;
+}
+
+/** `expense` includes interest and depreciation/amortization, which are not cash operating costs. */
+export async function loadExpenseBasisByMonth(
+  companyId: string,
+  startMonth: string,
+  endMonth: string,
+): Promise<Record<string, ExpenseBasis>> {
+  const rows = await withPrismaReconnectRetry(
+    () => prisma.$queryRaw<Array<{ ym: string; operatingCosts: number; payables: number; inventory: number }>>`
+      SELECT DISTINCT ON (date_trunc('month', mf."monthDate"))
+             to_char(date_trunc('month', mf."monthDate"), 'YYYY-MM') AS ym,
+             (mf."cogsTotal" + mf."expense" - mf."interestExpense" - mf."depreciationAmortization")::float8 AS "operatingCosts",
+             mf."ap"::float8 AS payables,
+             mf."inventory"::float8 AS inventory
+      FROM "MonthlyFinancial" mf
+      WHERE mf."companyId" = ${companyId}
+        AND mf."monthDate" >= ${new Date(`${startMonth}-01T00:00:00.000Z`)}
+        AND mf."monthDate" <= ${monthEndDate(endMonth)}
+      ORDER BY date_trunc('month', mf."monthDate"), mf."createdAt" DESC
+    `,
+    'cash-proof.expenseBasis',
+  );
+  const out: Record<string, ExpenseBasis> = {};
+  for (const row of rows) {
+    out[row.ym] = {
+      operatingCosts: Number(row.operatingCosts) || 0,
+      payables: Number(row.payables) || 0,
+      inventory: Number(row.inventory) || 0,
     };
   }
   return out;

@@ -1913,6 +1913,7 @@ function FinancialScorePage() {
     qoeCash_tieOutDetail: true,
     qoeCash_exceptions: true,
     qoeCash_depositsToRevenue: true,
+    qoeCash_disbursementsToExpenses: true,
     qoeCash_taxReturns: true,
     qoeCash_methodology: true,
     ebitda_revenueQuality: true,
@@ -7114,6 +7115,7 @@ function FinancialScorePage() {
       
       setSiteAdminBusinessesLoading(true);
       setSiteAdminLoadError(null);
+      let loggingOut = false;
       try {
         let consultantsData: any = null;
         let lastError: unknown = null;
@@ -7124,6 +7126,8 @@ function FinancialScorePage() {
             break;
           } catch (error) {
             lastError = error;
+            const status = error instanceof ApiError ? error.status : 0;
+            if (status === 401 || status === 403) break;
             if (attempt < attempts - 1) {
               await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** attempt));
             }
@@ -7136,9 +7140,11 @@ function FinancialScorePage() {
           if (status === 401 || status === 403) {
             const session = await nextAuthGetSession().catch(() => null);
             if (!session || (session as any)?.user?.mfaPending) {
+              loggingOut = true;
               void handleLogout('inactivity');
               return;
             }
+            throw new Error('Your account does not have access to the consultant list. Refresh the page or sign in again.');
           }
           throw lastError || new Error('Failed to load consultants');
         }
@@ -7176,7 +7182,7 @@ function FinancialScorePage() {
           setSiteAdminLoadError(error instanceof Error && error.message ? error.message : 'Request failed');
         }
       } finally {
-        if (!cancelled) setSiteAdminBusinessesLoading(false);
+        if (!cancelled && !loggingOut) setSiteAdminBusinessesLoading(false);
       }
     };
     
@@ -12659,6 +12665,7 @@ function FinancialScorePage() {
           { key: 'qoeCash_tieOutDetail', label: 'Tie-Out Detail' },
           { key: 'qoeCash_exceptions', label: 'Exceptions' },
           { key: 'qoeCash_depositsToRevenue', label: 'Deposits to Revenue' },
+          { key: 'qoeCash_disbursementsToExpenses', label: 'Disbursements to Expenses' },
           { key: 'qoeCash_taxReturns', label: 'Tax Return Revenue' },
           { key: 'qoeCash_methodology', label: 'Methodology' },
         ],
@@ -23176,6 +23183,7 @@ function FinancialScorePage() {
                   tieOutDetail: !!valuationBuilderSelections.qoeCash_tieOutDetail,
                   exceptions: !!valuationBuilderSelections.qoeCash_exceptions,
                   depositsToRevenue: valuationBuilderSelections.qoeCash_depositsToRevenue !== false,
+                  disbursementsToExpenses: valuationBuilderSelections.qoeCash_disbursementsToExpenses !== false,
                   taxReturns: valuationBuilderSelections.qoeCash_taxReturns !== false,
                   methodology: !!valuationBuilderSelections.qoeCash_methodology,
                 }}

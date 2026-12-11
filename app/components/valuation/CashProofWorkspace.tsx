@@ -15,6 +15,7 @@ import {
 } from './cashProofClient';
 import { buttonStyle, cardStyle, cardTitleStyle, inputStyle, stickyCol, tdStyle, thStyle } from './cashProofStyles';
 import CashProofDepositsPanel from './CashProofDepositsPanel';
+import CashProofExpensesPanel from './CashProofExpensesPanel';
 import CashProofStatementScanCard from './CashProofStatementScanCard';
 import CashProofTaxReturnCard from './CashProofTaxReturnCard';
 import CashProofTransactionMatchCard from './CashProofTransactionMatchCard';
@@ -354,6 +355,7 @@ export default function CashProofWorkspace({
   const summary = data!.summary;
   const outstanding = summary.requested + summary.received;
   const revenuePeriods = data?.revenueReconciliation?.periods || [];
+  const expensePeriods = data?.expenseReconciliation?.periods || [];
   const taxYears = data?.taxReturns || [];
   const docName = (id: string | null) =>
     (id && data?.bankStatementDocuments.find((d) => d.id === id)?.originalFileName) || null;
@@ -377,6 +379,11 @@ export default function CashProofWorkspace({
       alert: revenuePeriods.some((p) => p.status === 'VARIANCE'),
     },
     {
+      label: 'Disbursements to Expenses',
+      value: `${expensePeriods.filter((p) => p.status === 'RECONCILED' || p.status === 'EXPLAINED').length} of ${expensePeriods.length} years`,
+      alert: expensePeriods.some((p) => p.status === 'VARIANCE'),
+    },
+    {
       label: 'Tax Return Revenue',
       value: `${taxYears.filter((y) => y.status === 'RECONCILED' || y.status === 'EXPLAINED').length} of ${taxYears.length} years`,
       alert: taxYears.some((y) => y.status === 'VARIANCE'),
@@ -388,7 +395,7 @@ export default function CashProofWorkspace({
       <div style={cardStyle}>
         {header}
         {error && <div style={{ marginTop: '12px', color: '#b91c1c', fontSize: '12px' }}>{error}</div>}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, minmax(0, 1fr))', gap: '10px', marginTop: '14px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(9, minmax(0, 1fr))', gap: '10px', marginTop: '14px' }}>
           {metricCards.map((card) => (
             <div
               key={card.label}
@@ -949,6 +956,8 @@ export default function CashProofWorkspace({
           requestAnimationFrame(() => samplePanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
         }}
       />
+
+      <CashProofExpensesPanel data={data!} canEdit={canEdit} busy={busy} run={run} money={money} />
 
       {data!.revenueReconciliation && (
         <CashProofTaxReturnCard data={data!} canEdit={canEdit} busy={busy} run={run} money={money} />

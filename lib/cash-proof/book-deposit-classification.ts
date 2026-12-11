@@ -5,6 +5,7 @@ import { buildQbdAccountMap, qbdAccountKey } from '@/lib/real-estate/qbd-account
 import { QBO_GL_SOURCE_PLATFORM } from '@/lib/quickbooks-online/general-ledger-sync';
 import { utcMidnightForEstDate } from '@/lib/time/eastern';
 import { REVENUE_ADJUSTMENT_CATEGORIES, type RevenueAdjustmentCategory } from './revenue-reconciliation';
+import type { ExpenseAdjustmentCategory } from './expense-reconciliation';
 
 export type BookDepositTransaction = {
   date: string;
@@ -14,13 +15,24 @@ export type BookDepositTransaction = {
   amount: number;
 };
 
-/** Non-revenue deposits and netted fees for one account-month and category, read from the books. */
-export type BookDepositAdjustment = {
+/** One account-month and category of classified bank activity, read from the books. */
+export type BookAdjustment<C extends string> = {
   bankAccountId: string;
   month: string;
-  category: RevenueAdjustmentCategory;
+  category: C;
   amount: number;
   transactions: BookDepositTransaction[];
+};
+
+/** Non-revenue deposits and netted fees for one account-month and category, read from the books. */
+export type BookDepositAdjustment = BookAdjustment<RevenueAdjustmentCategory>;
+
+/** Non-operating payments for one account-month and category, read from the books. */
+export type BookPaymentAdjustment = BookAdjustment<ExpenseAdjustmentCategory>;
+
+export type BookPaymentClassification = {
+  supported: boolean;
+  adjustments: BookPaymentAdjustment[];
 };
 
 export type BookDepositClassification = {
@@ -151,6 +163,77 @@ function adjustmentsFromDeposits(deposits: Deposit[], proofIds: Set<string>): Bo
   return { supported: true, adjustments, covered };
 }
 
+const INTEREST = /\binterest\b/i;
+const INCOME_TAX = /income tax|federal tax|state tax|franchise tax/i;
+
+/**
+ * What the account a payment was posted against says about the money.
+ * Null means an operating cost (expenses, cost of goods sold, payables, credit cards, inventory, prepaids).
+ */
+function classifyDebit(offset: { accountId: string; name: string; type: string; category: string }, proofSourceIds: Set<string>): ExpenseAdjustmentCategory | null {
+  const { name, type, category } = offset;
+  if (CASH_ON_HAND.test(name)) return null;
+  if (proofSourceIds.has(offset.accountId)) return 'DISB_TRANSFER_OUT';
+  switch (type) {
+    case 'bank':
+      return 'DISB_TRANSFER_OUT';
+    case 'expense':
+    case 'cost of goods sold':
+    case 'other expense':
+      if (INTEREST.test(name)) return 'DISB_LOAN_PAYMENTS';
+      if (INCOME_TAX.test(name)) return 'DISB_INCOME_TAXES';
+      return null;
+    case 'income':
+    case 'accounts receivable':
+      return 'DISB_CUSTOMER_REFUNDS';
+    case 'equity':
+      return 'DISB_OWNER_DRAWS';
+    case 'long term liability':
+      return 'DISB_LOAN_PAYMENTS';
+    case 'other current liability':
+      if (/sales tax|\bgst\b|\bhst\b|\bvat\b/i.test(name)) return 'DISB_SALES_TAX';
+      if (INCOME_TAX.test(name)) return 'DISB_INCOME_TAXES';
+      if (/loan|line of credit|\bloc\b|note payable|eidl|\bppp\b|financ/i.test(name)) return 'DISB_LOAN_PAYMENTS';
+      if (/escrow|trust|client funds/i.test(name)) return 'DISB_CUSTOMER_FUNDS';
+      return null;
+    case 'fixed asset':
+    case 'other asset':
+      return 'DISB_ASSET_PURCHASES';
+    case 'other current asset':
+      if (/loan|note receivable|due from|shareholder|officer|owner|employee advance/i.test(name)) return 'DISB_LOANS_TO_OTHERS';
+      return null;
+  }
+  if (category === 'equity') return 'DISB_OWNER_DRAWS';
+  return null;
+}
+
+/** Classifies each payment by its offsetting debits; anything not classified is an operating cost. */
+function adjustmentsFromPayments(payments: Deposit[], proofIds: Set<string>): BookPaymentAdjustment[] {
+  const byKey = new Map<string, BookPaymentAdjustment>();
+  for (const p of payments) {
+    const month = p.date.slice(0, 7);
+    const debits = p.offsets
+      .filter((o) => o.amount > 0)
+      .map((o) => ({ category: classifyDebit(o, proofIds), amount: o.amount, account: o.name }))
+      .filter((d): d is { category: ExpenseAdjustmentCategory; amount: number; account: string } => d.category !== null);
+    const nonOperating = debits.reduce((s, d) => s + d.amount, 0);
+    // Non-operating cannot exceed what left the bank.
+    const scale = nonOperating > p.amount && nonOperating > 0 ? p.amount / nonOperating : 1;
+    for (const d of debits) {
+      const amount = round2(d.amount * scale);
+      if (amount < 0.005) continue;
+      const key = `${p.bankAccountId}|${month}|${d.category}`;
+      const a = byKey.get(key) ?? { bankAccountId: p.bankAccountId, month, category: d.category, amount: 0, transactions: [] };
+      a.amount += amount;
+      a.transactions.push({ date: p.date, type: p.type, description: p.description, offsetAccount: d.account, amount });
+      byKey.set(key, a);
+    }
+  }
+  return [...byKey.values()]
+    .map((a) => ({ ...a, amount: round2(a.amount), transactions: a.transactions.sort((x, y) => x.date.localeCompare(y.date)) }))
+    .sort((a, b) => a.month.localeCompare(b.month) || a.bankAccountId.localeCompare(b.bankAccountId) || a.category.localeCompare(b.category));
+}
+
 type ProofAccount = { id: string; accountName: string; sourceAccountId: string | null };
 
 /**
@@ -164,20 +247,55 @@ export async function loadBookDepositAdjustments(
   startDate: string,
   endDate: string,
 ): Promise<BookDepositClassification> {
-  const company = await prisma.company.findUnique({ where: { id: companyId }, select: { accountingSystem: true } });
-  const system = String(company?.accountingSystem || '').toUpperCase();
-  if (isQuickBooksDesktopFamily(company?.accountingSystem)) return loadQbdDeposits(companyId, accounts, startDate, endDate);
-  if (system !== 'QUICKBOOKS') return { supported: false, adjustments: [], covered: [] };
-  return loadQboDeposits(companyId, accounts, startDate, endDate);
+  const read = await readBookBankActivity(companyId, accounts, startDate, endDate, 1);
+  if (!read) return { supported: false, adjustments: [], covered: [] };
+  return adjustmentsFromDeposits(read.transactions, read.proofIds);
 }
 
-async function loadQboDeposits(companyId: string, accounts: ProofAccount[], startDate: string, endDate: string): Promise<BookDepositClassification> {
+/**
+ * Reads every payment out of the proof's bank accounts from the General Ledger and classifies it by the
+ * account it was posted against: transfers, debt service, owner draws, asset purchases, and taxes are not
+ * operating costs. Payments posted to expense, cost of goods sold, payables, or a credit card stay in.
+ */
+export async function loadBookPaymentAdjustments(
+  companyId: string,
+  accounts: ProofAccount[],
+  startDate: string,
+  endDate: string,
+): Promise<BookPaymentClassification> {
+  const read = await readBookBankActivity(companyId, accounts, startDate, endDate, -1);
+  if (!read) return { supported: false, adjustments: [] };
+  return { supported: true, adjustments: adjustmentsFromPayments(read.transactions, read.proofIds) };
+}
+
+/** Null when the books do not show the other side of each bank transaction. Amounts are positive in both directions. */
+async function readBookBankActivity(
+  companyId: string,
+  accounts: ProofAccount[],
+  startDate: string,
+  endDate: string,
+  direction: 1 | -1,
+): Promise<{ transactions: Deposit[]; proofIds: Set<string> } | null> {
+  const company = await prisma.company.findUnique({ where: { id: companyId }, select: { accountingSystem: true } });
+  const system = String(company?.accountingSystem || '').toUpperCase();
+  if (isQuickBooksDesktopFamily(company?.accountingSystem)) return readQbdBankActivity(companyId, accounts, startDate, endDate, direction);
+  if (system !== 'QUICKBOOKS') return null;
+  return readQboBankActivity(companyId, accounts, startDate, endDate, direction);
+}
+
+async function readQboBankActivity(
+  companyId: string,
+  accounts: ProofAccount[],
+  startDate: string,
+  endDate: string,
+  direction: 1 | -1,
+): Promise<{ transactions: Deposit[]; proofIds: Set<string> }> {
   const accountIdBySource = new Map<string, string>();
   for (const a of accounts) {
     const source = String(a.sourceAccountId || '').trim();
     if (source && !accountIdBySource.has(source)) accountIdBySource.set(source, a.id);
   }
-  if (accountIdBySource.size === 0) return { supported: true, adjustments: [], covered: [] };
+  if (accountIdBySource.size === 0) return { transactions: [], proofIds: new Set() };
   const sourceIds = [...accountIdBySource.keys()];
   const start = utcMidnightForEstDate(startDate);
   const end = utcMidnightForEstDate(endDate);
@@ -191,7 +309,7 @@ async function loadQboDeposits(companyId: string, accounts: ProofAccount[], star
         AND "sourcePlatform" = ${QBO_GL_SOURCE_PLATFORM}
         AND "accountId" = ANY(${sourceIds}::text[])
         AND "transDate" >= ${start} AND "transDate" <= ${end}
-        AND "signedAmount" > 0
+        AND sign("signedAmount")::int = ${direction}
         AND "transNum" IS NOT NULL
     )
     SELECT b."accountId" AS "bankSourceId", b.txn, b.id AS "bankLineId", b."transDate",
@@ -222,7 +340,7 @@ async function loadQboDeposits(companyId: string, accounts: ProofAccount[], star
     date: first.transDate.toISOString().slice(0, 10),
     type: String(first.txnType || '').trim(),
     description: String(first.description || '').trim(),
-    amount: [...bankLines.values()].reduce((s, v) => s + v, 0),
+    amount: Math.abs([...bankLines.values()].reduce((s, v) => s + v, 0)),
     offsets: [...offsets.values()].map((o) => ({
       accountId: o.offsetAccountId,
       name: String(o.offsetAccountName || o.offsetAccountId),
@@ -231,7 +349,7 @@ async function loadQboDeposits(companyId: string, accounts: ProofAccount[], star
       amount: Number(o.offsetAmount) || 0,
     })),
   }));
-  return adjustmentsFromDeposits(deposits, new Set(sourceIds));
+  return { transactions: deposits, proofIds: new Set(sourceIds) };
 }
 
 /** QuickBooks Desktop account types, in the wording the QuickBooks Online rules use. */
@@ -258,7 +376,13 @@ const QBD_TYPES: Record<string, string> = {
  * the Split column; a "-SPLIT-" deposit is joined to the other rows with the same date, type, number, and
  * name, and only used when exactly one deposit has that signature and its lines balance.
  */
-async function loadQbdDeposits(companyId: string, accounts: ProofAccount[], startDate: string, endDate: string): Promise<BookDepositClassification> {
+async function readQbdBankActivity(
+  companyId: string,
+  accounts: ProofAccount[],
+  startDate: string,
+  endDate: string,
+  direction: 1 | -1,
+): Promise<{ transactions: Deposit[]; proofIds: Set<string> }> {
   const [accountRows, detailRows] = await Promise.all([
     loadQbdAccountRows(companyId),
     loadQbdGeneralLedgerDetailRows(companyId, startDate, endDate),
@@ -272,7 +396,7 @@ async function loadQbdDeposits(companyId: string, accounts: ProofAccount[], star
       (source && list.find((q) => q.listId === source || q.accountNumber === source)) || qbdAccounts.get(qbdAccountKey(a.accountName));
     if (match && !proofIdByKey.has(match.key)) proofIdByKey.set(match.key, a.id);
   }
-  if (proofIdByKey.size === 0) return { supported: true, adjustments: [], covered: [] };
+  if (proofIdByKey.size === 0) return { transactions: [], proofIds: new Set() };
 
   const offsetFor = (accountName: string, amount: number): Offset => {
     const key = qbdAccountKey(accountName);
@@ -287,8 +411,8 @@ async function loadQbdDeposits(companyId: string, accounts: ProofAccount[], star
   const deposits: Deposit[] = [];
   for (const r of detailRows) {
     const bankAccountId = proofIdByKey.get(qbdAccountKey(r.account));
-    if (!bankAccountId || r.amount <= 0) continue;
-    const base = { bankAccountId, date: r.txnDate, type: r.txnType, description: [r.name, r.memo].filter(Boolean).join(' - '), amount: r.amount };
+    if (!bankAccountId || r.amount * direction <= 0) continue;
+    const base = { bankAccountId, date: r.txnDate, type: r.txnType, description: [r.name, r.memo].filter(Boolean).join(' - '), amount: Math.abs(r.amount) };
     if (r.split && r.split !== '-SPLIT-') {
       deposits.push({ ...base, offsets: [offsetFor(r.split, -r.amount)] });
       continue;
@@ -299,5 +423,5 @@ async function loadQbdDeposits(companyId: string, accounts: ProofAccount[], star
     const balances = Math.abs(others.reduce((s, g) => s + g.amount, 0) + r.amount) <= 0.01;
     deposits.push({ ...base, offsets: sameAccount.length === 1 && balances ? others.map((g) => offsetFor(g.account, g.amount)) : [] });
   }
-  return adjustmentsFromDeposits(deposits, new Set(proofIdByKey.keys()));
+  return { transactions: deposits, proofIds: new Set(proofIdByKey.keys()) };
 }
