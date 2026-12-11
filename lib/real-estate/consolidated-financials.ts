@@ -146,7 +146,8 @@ const TYPE_FIELD: Record<string, string> = {
 const SKIP_TARGETS = new Set(['ignored', 'ignore', 'unmapped', 'skip', 'exclude', 'excluded']);
 const INTERCOMPANY_ACCOUNT = /due\s*to\s*\/\s*from\s*sln|due\s+(to|from)\s+sln|nusbaum/i;
 const CONTRIBUTED_LAND_ACCOUNT = /land\s+contributions?\b/i;
-const ACCUMULATED_ACCOUNT = /accumulated\s+(depreciation|amortization)|accum\.?\s*(depr|amort)|\baccum(ulated)?\b.*\bamortization\b/i;const LOAN_FEE_ACCOUNT = /loan\s+(fees?|costs?)|financing\s+(fees?|costs?)|debt\s+issuance|loan\s+closing\s+costs?/i;
+const ACCUMULATED_ACCOUNT = /accumulated\s+(depreciation|amortization)|accum\.?\s*(depr|amort)|\baccum(ulated)?\b.*\bamortization\b/i;
+const LOAN_FEE_ACCOUNT = /loan\s+(fees?|costs?)|financing\s+(fees?|costs?)|debt\s+issuance|loan\s+closing\s+costs?/i;
 const NON_DEPRECIABLE_PROPERTY = /escrow|reserve|deposit/i;
 const PROPERTY_TAX_ACCOUNT = /real\s+estate\s+tax|property\s+tax/i;
 // SLN's balance sheet varies month to month and sometimes repeats owner-level
