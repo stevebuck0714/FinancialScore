@@ -1,6 +1,7 @@
 import { getSdeSectorBenchmarks } from './sde-sector-benchmarks';
 import { calculateEbitda } from '@/lib/financial/ebitda';
 import { calculateOperatingWorkingCapital } from '@/lib/financial/operating-working-capital';
+import { buildDepreciationSplitter, maintenanceCapexFromTtm } from '@/lib/financial/depreciation-split';
 
 export type SdeRecommendationPriority = 'High' | 'Medium' | 'Low';
 export type SdeRecommendationModule = 'Revenue Quality' | 'Working Capital' | 'Cash Flow Quality';
@@ -164,7 +165,10 @@ export function computeSdeRecommendationsFromMonthly(
     });
   const sectorBenchmarks = getSdeSectorBenchmarks(context?.industrySectorCategory || null);
 
-  const recent24 = rows.slice(-24).map((row, idx) => ({
+  const splitDepreciation = buildDepreciationSplitter(rows);
+  const recent24 = rows.slice(-24).map((row, idx) => {
+    const { depreciation: depreciationOnly, amortization } = splitDepreciation(row);
+    return {
     month: monthLabel(row, idx),
     revenue: toNumber(row.revenue),
     cogs: toNumber(row.cogsTotal),
@@ -177,9 +181,11 @@ export function computeSdeRecommendationsFromMonthly(
     stateIncomeTaxes: toNumber(row.stateIncomeTaxes),
     federalIncomeTaxes: toNumber(row.federalIncomeTaxes),
     interest: toNumber(row.interestExpense),
-    depreciation: toNumber(row.depreciationAmortization),
+    depreciation: depreciationOnly + amortization,
+    depreciationOnly,
     fixedAssets: toNumber(row.fixedAssets),
-  }));
+    };
+  });
 
   const revenueSeries = recent24.map((row, idx) => {
     const priorAr = idx > 0 ? recent24[idx - 1].ar : row.ar;
@@ -290,6 +296,7 @@ export function computeSdeRecommendationsFromMonthly(
       ebitda,
       capex,
       depreciation: row.depreciation,
+      depreciationOnly: row.depreciationOnly,
       operatingCashFlow,
       freeCashFlow,
       cashConversionPct,
@@ -300,10 +307,11 @@ export function computeSdeRecommendationsFromMonthly(
   const ttmEbitda = cfLast12.reduce((sum, row) => sum + row.ebitda, 0);
   const ttmOperatingCashFlow = cfLast12.reduce((sum, row) => sum + row.operatingCashFlow, 0);
   const ttmOperatingCashFlowPrev = cfPrev12.reduce((sum, row) => sum + row.operatingCashFlow, 0);
-  const ttmReportedCapex = cfLast12.reduce((sum, row) => sum + row.capex, 0);
-  const ttmDepreciation = cfLast12.reduce((sum, row) => sum + row.depreciation, 0);
-  const maintenanceCapexEstimate = Math.max(ttmDepreciation, ttmReportedCapex);
-  const capexGap = maintenanceCapexEstimate - ttmReportedCapex;
+  const ttmDepreciation = cfLast12.reduce((sum, row) => sum + row.depreciationOnly, 0);
+  const { maintenanceCapexEstimate, capexGap } = maintenanceCapexFromTtm(
+    ttmDepreciation,
+    cfLast12.reduce((sum, row) => sum + row.capex, 0),
+  );
   const cashConversionPct = ttmEbitda !== 0 ? (ttmOperatingCashFlow / ttmEbitda) * 100 : 0;
   const fcfDurabilityPct = ttmEbitda !== 0 ? ((ttmOperatingCashFlow - maintenanceCapexEstimate) / ttmEbitda) * 100 : 0;
   const cashConversionTrend = avg(cfLast12.map((row) => row.cashConversionPct)) - avg(cfPrev12.map((row) => row.cashConversionPct));

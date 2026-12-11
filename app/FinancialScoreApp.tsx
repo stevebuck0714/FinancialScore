@@ -52,6 +52,7 @@ import { requiresInitialPasswordChange } from '@/lib/auth/initial-password';
 import { calculateEbitda } from '@/lib/financial/ebitda';
 import { buildCashFlowMetricInsights, buildCashFlowMetricSeries } from '@/lib/financial/cash-flow-metrics';
 import { calculateOperatingWorkingCapital } from '@/lib/financial/operating-working-capital';
+import { buildDepreciationSplitter, maintenanceCapexFromTtm } from '@/lib/financial/depreciation-split';
 import CombinedEntityFinancialStatements from '@/app/components/financial/CombinedEntityFinancialStatements';
 
 const PERFORMANCE_ANALYSIS_TABS = [
@@ -181,6 +182,13 @@ import {
 import type { SdeExecutiveFinancialSummary, SdeExecutiveSummary, SdeRecommendation } from '@/lib/sde-recommendations';
 import { buildSdeValuationPreviewModel } from '@/lib/sde-valuation-preview-model';
 import { accountsByLineFromApi, buildQoeAdjustmentSummary } from '@/lib/sde/qoe-adjustment-summary';
+import { REVENUE_QUALITY_FLAG_DETAILS, REVENUE_QUALITY_METRIC_DETAILS } from '@/lib/sde/revenue-quality-explanations';
+import { CUSTOMER_QUALITY_FLAG_DETAILS, CUSTOMER_QUALITY_METRIC_DETAILS } from '@/lib/sde/customer-quality-explanations';
+import { CASH_FLOW_QUALITY_FLAG_DETAILS, CASH_FLOW_QUALITY_METRIC_DETAILS } from '@/lib/sde/cash-flow-quality-explanations';
+import CustomerQualityBenchmarkComparison from '@/app/components/valuation/CustomerQualityBenchmarkComparison';
+import OperatingWcBreakdown from '@/app/components/valuation/OperatingWcBreakdown';
+import BalanceSheetScorecardTable from '@/app/components/valuation/BalanceSheetScorecardTable';
+import { buildBalanceSheetQuality } from '@/lib/sde/balance-sheet-quality';
 const AccountMappingTable = dynamic(() => import('./components/dashboard/AccountMappingTable'), { ssr: false });
 const RealEstateFeedMappingPanel = dynamic(() => import('./components/dashboard/RealEstateFeedMappingPanel'), { ssr: false });
 const LOBManager = dynamic(() => import('./components/dashboard/LOBManager'), { ssr: false });
@@ -24743,12 +24751,14 @@ function FinancialScorePage() {
 
             const cashFlowQualitySeries = (() => {
               const recent = monthly.slice(-36);
+              const splitDepreciation = buildDepreciationSplitter(recent);
               return recent.map((m, idx) => {
                 const revenue = Number((m as any)?.revenue) || 0;
                 const cogs = Number((m as any)?.cogsTotal) || 0;
                 const expense = Number((m as any)?.expense) || 0;
                 const interest = Number((m as any)?.interestExpense) || 0;
-                const depreciation = Number((m as any)?.depreciationAmortization) || 0;
+                const { depreciation: depreciationOnly, amortization } = splitDepreciation(m);
+                const depreciation = depreciationOnly + amortization;
                 const netIncome = revenue - cogs - expense;
                 const ebitda = calculateEbitda({
                   revenue,
@@ -24779,6 +24789,7 @@ function FinancialScorePage() {
                   revenue,
                   netIncome,
                   depreciation,
+                  depreciationOnly,
                   ebitda,
                   capex,
                   operatingCashFlow,
@@ -24799,10 +24810,12 @@ function FinancialScorePage() {
               const ttmEbitda = last12.reduce((sum, row) => sum + row.ebitda, 0);
               const ttmOperatingCashFlow = last12.reduce((sum, row) => sum + row.operatingCashFlow, 0);
               const ttmOperatingCashFlowPrev = prev12.reduce((sum, row) => sum + row.operatingCashFlow, 0);
-              const ttmReportedCapex = last12.reduce((sum, row) => sum + row.capex, 0);
-              const ttmDepreciation = last12.reduce((sum, row) => sum + row.depreciation, 0);
-              const maintenanceCapexEstimate = Math.max(ttmDepreciation, ttmReportedCapex);
-              const capexGap = maintenanceCapexEstimate - ttmReportedCapex;
+              const ttmDepreciation = last12.reduce((sum, row) => sum + row.depreciationOnly, 0);
+              const {
+                reportedCapex: ttmReportedCapex,
+                maintenanceCapexEstimate,
+                capexGap,
+              } = maintenanceCapexFromTtm(ttmDepreciation, last12.reduce((sum, row) => sum + row.capex, 0));
               const cashConversionPct = ttmEbitda !== 0 ? (ttmOperatingCashFlow / ttmEbitda) * 100 : 0;
               const fcfDurabilityPct = ttmEbitda !== 0 ? ((ttmOperatingCashFlow - maintenanceCapexEstimate) / ttmEbitda) * 100 : 0;
               const avgCashConversion12 = safeAvg(last12.map((r) => r.cashConversionPct));
@@ -24814,8 +24827,8 @@ function FinancialScorePage() {
               const fcfTrend = fcfTtm - fcfPrevTtm;
               const cashConversionMiniSeries = cashFlowQualitySeries.slice(-12).map((r) => ({ month: r.month, value: r.cashConversionPct }));
               const reportedCapexMiniSeries = cashFlowQualitySeries.slice(-12).map((r) => ({ month: r.month, value: r.capex }));
-              const maintenanceCapexMiniSeries = cashFlowQualitySeries.slice(-12).map((r) => ({ month: r.month, value: Math.max(r.capex, r.depreciation) }));
-              const capexGapMiniSeries = cashFlowQualitySeries.slice(-12).map((r) => ({ month: r.month, value: Math.max(r.capex, r.depreciation) - r.capex }));
+              const maintenanceCapexMiniSeries = cashFlowQualitySeries.slice(-12).map((r) => ({ month: r.month, value: Math.max(Math.max(0, r.capex), r.depreciationOnly) }));
+              const capexGapMiniSeries = cashFlowQualitySeries.slice(-12).map((r) => ({ month: r.month, value: Math.max(0, Math.max(Math.max(0, r.capex), r.depreciationOnly) - Math.max(0, r.capex)) }));
               const fcfDurabilityMiniSeries = cashFlowQualitySeries.slice(-12).map((r) => ({
                 month: r.month,
                 value: r.ebitda !== 0 ? (r.freeCashFlow / r.ebitda) * 100 : 0,
@@ -24889,19 +24902,15 @@ function FinancialScorePage() {
               }
             > = {
               'top-bucket': {
+                ...REVENUE_QUALITY_FLAG_DETAILS['top-bucket'],
                 title: 'Top Revenue Bucket Concentration',
-                formula: 'Top bucket % = Largest revenue bucket / Total revenue breakdown',
                 plain: [
                   `Current top bucket share is ${revenueQualityInsights.topBucketSharePct !== null ? `${revenueQualityInsights.topBucketSharePct.toFixed(1)}%` : 'N/A'}.`,
                 ],
-                why: [
-                  'Higher bucket concentration can increase perceived concentration risk.',
-                  'Acquirers usually prefer diversified revenue sources by product/service/customer mix.',
-                ],
               },
               'ar-vs-revenue': {
+                ...REVENUE_QUALITY_FLAG_DETAILS['ar-vs-revenue'],
                 title: 'AR Growth Outpacing Revenue',
-                formula: 'Spread = AR growth % - Revenue growth % (current TTM vs prior TTM)',
                 plain: [
                   `Current spread is ${revenueQualityInsights.arRevenueSpread >= 0 ? '+' : ''}${revenueQualityInsights.arRevenueSpread.toFixed(1)} pts.`,
                   `AR growth is ${revenueQualityInsights.arGrowth >= 0 ? '+' : ''}${revenueQualityInsights.arGrowth.toFixed(1)}% while revenue growth is ${revenueQualityInsights.revenueGrowth >= 0 ? '+' : ''}${revenueQualityInsights.revenueGrowth.toFixed(1)}%.`,
@@ -24912,66 +24921,40 @@ function FinancialScorePage() {
                   'AR growth = +268.4%',
                   'Spread = 268.4 - 40 = +228.4 pts',
                 ],
-                why: [
-                  'Sales may be recognized faster than cash is collected.',
-                  'More revenue sitting in AR increases cash-flow risk and diligence scrutiny.',
-                  'Can indicate looser terms, slower collections, billing timing changes, or revenue-quality pressure.',
-                ],
               },
               'dso-spike': {
+                ...REVENUE_QUALITY_FLAG_DETAILS['dso-spike'],
                 title: 'DSO Trend Spike',
-                formula: 'DSO = Accounts Receivable / (Revenue / 365)',
                 plain: [
                   `Current DSO is ${revenueQualityInsights.currentDso.toFixed(1)} days with a 12M change of ${revenueQualityInsights.dsoTrend12 >= 0 ? '+' : ''}${revenueQualityInsights.dsoTrend12.toFixed(1)} days.`,
                 ],
-                why: [
-                  'Higher DSO means cash takes longer to convert from sales.',
-                  'Rising DSO can pressure liquidity and increase buyer execution risk.',
-                ],
               },
               'cash-gap': {
+                ...REVENUE_QUALITY_FLAG_DETAILS['cash-gap'],
                 title: 'Revenue-to-Cash Gap',
-                formula: 'Gap % = (Revenue - Collections Proxy) / Revenue',
                 plain: [
                   `Average 12M gap is ${revenueQualityInsights.avgGap12 >= 0 ? '+' : ''}${revenueQualityInsights.avgGap12.toFixed(1)}%.`,
                 ],
-                why: [
-                  'Persistent positive gaps can mean collections are lagging revenue recognition.',
-                  'That raises questions on conversion quality and short-term cash reliability.',
-                ],
               },
               'revenue-volatility': {
+                ...REVENUE_QUALITY_FLAG_DETAILS['revenue-volatility'],
                 title: 'Revenue Volatility',
-                formula: 'Coefficient of Variation = Std Dev (12M Revenue) / Mean (12M Revenue)',
                 plain: ['Measures how unstable monthly revenue is relative to its average level.'],
-                why: [
-                  'Higher volatility usually implies lower forecast confidence.',
-                  'Lower predictability can compress valuation multiples.',
-                ],
               },
               top1: {
+                ...CUSTOMER_QUALITY_FLAG_DETAILS.top1,
                 title: 'Top 1 Customer Concentration',
-                formula: 'Top 1 % = Largest customer TTM revenue / Total TTM revenue',
                 plain: [`Current top customer share is ${customerQualityInsights.top1Pct.toFixed(1)}%.`],
-                why: [
-                  'Higher concentration increases downside if that customer churns or renegotiates.',
-                ],
               },
               top5: {
+                ...CUSTOMER_QUALITY_FLAG_DETAILS.top5,
                 title: 'Top 5 Customer Concentration',
-                formula: 'Top 5 % = Sum of top 5 customer TTM revenue / Total TTM revenue',
                 plain: [`Current top 5 customer share is ${customerQualityInsights.top5Pct.toFixed(1)}%.`],
-                why: [
-                  'When too much revenue is in a small customer set, earnings durability risk rises.',
-                ],
               },
               hhi: {
+                ...CUSTOMER_QUALITY_FLAG_DETAILS.hhi,
                 title: 'Customer HHI',
-                formula: 'HHI = sum of squared customer revenue share percentages',
                 plain: [`Current HHI is ${Math.round(customerQualityInsights.hhi).toLocaleString()}.`],
-                why: [
-                  'Higher HHI means more concentration and greater dependency risk.',
-                ],
               },
               'ccc-deterioration': {
                 title: 'CCC Trend',
@@ -24999,36 +24982,24 @@ function FinancialScorePage() {
                 ],
               },
               'cash-conversion-weak': {
+                ...CASH_FLOW_QUALITY_FLAG_DETAILS['cash-conversion-weak'],
                 title: 'Cash Conversion',
-                formula: 'Cash Conversion % = TTM Operating Cash Flow / TTM EBITDA, where OCF = Net Income + Depreciation + Change in Working Capital',
                 plain: [`Current cash conversion is ${cashFlowQualityInsights.cashConversionPct.toFixed(1)}%.`],
-                why: [
-                  'Lower conversion means EBITDA is not translating to cash efficiently.',
-                ],
               },
               'capex-gap': {
+                ...CASH_FLOW_QUALITY_FLAG_DETAILS['capex-gap'],
                 title: 'Maintenance CapEx Gap',
-                formula: 'CapEx Gap = Maintenance CapEx estimate - Reported CapEx',
                 plain: [`Current gap is ${cashFlowQualityInsights.capexGap >= 0 ? '+' : ''}${formatDollar(cashFlowQualityInsights.capexGap)}.`],
-                why: [
-                  'Positive gaps can indicate deferred reinvestment and future cash needs.',
-                ],
               },
               'fcf-weakness': {
+                ...CASH_FLOW_QUALITY_FLAG_DETAILS['fcf-weakness'],
                 title: 'FCF Durability',
-                formula: 'FCF Durability % = (Operating Cash Flow - Maintenance CapEx) / EBITDA',
                 plain: [`Current FCF durability is ${cashFlowQualityInsights.fcfDurabilityPct.toFixed(1)}% of EBITDA.`],
-                why: [
-                  'Shows how much EBITDA remains as durable cash after sustaining the business.',
-                ],
               },
               'ocf-deterioration': {
+                ...CASH_FLOW_QUALITY_FLAG_DETAILS['ocf-deterioration'],
                 title: 'Operating Cash Flow Trend',
-                formula: 'Trend compares current TTM vs prior TTM',
                 plain: [`OCF trend is ${cashFlowQualityInsights.ocfTrend >= 0 ? '+' : '-'}${formatDollar(Math.abs(cashFlowQualityInsights.ocfTrend))} over TTM.`],
-                why: [
-                  'Downward trend can reduce confidence in near-term cash generation.',
-                ],
               },
             };
 
@@ -25757,10 +25728,10 @@ function FinancialScorePage() {
                       {revenueQualityCardInfoOpen.topBucket && (
                         <div style={{ marginTop: '8px', padding: '8px', borderRadius: '6px', background: '#eef2ff', border: '1px solid #c7d2fe' }}>
                           <div style={{ fontSize: '11px', color: '#334155', lineHeight: 1.5 }}>
-                            <strong>Description:</strong> Share of TTM revenue represented by the largest revenue bucket in available revenue breakdown data.
+                            <strong>Description:</strong> {REVENUE_QUALITY_METRIC_DETAILS.topBucket.description}
                           </div>
                           <div style={{ fontSize: '11px', color: '#334155', lineHeight: 1.5, marginTop: '4px' }}>
-                            <strong>Why it matters:</strong> Higher concentration increases buyer risk perception and can pressure valuation multiples.
+                            <strong>Why it matters:</strong> {REVENUE_QUALITY_METRIC_DETAILS.topBucket.whyItMatters}
                           </div>
                         </div>
                       )}
@@ -25788,10 +25759,10 @@ function FinancialScorePage() {
                       {revenueQualityCardInfoOpen.cashGap && (
                         <div style={{ marginTop: '8px', padding: '8px', borderRadius: '6px', background: '#eef2ff', border: '1px solid #c7d2fe' }}>
                           <div style={{ fontSize: '11px', color: '#334155', lineHeight: 1.5 }}>
-                            <strong>Description:</strong> Average monthly difference between recognized revenue and collections proxy over the past 12 months.
+                            <strong>Description:</strong> {REVENUE_QUALITY_METRIC_DETAILS.cashGap.description}
                           </div>
                           <div style={{ fontSize: '11px', color: '#334155', lineHeight: 1.5, marginTop: '4px' }}>
-                            <strong>Why it matters:</strong> Persistent gaps can indicate collection pressure or recognition quality issues that raise diligence risk.
+                            <strong>Why it matters:</strong> {REVENUE_QUALITY_METRIC_DETAILS.cashGap.whyItMatters}
                           </div>
                         </div>
                       )}
@@ -25819,10 +25790,10 @@ function FinancialScorePage() {
                       {revenueQualityCardInfoOpen.dsoTrend && (
                         <div style={{ marginTop: '8px', padding: '8px', borderRadius: '6px', background: '#eef2ff', border: '1px solid #c7d2fe' }}>
                           <div style={{ fontSize: '11px', color: '#334155', lineHeight: 1.5 }}>
-                            <strong>Description:</strong> Change in estimated days sales outstanding between current period and 12 months ago.
+                            <strong>Description:</strong> {REVENUE_QUALITY_METRIC_DETAILS.dsoTrend.description}
                           </div>
                           <div style={{ fontSize: '11px', color: '#334155', lineHeight: 1.5, marginTop: '4px' }}>
-                            <strong>Why it matters:</strong> Rising DSO ties up cash in receivables and can reduce near-term deal value confidence.
+                            <strong>Why it matters:</strong> {REVENUE_QUALITY_METRIC_DETAILS.dsoTrend.whyItMatters}
                           </div>
                         </div>
                       )}
@@ -25850,10 +25821,10 @@ function FinancialScorePage() {
                       {revenueQualityCardInfoOpen.arSpread && (
                         <div style={{ marginTop: '8px', padding: '8px', borderRadius: '6px', background: '#eef2ff', border: '1px solid #c7d2fe' }}>
                           <div style={{ fontSize: '11px', color: '#334155', lineHeight: 1.5 }}>
-                            <strong>Description:</strong> Difference between AR growth rate and revenue growth rate over comparable trailing 12-month periods.
+                            <strong>Description:</strong> {REVENUE_QUALITY_METRIC_DETAILS.arSpread.description}
                           </div>
                           <div style={{ fontSize: '11px', color: '#334155', lineHeight: 1.5, marginTop: '4px' }}>
-                            <strong>Why it matters:</strong> AR growing faster than revenue can signal weaker collections quality and potential earnings conversion risk.
+                            <strong>Why it matters:</strong> {REVENUE_QUALITY_METRIC_DETAILS.arSpread.whyItMatters}
                           </div>
                         </div>
                       )}
@@ -26347,8 +26318,8 @@ function FinancialScorePage() {
                         </div>
                         {customerQualityCardInfoOpen.top1 && (
                           <div style={{ marginTop: '8px', padding: '8px', borderRadius: '6px', background: '#eef2ff', border: '1px solid #c7d2fe', fontSize: '11px', color: '#334155', lineHeight: 1.5 }}>
-                            <strong>Description:</strong> Share of trailing 12-month revenue represented by the single largest customer.<br />
-                            <strong>Why it matters:</strong> Higher single-customer dependency increases continuity risk and often lowers buyer confidence in projected cash flows.
+                            <strong>Description:</strong> {CUSTOMER_QUALITY_METRIC_DETAILS.top1.description}<br />
+                            <strong>Why it matters:</strong> {CUSTOMER_QUALITY_METRIC_DETAILS.top1.whyItMatters}
                           </div>
                         )}
                       </div>
@@ -26367,8 +26338,8 @@ function FinancialScorePage() {
                         </div>
                         {customerQualityCardInfoOpen.top5 && (
                           <div style={{ marginTop: '8px', padding: '8px', borderRadius: '6px', background: '#eef2ff', border: '1px solid #c7d2fe', fontSize: '11px', color: '#334155', lineHeight: 1.5 }}>
-                            <strong>Description:</strong> Combined share of trailing 12-month revenue represented by the top five customers.<br />
-                            <strong>Why it matters:</strong> Buyer risk increases when a small cluster of customers controls most recurring revenue.
+                            <strong>Description:</strong> {CUSTOMER_QUALITY_METRIC_DETAILS.top5.description}<br />
+                            <strong>Why it matters:</strong> {CUSTOMER_QUALITY_METRIC_DETAILS.top5.whyItMatters}
                           </div>
                         )}
                       </div>
@@ -26387,8 +26358,8 @@ function FinancialScorePage() {
                         </div>
                         {customerQualityCardInfoOpen.hhi && (
                           <div style={{ marginTop: '8px', padding: '8px', borderRadius: '6px', background: '#eef2ff', border: '1px solid #c7d2fe', fontSize: '11px', color: '#334155', lineHeight: 1.5 }}>
-                            <strong>Description:</strong> Herfindahl-Hirschman Index on trailing 12-month customer revenue shares (0-10,000 scale).<br />
-                            <strong>Why it matters:</strong> Higher HHI indicates more concentrated demand and greater downside from customer churn or renegotiation.
+                            <strong>Description:</strong> {CUSTOMER_QUALITY_METRIC_DETAILS.hhi.description}<br />
+                            <strong>Why it matters:</strong> {CUSTOMER_QUALITY_METRIC_DETAILS.hhi.whyItMatters}
                           </div>
                         )}
                       </div>
@@ -26407,8 +26378,8 @@ function FinancialScorePage() {
                         </div>
                         {customerQualityCardInfoOpen.customerCount && (
                           <div style={{ marginTop: '8px', padding: '8px', borderRadius: '6px', background: '#eef2ff', border: '1px solid #c7d2fe', fontSize: '11px', color: '#334155', lineHeight: 1.5 }}>
-                            <strong>Description:</strong> Distinct customers contributing revenue over the trailing 12-month period.<br />
-                            <strong>Why it matters:</strong> A broader customer base usually lowers concentration risk and improves perceived durability of earnings.
+                            <strong>Description:</strong> {CUSTOMER_QUALITY_METRIC_DETAILS.customerCount.description}<br />
+                            <strong>Why it matters:</strong> {CUSTOMER_QUALITY_METRIC_DETAILS.customerCount.whyItMatters}
                           </div>
                         )}
                       </div>
@@ -26454,58 +26425,11 @@ function FinancialScorePage() {
                           </div>
                         ))}
                       </div>
-                      <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
-                        <div style={{ fontSize: '14px', fontWeight: 600, color: '#1e293b', marginBottom: '8px' }}>
-                          Sector Benchmark Comparison ({sdeSectorBenchmarks.sectorLabel})
-                        </div>
-                        <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', overflow: 'hidden' }}>
-                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
-                            <thead>
-                              <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
-                                <th style={{ textAlign: 'left', padding: '8px 10px', color: '#334155' }}>Metric</th>
-                                <th style={{ textAlign: 'right', padding: '8px 10px', color: '#334155' }}>Company</th>
-                                <th style={{ textAlign: 'right', padding: '8px 10px', color: '#334155' }}>Sector Warn</th>
-                                <th style={{ textAlign: 'right', padding: '8px 10px', color: '#334155' }}>Variance</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
-                                <td style={{ padding: '8px 10px', color: '#475569' }}>Top 1 customer %</td>
-                                <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 700, color: '#1e293b' }}>{customerQualityInsights.top1Pct.toFixed(1)}%</td>
-                                <td style={{ padding: '8px 10px', textAlign: 'right', color: '#475569' }}>{sdeSectorBenchmarks.customerQuality.top1Warn.toFixed(1)}%</td>
-                                <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 700, color: (customerQualityInsights.top1Pct - sdeSectorBenchmarks.customerQuality.top1Warn) > 0 ? '#ef4444' : '#10b981' }}>
-                                  {(customerQualityInsights.top1Pct - sdeSectorBenchmarks.customerQuality.top1Warn) >= 0 ? '+' : ''}
-                                  {(customerQualityInsights.top1Pct - sdeSectorBenchmarks.customerQuality.top1Warn).toFixed(1)}%
-                                </td>
-                              </tr>
-                              <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
-                                <td style={{ padding: '8px 10px', color: '#475569' }}>Top 5 customers %</td>
-                                <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 700, color: '#1e293b' }}>{customerQualityInsights.top5Pct.toFixed(1)}%</td>
-                                <td style={{ padding: '8px 10px', textAlign: 'right', color: '#475569' }}>{sdeSectorBenchmarks.customerQuality.top5Warn.toFixed(1)}%</td>
-                                <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 700, color: (customerQualityInsights.top5Pct - sdeSectorBenchmarks.customerQuality.top5Warn) > 0 ? '#ef4444' : '#10b981' }}>
-                                  {(customerQualityInsights.top5Pct - sdeSectorBenchmarks.customerQuality.top5Warn) >= 0 ? '+' : ''}
-                                  {(customerQualityInsights.top5Pct - sdeSectorBenchmarks.customerQuality.top5Warn).toFixed(1)}%
-                                </td>
-                              </tr>
-                              <tr>
-                                <td style={{ padding: '8px 10px', color: '#475569' }}>HHI</td>
-                                <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 700, color: '#1e293b' }}>{Math.round(customerQualityInsights.hhi).toLocaleString()}</td>
-                                <td style={{ padding: '8px 10px', textAlign: 'right', color: '#475569' }}>{sdeSectorBenchmarks.customerQuality.hhiWarn.toLocaleString()}</td>
-                                <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 700, color: (customerQualityInsights.hhi - sdeSectorBenchmarks.customerQuality.hhiWarn) > 0 ? '#ef4444' : '#10b981' }}>
-                                  {(customerQualityInsights.hhi - sdeSectorBenchmarks.customerQuality.hhiWarn) >= 0 ? '+' : ''}
-                                  {Math.round(customerQualityInsights.hhi - sdeSectorBenchmarks.customerQuality.hhiWarn).toLocaleString()}
-                                </td>
-                              </tr>
-                            </tbody>
-                          </table>
-                        </div>
-                        <div style={{ marginTop: '8px', fontSize: '12px', color: '#334155' }}>
-                          <strong>Valuation narrative:</strong>{' '}
-                          {customerQualityInsights.top1Pct > sdeSectorBenchmarks.customerQuality.top1High || customerQualityInsights.top5Pct > sdeSectorBenchmarks.customerQuality.top5High
-                            ? 'Customer concentration is materially above sector norms and may pressure risk-adjusted valuation multiples unless diversification actions are underway.'
-                            : 'Customer concentration is within an acceptable range versus sector norms and supports revenue durability in valuation discussions.'}
-                        </div>
-                      </div>
+                      <CustomerQualityBenchmarkComparison
+                        insights={customerQualityInsights}
+                        sectorLabel={sdeSectorBenchmarks.sectorLabel}
+                        bench={sdeSectorBenchmarks.customerQuality}
+                      />
                     </div>
                   </div>
                 )}
@@ -26618,8 +26542,19 @@ function FinancialScorePage() {
                         </button>
                       </div>
                       <div style={{ fontSize: '17px', fontWeight: 700, color: '#1e293b' }}>
-                        {formatDollar(workingCapitalInsights.currentWc)}
+                        {formatSignedDollar(workingCapitalInsights.currentWc)}
                       </div>
+                      {workingCapitalSeries.length > 0 && (
+                        <div style={{ marginTop: '6px' }}>
+                          <OperatingWcBreakdown
+                            ar={workingCapitalSeries[workingCapitalSeries.length - 1].ar}
+                            inventory={workingCapitalSeries[workingCapitalSeries.length - 1].inventory}
+                            ap={workingCapitalSeries[workingCapitalSeries.length - 1].ap}
+                            otherCurrentLiabilities={workingCapitalSeries[workingCapitalSeries.length - 1].accruedOpLiabilities}
+                            fmt={formatSignedDollar}
+                          />
+                        </div>
+                      )}
                       <button
                         onClick={() => setWorkingCapitalFlagGraphOpen('operating-wc')}
                         style={{ marginTop: '4px', background: 'transparent', border: 'none', color: '#1F70C1', fontSize: '12px', fontWeight: 600, cursor: 'pointer', padding: 0 }}
@@ -26629,7 +26564,7 @@ function FinancialScorePage() {
                       {workingCapitalCardInfoOpen.currentWc && (
                         <div style={{ marginTop: '6px', padding: '6px', borderRadius: '6px', background: '#eef2ff', border: '1px solid #c7d2fe' }}>
                           <div style={{ fontSize: '11px', color: '#334155', lineHeight: 1.5 }}>
-                            <strong>Description:</strong> Latest period operating working capital based on currently loaded monthly financial data.
+                            <strong>Description:</strong> Latest period operating working capital: accounts receivable plus inventory, less accounts payable and other current liabilities.
                           </div>
                           <div style={{ fontSize: '11px', color: '#334155', lineHeight: 1.5, marginTop: '4px' }}>
                             <strong>Why it matters:</strong> Indicates whether current operations are consuming or releasing net operating cash.
@@ -26841,7 +26776,7 @@ function FinancialScorePage() {
                         </div>
                         <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
                           <div style={{ fontSize: '12px', color: '#64748b' }}>Working Capital Tied Up</div>
-                          <div style={{ fontSize: '18px', fontWeight: 700, color: '#1e293b' }}>{formatDollar(workingCapitalInsights.operatingWcFromCcc)}</div>
+                          <div style={{ fontSize: '18px', fontWeight: 700, color: '#1e293b' }}>{formatSignedDollar(workingCapitalInsights.operatingWcFromCcc)}</div>
                         </div>
                         <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
                           <div style={{ fontSize: '12px', color: '#64748b' }}>Cash per CCC Day</div>
@@ -26859,7 +26794,7 @@ function FinancialScorePage() {
                           <div style={{ fontSize: '12px', color: '#475569', lineHeight: 1.6 }}>Inventory tied up: {formatDollar(workingCapitalInsights.inventoryTiedUp)}</div>
                           <div style={{ fontSize: '12px', color: '#475569', lineHeight: 1.6 }}>Supplier financing (AP): {formatDollar(workingCapitalInsights.supplierFinancing)}</div>
                           <div style={{ fontSize: '12px', color: '#334155', lineHeight: 1.6, fontWeight: 700, marginTop: '6px' }}>
-                            Operating WC impact: {formatDollar(workingCapitalInsights.operatingWcFromCcc)}
+                            Operating WC impact: {formatSignedDollar(workingCapitalInsights.operatingWcFromCcc)}
                           </div>
                         </div>
                         <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
@@ -27028,8 +26963,8 @@ function FinancialScorePage() {
                       </button>
                       {cashFlowQualityCardInfoOpen.cashConversion && (
                         <div style={{ marginTop: '8px', padding: '8px', borderRadius: '6px', background: '#eef2ff', border: '1px solid #c7d2fe', fontSize: '11px', color: '#334155', lineHeight: 1.5 }}>
-                          <div><strong>Description:</strong> TTM operating cash flow divided by TTM EBITDA.</div>
-                          <div style={{ marginTop: '4px' }}><strong>Why it matters:</strong> Buyers prefer earnings that convert to cash reliably, not accounting-only profitability.</div>
+                          <div><strong>Description:</strong> {CASH_FLOW_QUALITY_METRIC_DETAILS.cashConversion.description}</div>
+                          <div style={{ marginTop: '4px' }}><strong>Why it matters:</strong> {CASH_FLOW_QUALITY_METRIC_DETAILS.cashConversion.whyItMatters}</div>
                         </div>
                       )}
                     </div>
@@ -27051,8 +26986,8 @@ function FinancialScorePage() {
                       </button>
                       {cashFlowQualityCardInfoOpen.maintenanceCapex && (
                         <div style={{ marginTop: '8px', padding: '8px', borderRadius: '6px', background: '#eef2ff', border: '1px solid #c7d2fe', fontSize: '11px', color: '#334155', lineHeight: 1.5 }}>
-                          <div><strong>Description:</strong> Estimated minimum annual reinvestment to sustain operations (max of TTM depreciation and reported CapEx).</div>
-                          <div style={{ marginTop: '4px' }}><strong>Why it matters:</strong> Understating maintenance CapEx can overstate valuation-ready cash flow.</div>
+                          <div><strong>Description:</strong> {CASH_FLOW_QUALITY_METRIC_DETAILS.maintenanceCapex.description}</div>
+                          <div style={{ marginTop: '4px' }}><strong>Why it matters:</strong> {CASH_FLOW_QUALITY_METRIC_DETAILS.maintenanceCapex.whyItMatters}</div>
                         </div>
                       )}
                     </div>
@@ -27074,8 +27009,8 @@ function FinancialScorePage() {
                       </button>
                       {cashFlowQualityCardInfoOpen.capexGap && (
                         <div style={{ marginTop: '8px', padding: '8px', borderRadius: '6px', background: '#eef2ff', border: '1px solid #c7d2fe', fontSize: '11px', color: '#334155', lineHeight: 1.5 }}>
-                          <div><strong>Description:</strong> Maintenance CapEx estimate minus reported CapEx.</div>
-                          <div style={{ marginTop: '4px' }}><strong>Why it matters:</strong> Positive gaps suggest deferred reinvestment and potential post-acquisition cash drag.</div>
+                          <div><strong>Description:</strong> {CASH_FLOW_QUALITY_METRIC_DETAILS.capexGap.description}</div>
+                          <div style={{ marginTop: '4px' }}><strong>Why it matters:</strong> {CASH_FLOW_QUALITY_METRIC_DETAILS.capexGap.whyItMatters}</div>
                         </div>
                       )}
                     </div>
@@ -27097,8 +27032,8 @@ function FinancialScorePage() {
                       </button>
                       {cashFlowQualityCardInfoOpen.fcfDurability && (
                         <div style={{ marginTop: '8px', padding: '8px', borderRadius: '6px', background: '#eef2ff', border: '1px solid #c7d2fe', fontSize: '11px', color: '#334155', lineHeight: 1.5 }}>
-                          <div><strong>Description:</strong> (Operating cash flow - maintenance CapEx) as a percentage of EBITDA.</div>
-                          <div style={{ marginTop: '4px' }}><strong>Why it matters:</strong> Indicates how much EBITDA remains as durable free cash after sustaining the asset base.</div>
+                          <div><strong>Description:</strong> {CASH_FLOW_QUALITY_METRIC_DETAILS.fcfDurability.description}</div>
+                          <div style={{ marginTop: '4px' }}><strong>Why it matters:</strong> {CASH_FLOW_QUALITY_METRIC_DETAILS.fcfDurability.whyItMatters}</div>
                         </div>
                       )}
                     </div>
@@ -27313,112 +27248,7 @@ function FinancialScorePage() {
                     Balance-sheet validation checks liquidity, leverage, equity cushion, and data integrity to validate how aggressive the SDE multiple should be.
                   </p>
                   {(() => {
-                    const statusLabel = (status: 'healthy' | 'moderate_risk' | 'high_risk') => {
-                      if (status === 'high_risk') return 'High risk';
-                      if (status === 'moderate_risk') return 'Moderate risk';
-                      return 'Healthy';
-                    };
-                    const statusColor = (status: 'healthy' | 'moderate_risk' | 'high_risk') => {
-                      if (status === 'high_risk') return '#dc2626';
-                      if (status === 'moderate_risk') return '#d97706';
-                      return '#059669';
-                    };
-                    const latestMonth: any = monthly[monthly.length - 1] || {};
-                    const latestTotalAssets = Number(latestMonth.totalAssets ?? 0);
-                    const latestTotalLiabilities = Number(latestMonth.totalLiab ?? 0);
-                    const latestTotalEquity =
-                      Number(latestMonth.ownersCapital ?? 0) +
-                      Number(latestMonth.ownersDraw ?? 0) +
-                      Number(latestMonth.commonStock ?? 0) +
-                      Number(latestMonth.preferredStock ?? 0) +
-                      Number(latestMonth.retainedEarnings ?? 0) +
-                      Number(latestMonth.additionalPaidInCapital ?? 0) +
-                      Number(latestMonth.treasuryStock ?? 0);
-                    const latestCurrentAssets = Number(latestMonth.tca ?? 0);
-                    const latestCurrentLiabilities = Number(latestMonth.tcl ?? 0);
-                    const currentRatioBs = latestCurrentLiabilities > 0 ? latestCurrentAssets / latestCurrentLiabilities : 0;
-                    const debtToEquityBs = latestTotalEquity > 0 ? latestTotalLiabilities / latestTotalEquity : 999;
-                    const equityRatioBs = latestTotalAssets > 0 ? latestTotalEquity / latestTotalAssets : 0;
-                    const balanceGap = latestTotalAssets - (latestTotalLiabilities + latestTotalEquity);
-                    const balanceGapPct = latestTotalAssets > 0 ? Math.abs(balanceGap) / latestTotalAssets : 0;
-                    const safeDiv = (num: number, den: number) => (Math.abs(den) > 0 ? num / den : 0);
-                    const bsTrendRows = monthly.slice(-36).map((m) => {
-                      const equityFromDetail =
-                        (m.ownersCapital || 0) +
-                        (m.ownersDraw || 0) +
-                        (m.commonStock || 0) +
-                        (m.preferredStock || 0) +
-                        (m.retainedEarnings || 0) +
-                        (m.additionalPaidInCapital || 0) +
-                        (m.treasuryStock || 0);
-                      const totalEquity = m.totalEquity || equityFromDetail;
-                      const totalAssets = m.totalAssets || 0;
-                      const totalLiabilities = m.totalLiab || 0;
-                      const currentAssets = m.tca || m.currentAssets || 0;
-                      const currentLiabilities = m.tcl || m.currentLiabilities || 0;
-                      const integrityGapPct = totalAssets > 0 ? Math.abs(totalAssets - (totalLiabilities + totalEquity)) / totalAssets : 0;
-                      return {
-                        month: m.month,
-                        currentRatio: safeDiv(currentAssets, currentLiabilities),
-                        debtToEquity: totalEquity > 0 ? safeDiv(totalLiabilities, totalEquity) : 999,
-                        equityRatioPct: safeDiv(totalEquity, totalAssets) * 100,
-                        integrityGapPct: integrityGapPct * 100,
-                      };
-                    });
-                    const balanceSheetChecks = [
-                      {
-                        id: 'current-ratio',
-                        label: 'Liquidity coverage (Current Ratio)',
-                        description: 'Measures near-term ability to cover obligations. Higher is stronger and supports deal confidence.',
-                        currentText: `${currentRatioBs.toFixed(2)}x`,
-                        targetText: '>= 1.20x',
-                        status: currentRatioBs >= 1.2 ? 'healthy' : currentRatioBs >= 1.0 ? 'moderate_risk' : 'high_risk',
-                        scorePenalty: currentRatioBs >= 1.2 ? 0 : currentRatioBs >= 1.0 ? 8 : 18,
-                        benchmarkValue: 1.2,
-                        chartColor: '#0ea5e9',
-                        series: bsTrendRows.map((r) => ({ month: r.month, value: r.currentRatio })),
-                        formatter: (v: number) => `${v.toFixed(2)}x`,
-                      },
-                      {
-                        id: 'debt-to-equity',
-                        label: 'Leverage control (Debt / Equity)',
-                        description: 'Shows balance-sheet leverage. Lower is better because high debt can compress buyer multiples.',
-                        currentText: `${debtToEquityBs.toFixed(2)}x`,
-                        targetText: '<= 2.00x',
-                        status: debtToEquityBs <= 2.0 ? 'healthy' : debtToEquityBs <= 3.0 ? 'moderate_risk' : 'high_risk',
-                        scorePenalty: debtToEquityBs <= 2.0 ? 0 : debtToEquityBs <= 3.0 ? 10 : 20,
-                        benchmarkValue: 2.0,
-                        chartColor: '#ef4444',
-                        series: bsTrendRows.map((r) => ({ month: r.month, value: r.debtToEquity })),
-                        formatter: (v: number) => `${v.toFixed(2)}x`,
-                      },
-                      {
-                        id: 'equity-ratio',
-                        label: 'Equity cushion (Equity / Assets)',
-                        description: 'Indicates how much of assets are funded by equity. Stronger cushions support valuation resilience.',
-                        currentText: `${(equityRatioBs * 100).toFixed(1)}%`,
-                        targetText: '>= 25.0%',
-                        status: equityRatioBs >= 0.25 ? 'healthy' : equityRatioBs >= 0.15 ? 'moderate_risk' : 'high_risk',
-                        scorePenalty: equityRatioBs >= 0.25 ? 0 : equityRatioBs >= 0.15 ? 10 : 20,
-                        benchmarkValue: 25,
-                        chartColor: '#22c55e',
-                        series: bsTrendRows.map((r) => ({ month: r.month, value: r.equityRatioPct })),
-                        formatter: (v: number) => `${v.toFixed(1)}%`,
-                      },
-                      {
-                        id: 'integrity-gap',
-                        label: 'Balance-sheet integrity check',
-                        description: 'Verifies accounting consistency between assets and liabilities plus equity. Lower gap indicates cleaner data quality.',
-                        currentText: `${(balanceGapPct * 100).toFixed(2)}% gap`,
-                        targetText: '<= 1.00%',
-                        status: balanceGapPct <= 0.01 ? 'healthy' : balanceGapPct <= 0.03 ? 'moderate_risk' : 'high_risk',
-                        scorePenalty: balanceGapPct <= 0.01 ? 0 : balanceGapPct <= 0.03 ? 8 : 16,
-                        benchmarkValue: 1,
-                        chartColor: '#f59e0b',
-                        series: bsTrendRows.map((r) => ({ month: r.month, value: r.integrityGapPct })),
-                        formatter: (v: number) => `${v.toFixed(2)}%`,
-                      },
-                    ] as const;
+                    const { checks: balanceSheetChecks } = buildBalanceSheetQuality(monthly);
                     const balancePenaltyTotal = balanceSheetChecks.reduce((sum, check) => sum + check.scorePenalty, 0);
                     const balanceSheetConfidenceScore = Math.max(0, Math.min(100, 100 - balancePenaltyTotal));
                     const confidenceLabel =
@@ -27446,22 +27276,7 @@ function FinancialScorePage() {
                       .sort((a, b) => b.scorePenalty - a.scorePenalty)[0];
                     return (
                       <>
-                        <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 0.8fr 0.8fr 0.7fr', gap: '8px', marginBottom: '8px' }}>
-                          <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 700 }}>Scorecard</div>
-                          <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 700 }}>Current</div>
-                          <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 700 }}>Target</div>
-                          <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 700 }}>Status</div>
-                          {balanceSheetChecks.map((check) => (
-                            <div key={`bs-check-tab-${check.label}`} style={{ display: 'contents' }}>
-                              <div style={{ fontSize: '12px', color: '#334155' }}>{check.label}</div>
-                              <div style={{ fontSize: '12px', color: '#1e293b', fontWeight: 700 }}>{check.currentText}</div>
-                              <div style={{ fontSize: '12px', color: '#334155' }}>{check.targetText}</div>
-                              <div style={{ fontSize: '12px', color: statusColor(check.status), fontWeight: 700 }}>
-                                {statusLabel(check.status)}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
+                        <BalanceSheetScorecardTable checks={balanceSheetChecks} />
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '8px' }}>
                           <div style={{ background: '#f8fafc', borderRadius: '6px', padding: '8px' }}>
                             <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 700, marginBottom: '3px' }}>Confidence score</div>
@@ -27725,54 +27540,7 @@ function FinancialScorePage() {
                     const totalValueOpportunity = (expenseNormalization + pricingImprovement) * valuationMultiple;
                     const adjustedValueBase = sdeValuation;
                     const totalPotentialValue = adjustedValueBase + totalValueOpportunity;
-                    const latestMonth: any = monthly[monthly.length - 1] || {};
-                    const latestTotalAssets = Number(latestMonth.totalAssets ?? 0);
-                    const latestTotalLiabilities = Number(latestMonth.totalLiab ?? 0);
-                    const latestTotalEquity =
-                      Number(latestMonth.ownersCapital ?? 0) +
-                      Number(latestMonth.ownersDraw ?? 0) +
-                      Number(latestMonth.commonStock ?? 0) +
-                      Number(latestMonth.preferredStock ?? 0) +
-                      Number(latestMonth.retainedEarnings ?? 0) +
-                      Number(latestMonth.additionalPaidInCapital ?? 0) +
-                      Number(latestMonth.treasuryStock ?? 0);
-                    const latestCurrentAssets = Number(latestMonth.tca ?? 0);
-                    const latestCurrentLiabilities = Number(latestMonth.tcl ?? 0);
-                    const currentRatioBs = latestCurrentLiabilities > 0 ? latestCurrentAssets / latestCurrentLiabilities : 0;
-                    const debtToEquityBs = latestTotalEquity > 0 ? latestTotalLiabilities / latestTotalEquity : 999;
-                    const equityRatioBs = latestTotalAssets > 0 ? latestTotalEquity / latestTotalAssets : 0;
-                    const balanceGap = latestTotalAssets - (latestTotalLiabilities + latestTotalEquity);
-                    const balanceGapPct = latestTotalAssets > 0 ? Math.abs(balanceGap) / latestTotalAssets : 0;
-                    const balanceSheetChecks = [
-                      {
-                        label: 'Liquidity coverage (Current Ratio)',
-                        currentText: `${currentRatioBs.toFixed(2)}x`,
-                        targetText: '>= 1.20x',
-                        status: currentRatioBs >= 1.2 ? 'healthy' : currentRatioBs >= 1.0 ? 'moderate_risk' : 'high_risk',
-                        scorePenalty: currentRatioBs >= 1.2 ? 0 : currentRatioBs >= 1.0 ? 8 : 18,
-                      },
-                      {
-                        label: 'Leverage control (Debt / Equity)',
-                        currentText: `${debtToEquityBs.toFixed(2)}x`,
-                        targetText: '<= 2.00x',
-                        status: debtToEquityBs <= 2.0 ? 'healthy' : debtToEquityBs <= 3.0 ? 'moderate_risk' : 'high_risk',
-                        scorePenalty: debtToEquityBs <= 2.0 ? 0 : debtToEquityBs <= 3.0 ? 10 : 20,
-                      },
-                      {
-                        label: 'Equity cushion (Equity / Assets)',
-                        currentText: `${(equityRatioBs * 100).toFixed(1)}%`,
-                        targetText: '>= 25.0%',
-                        status: equityRatioBs >= 0.25 ? 'healthy' : equityRatioBs >= 0.15 ? 'moderate_risk' : 'high_risk',
-                        scorePenalty: equityRatioBs >= 0.25 ? 0 : equityRatioBs >= 0.15 ? 10 : 20,
-                      },
-                      {
-                        label: 'Balance-sheet integrity check',
-                        currentText: `${(balanceGapPct * 100).toFixed(2)}% gap`,
-                        targetText: '<= 1.00%',
-                        status: balanceGapPct <= 0.01 ? 'healthy' : balanceGapPct <= 0.03 ? 'moderate_risk' : 'high_risk',
-                        scorePenalty: balanceGapPct <= 0.01 ? 0 : balanceGapPct <= 0.03 ? 8 : 16,
-                      },
-                    ] as const;
+                    const { checks: balanceSheetChecks } = buildBalanceSheetQuality(monthly);
                     const balancePenaltyTotal = balanceSheetChecks.reduce((sum, check) => sum + check.scorePenalty, 0);
                     const balanceSheetConfidenceScore = Math.max(0, Math.min(100, 100 - balancePenaltyTotal));
                     const confidenceLabel =
@@ -28208,26 +27976,14 @@ function FinancialScorePage() {
                           <>
                             <div style={{ fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>Balance Sheet Risk Flags</div>
                             {(() => {
-                              const latestMonth: any = monthly[monthly.length - 1] || {};
-                              const latestCurrentAssets = Number(latestMonth.tca ?? 0);
-                              const latestCurrentLiabilities = Number(latestMonth.tcl ?? 0);
-                              const latestTotalAssets = Number(latestMonth.totalAssets ?? 0);
-                              const latestTotalLiabilities = Number(latestMonth.totalLiab ?? 0);
-                              const latestTotalEquity =
-                                Number(latestMonth.ownersCapital ?? 0) +
-                                Number(latestMonth.ownersDraw ?? 0) +
-                                Number(latestMonth.commonStock ?? 0) +
-                                Number(latestMonth.preferredStock ?? 0) +
-                                Number(latestMonth.retainedEarnings ?? 0) +
-                                Number(latestMonth.additionalPaidInCapital ?? 0) +
-                                Number(latestMonth.treasuryStock ?? 0);
-                              const currentRatioBs = latestCurrentLiabilities > 0 ? latestCurrentAssets / latestCurrentLiabilities : 0;
-                              const debtToEquityBs = latestTotalEquity > 0 ? latestTotalLiabilities / latestTotalEquity : 0;
-                              const equityRatioBs = latestTotalAssets > 0 ? (latestTotalEquity / latestTotalAssets) * 100 : 0;
+                              const bs = buildBalanceSheetQuality(monthly);
+                              const currentRatioBs = bs.currentRatio;
+                              const debtToEquityBs = bs.debtToEquity;
+                              const equityRatioBs = bs.equityRatio * 100;
                               return (
                                 <div style={{ fontSize: '12px', color: '#475569', lineHeight: 1.6 }}>
                                   <div>Current ratio: {currentRatioBs.toFixed(2)}x</div>
-                                  <div>Debt / equity: {debtToEquityBs.toFixed(2)}x</div>
+                                  <div>Debt / equity: {bs.checks[1].currentText}</div>
                                   <div>Equity / assets: {equityRatioBs.toFixed(1)}%</div>
                                 </div>
                               );
@@ -28301,28 +28057,16 @@ function FinancialScorePage() {
                     {ebitdaAnalysisTab === 'balance-sheet-quality' && (
                       <div style={{ fontSize: '13px', color: '#475569', lineHeight: 1.7 }}>
                         {(() => {
-                          const latestMonth: any = monthly[monthly.length - 1] || {};
-                          const latestCurrentAssets = Number(latestMonth.tca ?? 0);
-                          const latestCurrentLiabilities = Number(latestMonth.tcl ?? 0);
-                          const latestTotalAssets = Number(latestMonth.totalAssets ?? 0);
-                          const latestTotalLiabilities = Number(latestMonth.totalLiab ?? 0);
-                          const latestTotalEquity =
-                            Number(latestMonth.ownersCapital ?? 0) +
-                            Number(latestMonth.ownersDraw ?? 0) +
-                            Number(latestMonth.commonStock ?? 0) +
-                            Number(latestMonth.preferredStock ?? 0) +
-                            Number(latestMonth.retainedEarnings ?? 0) +
-                            Number(latestMonth.additionalPaidInCapital ?? 0) +
-                            Number(latestMonth.treasuryStock ?? 0);
-                          const currentRatioBs = latestCurrentLiabilities > 0 ? latestCurrentAssets / latestCurrentLiabilities : 0;
-                          const debtToEquityBs = latestTotalEquity > 0 ? latestTotalLiabilities / latestTotalEquity : 0;
-                          const equityRatioBs = latestTotalAssets > 0 ? (latestTotalEquity / latestTotalAssets) * 100 : 0;
-                          const bsRiskScore = (currentRatioBs < 1.2 ? 35 : 0) + (debtToEquityBs > 2 ? 35 : 0) + (equityRatioBs < 25 ? 30 : 0);
+                          const bs = buildBalanceSheetQuality(monthly);
+                          const currentRatioBs = bs.currentRatio;
+                          const debtToEquityBs = bs.debtToEquity;
+                          const equityRatioBs = bs.equityRatio * 100;
+                          const bsRiskScore = (currentRatioBs < 1.2 ? 35 : 0) + (debtToEquityBs === null || debtToEquityBs > 2 ? 35 : 0) + (equityRatioBs < 25 ? 30 : 0);
                           const bsConfidence = bsRiskScore >= 60 ? 'Low' : bsRiskScore >= 30 ? 'Moderate' : 'High';
                           return (
                             <>
                               <div><strong style={{ color: '#1e293b' }}>Investment view:</strong> Balance-sheet support for multiple is <strong style={{ color: '#1e293b' }}>{bsConfidence}</strong> confidence.</div>
-                              <div><strong style={{ color: '#1e293b' }}>Evidence:</strong> Current ratio {currentRatioBs.toFixed(2)}x (target {'>='} 1.20x), Debt/Equity {debtToEquityBs.toFixed(2)}x (target {'<='} 2.00x), Equity/Assets {equityRatioBs.toFixed(1)}% (target {'>='} 25.0%).</div>
+                              <div><strong style={{ color: '#1e293b' }}>Evidence:</strong> Current ratio {currentRatioBs.toFixed(2)}x (target {'>='} 1.20x), Debt/Equity {bs.checks[1].currentText} (target {'<='} 2.00x), Equity/Assets {equityRatioBs.toFixed(1)}% (target {'>='} 25.0%).</div>
                               <div><strong style={{ color: '#1e293b' }}>Valuation implication:</strong> Stronger balance-sheet quality widens support for upper-end EBITDA multiple selection.</div>
                               <div><strong style={{ color: '#1e293b' }}>Diligence focus:</strong> Prioritize leverage covenant headroom and near-term liquidity resilience.</div>
                             </>
@@ -28476,7 +28220,7 @@ function FinancialScorePage() {
                           return {
                             month: String(m.month || ''),
                             currentRatio: safeDiv(currentAssets, currentLiabilities),
-                            debtToEquity: totalEquity > 0 ? safeDiv(totalLiabilities, totalEquity) : 0,
+                            debtToEquity: totalEquity > 0 ? safeDiv(totalLiabilities, totalEquity) : null,
                             equityRatioPct: safeDiv(totalEquity, totalAssets) * 100,
                           };
                         });
@@ -28492,7 +28236,7 @@ function FinancialScorePage() {
                             />
                             <LineChart
                               title="Debt / Equity Trend"
-                              data={bsTrendRows.map((r) => ({ month: r.month, value: r.debtToEquity }))}
+                              data={bsTrendRows.flatMap((r) => (r.debtToEquity === null ? [] : [{ month: r.month, value: r.debtToEquity }]))}
                               color="#ef4444"
                               compact
                               labelFormat="m-yy-adaptive"
@@ -28711,26 +28455,14 @@ function FinancialScorePage() {
                           <>
                             <div style={{ fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>Balance Sheet Risk Context</div>
                             {(() => {
-                              const latestMonth: any = monthly[monthly.length - 1] || {};
-                              const latestCurrentAssets = Number(latestMonth.tca ?? 0);
-                              const latestCurrentLiabilities = Number(latestMonth.tcl ?? 0);
-                              const latestTotalAssets = Number(latestMonth.totalAssets ?? 0);
-                              const latestTotalLiabilities = Number(latestMonth.totalLiab ?? 0);
-                              const latestTotalEquity =
-                                Number(latestMonth.ownersCapital ?? 0) +
-                                Number(latestMonth.ownersDraw ?? 0) +
-                                Number(latestMonth.commonStock ?? 0) +
-                                Number(latestMonth.preferredStock ?? 0) +
-                                Number(latestMonth.retainedEarnings ?? 0) +
-                                Number(latestMonth.additionalPaidInCapital ?? 0) +
-                                Number(latestMonth.treasuryStock ?? 0);
-                              const currentRatioBs = latestCurrentLiabilities > 0 ? latestCurrentAssets / latestCurrentLiabilities : 0;
-                              const debtToEquityBs = latestTotalEquity > 0 ? latestTotalLiabilities / latestTotalEquity : 0;
-                              const equityRatioBs = latestTotalAssets > 0 ? (latestTotalEquity / latestTotalAssets) * 100 : 0;
+                              const bs = buildBalanceSheetQuality(monthly);
+                              const currentRatioBs = bs.currentRatio;
+                              const debtToEquityBs = bs.debtToEquity;
+                              const equityRatioBs = bs.equityRatio * 100;
                               return (
                                 <div style={{ fontSize: '12px', color: '#475569', lineHeight: 1.6 }}>
                                   <div>Current ratio: {currentRatioBs.toFixed(2)}x</div>
-                                  <div>Debt / equity: {debtToEquityBs.toFixed(2)}x</div>
+                                  <div>Debt / equity: {bs.checks[1].currentText}</div>
                                   <div>Equity / assets: {equityRatioBs.toFixed(1)}%</div>
                                 </div>
                               );
@@ -28803,29 +28535,17 @@ function FinancialScorePage() {
                       )}
                       {dcfAnalysisTab === 'balance-sheet-quality' && (
                         (() => {
-                          const latestMonth: any = monthly[monthly.length - 1] || {};
-                          const latestCurrentAssets = Number(latestMonth.tca ?? 0);
-                          const latestCurrentLiabilities = Number(latestMonth.tcl ?? 0);
-                          const latestTotalAssets = Number(latestMonth.totalAssets ?? 0);
-                          const latestTotalLiabilities = Number(latestMonth.totalLiab ?? 0);
-                          const latestTotalEquity =
-                            Number(latestMonth.ownersCapital ?? 0) +
-                            Number(latestMonth.ownersDraw ?? 0) +
-                            Number(latestMonth.commonStock ?? 0) +
-                            Number(latestMonth.preferredStock ?? 0) +
-                            Number(latestMonth.retainedEarnings ?? 0) +
-                            Number(latestMonth.additionalPaidInCapital ?? 0) +
-                            Number(latestMonth.treasuryStock ?? 0);
-                          const currentRatioBs = latestCurrentLiabilities > 0 ? latestCurrentAssets / latestCurrentLiabilities : 0;
-                          const debtToEquityBs = latestTotalEquity > 0 ? latestTotalLiabilities / latestTotalEquity : 0;
-                          const equityRatioBs = latestTotalAssets > 0 ? (latestTotalEquity / latestTotalAssets) * 100 : 0;
-                          const rateAdderBps = (currentRatioBs < 1.2 ? 75 : 0) + (debtToEquityBs > 2.0 ? 75 : 0) + (equityRatioBs < 25 ? 50 : 0);
+                          const bs = buildBalanceSheetQuality(monthly);
+                          const currentRatioBs = bs.currentRatio;
+                          const debtToEquityBs = bs.debtToEquity;
+                          const equityRatioBs = bs.equityRatio * 100;
+                          const rateAdderBps = (currentRatioBs < 1.2 ? 75 : 0) + (debtToEquityBs === null || debtToEquityBs > 2.0 ? 75 : 0) + (equityRatioBs < 25 ? 50 : 0);
                           const suggestedDiscountRate = dcfDiscountRate + rateAdderBps / 100;
                           return (
                             <div style={{ fontSize: '13px', color: '#475569', lineHeight: 1.7 }}>
                               <div><strong style={{ color: '#1e293b' }}>Investment view:</strong> Balance-sheet structure implies a risk premium of +{rateAdderBps} bps.</div>
                               <div><strong style={{ color: '#1e293b' }}>Discount-rate impact:</strong> Current {dcfDiscountRate.toFixed(1)}% vs risk-adjusted planning rate {suggestedDiscountRate.toFixed(2)}%.</div>
-                              <div><strong style={{ color: '#1e293b' }}>Drivers:</strong> Current ratio {currentRatioBs.toFixed(2)}x, debt/equity {debtToEquityBs.toFixed(2)}x, equity/assets {equityRatioBs.toFixed(1)}%.</div>
+                              <div><strong style={{ color: '#1e293b' }}>Drivers:</strong> Current ratio {currentRatioBs.toFixed(2)}x, debt/equity {bs.checks[1].currentText}, equity/assets {equityRatioBs.toFixed(1)}%.</div>
                               <div><strong style={{ color: '#1e293b' }}>Valuation implication:</strong> Capital structure weakness should flow through WACC rather than optimistic growth assumptions.</div>
                             </div>
                           );
@@ -28952,7 +28672,7 @@ function FinancialScorePage() {
                           return {
                             month: String(m.month || ''),
                             currentRatio: safeDiv(currentAssets, currentLiabilities),
-                            debtToEquity: totalEquity > 0 ? safeDiv(totalLiabilities, totalEquity) : 0,
+                            debtToEquity: totalEquity > 0 ? safeDiv(totalLiabilities, totalEquity) : null,
                             equityRatioPct: safeDiv(totalEquity, totalAssets) * 100,
                           };
                         });
@@ -28968,7 +28688,7 @@ function FinancialScorePage() {
                             />
                             <LineChart
                               title="Debt / Equity Trend"
-                              data={bsTrendRows.map((r) => ({ month: r.month, value: r.debtToEquity }))}
+                              data={bsTrendRows.flatMap((r) => (r.debtToEquity === null ? [] : [{ month: r.month, value: r.debtToEquity }]))}
                               color="#ef4444"
                               compact
                               labelFormat="m-yy-adaptive"

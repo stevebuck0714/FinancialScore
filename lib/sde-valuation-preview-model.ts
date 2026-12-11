@@ -1,6 +1,7 @@
 import type { MonthlyDataRow } from '@/app/types';
 import { buildCashFlowMetricInsights, buildCashFlowMetricSeries } from '@/lib/financial/cash-flow-metrics';
 import { calculateOperatingWorkingCapital } from '@/lib/financial/operating-working-capital';
+import { buildDepreciationSplitter, maintenanceCapexFromTtm } from '@/lib/financial/depreciation-split';
 import { getSdeSectorBenchmarks } from '@/lib/sde-sector-benchmarks';
 
 export type SdeValuationPreviewModel = {
@@ -823,12 +824,14 @@ function buildWorkingCapitalInsights(
 
 function buildCashFlowQualitySeries(monthly: MonthlyDataRow[]) {
   const recent = monthly.slice(-36);
+  const splitDepreciation = buildDepreciationSplitter(recent);
   return recent.map((m, idx) => {
     const revenue = Number((m as any)?.revenue) || 0;
     const cogs = Number((m as any)?.cogsTotal) || 0;
     const expense = Number((m as any)?.expense) || 0;
     const interest = Number((m as any)?.interestExpense) || 0;
-    const depreciation = Number((m as any)?.depreciationAmortization) || 0;
+    const { depreciation: depreciationOnly, amortization } = splitDepreciation(m);
+    const depreciation = depreciationOnly + amortization;
     const netIncome = revenue - cogs - expense;
     const ebitda = netIncome + interest + depreciation;
     const prevFixedAssets = idx > 0 ? Number((recent[idx - 1] as any)?.fixedAssets) || 0 : Number((m as any)?.fixedAssets) || 0;
@@ -852,6 +855,7 @@ function buildCashFlowQualitySeries(monthly: MonthlyDataRow[]) {
       revenue,
       netIncome,
       depreciation,
+      depreciationOnly,
       ebitda,
       capex,
       operatingCashFlow,
@@ -873,10 +877,12 @@ function buildCashFlowQualityInsights(
   const ttmEbitda = last12.reduce((sum, row) => sum + row.ebitda, 0);
   const ttmOperatingCashFlow = last12.reduce((sum, row) => sum + row.operatingCashFlow, 0);
   const ttmOperatingCashFlowPrev = prev12.reduce((sum, row) => sum + row.operatingCashFlow, 0);
-  const ttmReportedCapex = last12.reduce((sum, row) => sum + row.capex, 0);
-  const ttmDepreciation = last12.reduce((sum, row) => sum + row.depreciation, 0);
-  const maintenanceCapexEstimate = Math.max(ttmDepreciation, ttmReportedCapex);
-  const capexGap = maintenanceCapexEstimate - ttmReportedCapex;
+  const ttmDepreciation = last12.reduce((sum, row) => sum + row.depreciationOnly, 0);
+  const {
+    reportedCapex: ttmReportedCapex,
+    maintenanceCapexEstimate,
+    capexGap,
+  } = maintenanceCapexFromTtm(ttmDepreciation, last12.reduce((sum, row) => sum + row.capex, 0));
   const cashConversionPct = ttmEbitda !== 0 ? (ttmOperatingCashFlow / ttmEbitda) * 100 : 0;
   const fcfDurabilityPct =
     ttmEbitda !== 0 ? ((ttmOperatingCashFlow - maintenanceCapexEstimate) / ttmEbitda) * 100 : 0;

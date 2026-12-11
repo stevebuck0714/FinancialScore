@@ -5,6 +5,8 @@ import type { MonthlyDataRow } from '@/app/types';
 import type { SdeValuationPreviewModel } from '@/lib/sde-valuation-preview-model';
 import { EbitdaMarginComboChart } from './ValuationSdeSection5Preview';
 import ValuationBalanceSheetQualityPreview from './ValuationBalanceSheetQualityPreview';
+import { CashFlowQualityFlagDetail, CashFlowQualityMetricDetail, CustomerQualityFlagDetail, CustomerQualityMetricDetail, RevenueQualityFlagDetail, RevenueQualityMetricDetail } from './QualityPrintDetails';
+import CustomerQualityBenchmarkComparison from './CustomerQualityBenchmarkComparison';
 import { formatMoneyCompact } from '@/lib/format/currency';
 
 const LineChart = dynamic(() => import('@/app/components/charts/Charts').then((mod) => mod.LineChart), { ssr: false });
@@ -126,6 +128,7 @@ export default function ValuationEbitdaSection6Preview(props: Props) {
                 <div style={{ fontSize: '18px', fontWeight: 700, color: '#1e293b' }}>
                   {model.revenueQualityInsights.topBucketSharePct !== null ? `${model.revenueQualityInsights.topBucketSharePct.toFixed(1)}%` : 'N/A'}
                 </div>
+                <RevenueQualityMetricDetail metric="topBucket" />
               </div>
               <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>Revenue-to-Cash Gap (avg 12M)</div>
@@ -133,6 +136,7 @@ export default function ValuationEbitdaSection6Preview(props: Props) {
                   {model.revenueQualityInsights.avgGap12 >= 0 ? '+' : ''}
                   {model.revenueQualityInsights.avgGap12.toFixed(1)}%
                 </div>
+                <RevenueQualityMetricDetail metric="cashGap" />
               </div>
               <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>DSO Trend (12M)</div>
@@ -140,6 +144,7 @@ export default function ValuationEbitdaSection6Preview(props: Props) {
                   {model.revenueQualityInsights.dsoTrend12 >= 0 ? '+' : ''}
                   {model.revenueQualityInsights.dsoTrend12.toFixed(1)} days
                 </div>
+                <RevenueQualityMetricDetail metric="dsoTrend" />
               </div>
               <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>AR vs Revenue Growth Spread</div>
@@ -147,15 +152,17 @@ export default function ValuationEbitdaSection6Preview(props: Props) {
                   {model.revenueQualityInsights.arRevenueSpread >= 0 ? '+' : ''}
                   {model.revenueQualityInsights.arRevenueSpread.toFixed(1)} pts
                 </div>
+                <RevenueQualityMetricDetail metric="arSpread" />
               </div>
             </div>
             <div style={{ fontSize: '16px', fontWeight: 700, color: '#1e293b', marginBottom: '8px' }}>Revenue Quality Flags</div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '10px' }}>
               {model.revenueQualityInsights.flags.map((flag) => (
-                <div key={flag.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
-                  <div>
+                <div key={flag.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: '14px', fontWeight: 600, color: '#1e293b' }}>{flag.title}</div>
                     <div style={{ fontSize: '12px', color: '#64748b' }}>{flag.detail}</div>
+                    <RevenueQualityFlagDetail flagId={flag.id} />
                   </div>
                   {flagBadge(flag.triggered, flag.severity)}
                 </div>
@@ -211,27 +218,40 @@ export default function ValuationEbitdaSection6Preview(props: Props) {
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px', background: '#f8fafc' }}>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>Top 1 %</div>
                 <div style={{ fontSize: '18px', fontWeight: 800, color: '#1e293b' }}>{model.customerQualityInsights.hasData ? `${model.customerQualityInsights.top1Pct.toFixed(1)}%` : 'N/A'}</div>
+                <CustomerQualityMetricDetail metric="top1" />
               </div>
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px', background: '#f8fafc' }}>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>Top 5 %</div>
                 <div style={{ fontSize: '18px', fontWeight: 800, color: '#1e293b' }}>{model.customerQualityInsights.hasData ? `${model.customerQualityInsights.top5Pct.toFixed(1)}%` : 'N/A'}</div>
+                <CustomerQualityMetricDetail metric="top5" />
               </div>
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px', background: '#f8fafc' }}>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>HHI</div>
                 <div style={{ fontSize: '18px', fontWeight: 800, color: '#1e293b' }}>{model.customerQualityInsights.hasData ? Math.round(model.customerQualityInsights.hhi).toLocaleString() : 'N/A'}</div>
+                <CustomerQualityMetricDetail metric="hhi" />
               </div>
             </div>
             <div style={{ fontSize: '15px', fontWeight: 700, color: '#1e293b', marginBottom: '8px' }}>Customer Quality Flags</div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '8px', marginBottom: '10px' }}>
-              {model.customerQualityInsights.flags.map((flag) => (
-                <div key={flag.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
-                  <div>
-                    <div style={{ fontSize: '14px', fontWeight: 600, color: '#1e293b' }}>{flag.title}</div>
-                    <div style={{ fontSize: '12px', color: '#64748b' }}>{flag.detail}</div>
+            <div style={{ display: 'grid', gridTemplateColumns: model.customerQualityInsights.hasData ? '1fr 1fr' : '1fr', gap: '8px', alignItems: 'start', marginBottom: '10px' }}>
+              <div style={{ display: 'grid', gap: '8px' }}>
+                {model.customerQualityInsights.flags.map((flag) => (
+                  <div key={flag.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px', breakInside: 'avoid' }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: '14px', fontWeight: 600, color: '#1e293b' }}>{flag.title}</div>
+                      <div style={{ fontSize: '12px', color: '#64748b' }}>{flag.detail}</div>
+                      <CustomerQualityFlagDetail flagId={flag.id} />
+                    </div>
+                    {flagBadge(flag.triggered, flag.severity)}
                   </div>
-                  {flagBadge(flag.triggered, flag.severity)}
-                </div>
-              ))}
+                ))}
+              </div>
+              {model.customerQualityInsights.hasData && (
+                <CustomerQualityBenchmarkComparison
+                  insights={model.customerQualityInsights}
+                  sectorLabel={model.sdeSectorBenchmarks.sectorLabel}
+                  bench={model.sdeSectorBenchmarks.customerQuality}
+                />
+              )}
             </div>
             {model.customerQualityInsights.hasData && (
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
@@ -264,6 +284,7 @@ export default function ValuationEbitdaSection6Preview(props: Props) {
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>Cash conversion % (TTM)</div>
                 <div style={{ fontSize: '18px', fontWeight: 700 }}>{model.cashFlowQualityInsights.cashConversionPct.toFixed(1)}%</div>
+                <CashFlowQualityMetricDetail metric="cashConversion" />
               </div>
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>FCF / EBITDA</div>
@@ -275,10 +296,11 @@ export default function ValuationEbitdaSection6Preview(props: Props) {
             <div style={{ fontSize: '15px', fontWeight: 700, color: '#1e293b', marginBottom: '8px' }}>Cash Flow Quality Flags</div>
             <div style={{ display: 'grid', gap: '8px', marginBottom: '10px' }}>
               {model.cashFlowQualityInsights.flags.map((flag) => (
-                <div key={flag.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
-                  <div>
+                <div key={flag.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px', breakInside: 'avoid' }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: '14px', fontWeight: 600, color: '#1e293b' }}>{flag.title}</div>
                     <div style={{ fontSize: '12px', color: '#64748b' }}>{flag.detail}</div>
+                    <CashFlowQualityFlagDetail flagId={flag.id} />
                   </div>
                   {flagBadge(flag.triggered, flag.severity)}
                 </div>
@@ -315,7 +337,6 @@ export default function ValuationEbitdaSection6Preview(props: Props) {
           <ValuationBalanceSheetQualityPreview
             monthly={monthly}
             className="valuation-print-category"
-            description="Liquidity, leverage, equity cushion, and balance-sheet integrity — aligned with the EBITDA Balance Sheet Quality tab."
           />
         )}
 

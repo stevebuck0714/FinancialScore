@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import type { MonthlyDataRow } from '@/app/types';
 import type { SdeValuationPreviewModel } from '@/lib/sde-valuation-preview-model';
 import ValuationBalanceSheetQualityPreview from './ValuationBalanceSheetQualityPreview';
+import { CashFlowQualityFlagDetail, CashFlowQualityMetricDetail } from './QualityPrintDetails';
 import { formatMoneyCompact } from '@/lib/format/currency';
 
 const LineChart = dynamic(() => import('@/app/components/charts/Charts').then((mod) => mod.LineChart), { ssr: false });
@@ -161,27 +162,32 @@ export default function ValuationDcfSection7Preview(props: Props) {
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>Cash conversion % (TTM)</div>
                 <div style={{ fontSize: '18px', fontWeight: 700 }}>{model.cashFlowQualityInsights.cashConversionPct.toFixed(1)}%</div>
+                <CashFlowQualityMetricDetail metric="cashConversion" />
               </div>
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>FCF durability % of EBITDA</div>
                 <div style={{ fontSize: '18px', fontWeight: 700 }}>{model.cashFlowQualityInsights.fcfDurabilityPct.toFixed(1)}%</div>
+                <CashFlowQualityMetricDetail metric="fcfDurability" />
               </div>
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>Maintenance CapEx estimate</div>
                 <div style={{ fontSize: '18px', fontWeight: 700 }}>{fmt(model.cashFlowQualityInsights.maintenanceCapexEstimate)}</div>
+                <CashFlowQualityMetricDetail metric="maintenanceCapex" />
               </div>
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>CapEx gap</div>
                 <div style={{ fontSize: '18px', fontWeight: 700 }}>{fmt(model.cashFlowQualityInsights.capexGap)}</div>
+                <CashFlowQualityMetricDetail metric="capexGap" />
               </div>
             </div>
             <div style={{ fontSize: '15px', fontWeight: 700, color: '#1e293b', marginBottom: '8px' }}>Cash Flow Quality Flags</div>
-            <div style={{ display: 'grid', gap: '8px', marginBottom: '10px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '10px' }}>
               {model.cashFlowQualityInsights.flags.map((flag) => (
-                <div key={flag.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
-                  <div>
+                <div key={flag.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px', breakInside: 'avoid' }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: '14px', fontWeight: 600, color: '#1e293b' }}>{flag.title}</div>
                     <div style={{ fontSize: '12px', color: '#64748b' }}>{flag.detail}</div>
+                    <CashFlowQualityFlagDetail flagId={flag.id} />
                   </div>
                   {flagBadge(flag.triggered, flag.severity)}
                 </div>
@@ -259,7 +265,6 @@ export default function ValuationDcfSection7Preview(props: Props) {
           <ValuationBalanceSheetQualityPreview
             monthly={monthly}
             className="valuation-print-category"
-            description="Liquidity, leverage, equity cushion, and balance-sheet integrity — aligned with the DCF Balance Sheet Quality tab."
           />
         )}
       </div>

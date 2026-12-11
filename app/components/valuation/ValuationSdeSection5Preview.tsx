@@ -5,8 +5,18 @@ import type { MonthlyDataRow } from '@/app/types';
 import type { SdeValuationPreviewModel } from '@/lib/sde-valuation-preview-model';
 import type { SdeExecutiveSummary, SdeExecutiveFinancialSummary, SdeRecommendation } from '@/lib/sde-recommendations';
 import ValuationBalanceSheetQualityPreview from './ValuationBalanceSheetQualityPreview';
+import { balanceSheetSummary, buildBalanceSheetQuality } from '@/lib/sde/balance-sheet-quality';
 import { formatMoneyCompact, getCurrencySymbol } from '@/lib/format/currency';
 import type { QoeSummaryBucket } from '@/lib/sde/qoe-adjustment-summary';
+import {
+  CashFlowQualityFlagDetail,
+  CashFlowQualityMetricDetail,
+  CustomerQualityFlagDetail,
+  CustomerQualityMetricDetail,
+  RevenueQualityFlagDetail,
+  RevenueQualityMetricDetail,
+} from '@/app/components/valuation/QualityPrintDetails';
+import CustomerQualityBenchmarkComparison from '@/app/components/valuation/CustomerQualityBenchmarkComparison';
 import QoeAdjustmentSummary from './QoeAdjustmentSummary';
 import { useEffect, useState } from 'react';
 import { taxReturnConclusion } from '@/lib/cash-proof/tax-return';
@@ -289,53 +299,151 @@ export default function ValuationSdeSection5Preview(props: Props) {
   const fmt = model.formatDollars;
   const compact = (value: number) => formatMoneyCompact(value, { currency, locale });
   const materialAdjustments = [
-    { label: 'Owner compensation normalization', adjustment: model.qoeOwnerSalaryAdjustment },
-    { label: 'Personal / discretionary expense removal', adjustment: model.qoePersonalAutoLease },
-    { label: 'Non-recurring expense removal', adjustment: model.qoeOneTimeExpenses },
-    { label: 'One-time revenue removal', adjustment: model.qoeOneTimeRevenue },
+    { category: 'owner compensation', adjustment: model.qoeOwnerSalaryAdjustment },
+    { category: 'personal / discretionary expenses', adjustment: model.qoePersonalAutoLease },
+    { category: 'non-recurring expenses', adjustment: model.qoeOneTimeExpenses },
+    { category: 'one-time revenue', adjustment: model.qoeOneTimeRevenue },
   ].filter(({ adjustment }) => Math.abs(adjustment) >= 0.5);
-  const adjustmentEarningsImpactSummary = materialAdjustments
-    .map(({ label, adjustment }) => `${label} ${adjustment > 0 ? 'adds' : 'removes'} ${fmt(Math.abs(adjustment))}`)
-    .join('; ');
   const ttmRevenue = monthly.slice(-12).reduce((total, row) => total + (Number(row?.revenue) || 0), 0);
   const ebitdaMarginPct = ttmRevenue !== 0 ? (model.ttmEbitdaAnalysis / ttmRevenue) * 100 : null;
   const adjustedEbitdaMarginPct = ttmRevenue !== 0 ? (model.qualityOfEarnings / ttmRevenue) * 100 : null;
   const adjustmentPctOfEbitda =
     Math.abs(model.ttmEbitdaAnalysis) >= 0.5 ? (model.qoeTotalAdjustments / Math.abs(model.ttmEbitdaAnalysis)) * 100 : null;
+  const signedMoney = (value: number) => `${value >= 0 ? '+' : '−'}${fmt(Math.abs(value))}`;
+  const joinWithAnd = (items: string[]) =>
+    items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
   const qoeExecutiveSummary = (() => {
-    const parts = [`Reported trailing 12-month EBITDA is ${fmt(model.ttmEbitdaAnalysis)}.`];
-    if (materialAdjustments.length === 0) {
+    const reported = model.ttmEbitdaAnalysis;
+    const adjusted = model.qualityOfEarnings;
+    const net = model.qoeTotalAdjustments;
+    const adjustmentItems = (() => {
+      const bucketPrefix: Record<QoeSummaryBucket['bucket'], string> = {
+        OWNER_COMP: '',
+        PERSONAL: 'personal',
+        NON_RECURRING: 'non-recurring',
+        ONE_TIME_REVENUE: 'one-time',
+      };
+      const otherLabel: Record<QoeSummaryBucket['bucket'], string> = {
+        OWNER_COMP: 'other owner compensation',
+        PERSONAL: 'other personal / discretionary expenses',
+        NON_RECURRING: 'other non-recurring expenses',
+        ONE_TIME_REVENUE: 'other one-time revenue',
+      };
+      const lineItems = (adjustmentSummary || []).flatMap((bucket) =>
+        bucket.lines.map((line) => {
+          const label = line.label.toLowerCase();
+          const prefix = bucketPrefix[bucket.bucket];
+          return {
+            label:
+              label === 'other' ? otherLabel[bucket.bucket] : prefix && !label.includes(prefix) ? `${prefix} ${label}` : label,
+            impact: line.effect === 'deduct' ? -Math.abs(line.total) : line.total,
+          };
+        }),
+      ).filter(({ impact }) => Math.abs(impact) >= 0.5);
+      const lineItemNet = lineItems.reduce((total, item) => total + item.impact, 0);
+      if (lineItems.length > 0 && Math.abs(lineItemNet - net) < 1) return lineItems;
+      return materialAdjustments.map(({ category, adjustment }) => ({ label: category, impact: adjustment }));
+    })().sort((a, b) => Math.abs(b.impact) - Math.abs(a.impact));
+    const scheduleShown = Boolean(adjustmentSummary?.length) && selections.sde_ebitdaAdjustments;
+    const scheduleReference = 'the Adjustment Summary in the Quality of Earnings section';
+
+    const parts: string[] = [];
+    if (adjustmentItems.length === 0) {
       parts.push(
-        `No normalization adjustments have been recorded on the Quality of Earnings tab, so Adjusted EBITDA equals reported EBITDA at ${fmt(model.qualityOfEarnings)}.`,
+        `Reported trailing 12-month EBITDA is ${fmt(reported)}. No normalization adjustments were made, so Adjusted EBITDA equals reported EBITDA.`,
       );
     } else {
       parts.push(
-        `Quality of earnings adjustments total ${model.qoeTotalAdjustments >= 0 ? '+' : '−'}${fmt(Math.abs(model.qoeTotalAdjustments))}: ${adjustmentEarningsImpactSummary}.`,
+        `Adjusted EBITDA for the trailing 12 months is ${fmt(adjusted)}, compared with reported EBITDA of ${fmt(reported)}, a net ${
+          net >= 0 ? 'increase' : 'decrease'
+        } of ${fmt(Math.abs(net))}${adjustmentPctOfEbitda !== null ? ` (${Math.abs(adjustmentPctOfEbitda).toFixed(1)}%)` : ''}.`,
       );
-      parts.push(
-        `Adjusted EBITDA is ${fmt(model.qualityOfEarnings)}${
-          adjustmentPctOfEbitda !== null
-            ? `, ${Math.abs(adjustmentPctOfEbitda).toFixed(1)}% ${adjustmentPctOfEbitda >= 0 ? 'above' : 'below'} reported EBITDA`
-            : ''
-        }.`,
-      );
+      const describe = (item: { label: string; impact: number }) => `${item.label} (${signedMoney(item.impact)})`;
+      if (adjustmentItems.length <= 2) {
+        parts.push(
+          adjustmentItems.length === 1
+            ? `The change reflects a single adjustment for ${describe(adjustmentItems[0])}.`
+            : `The change reflects two adjustments: ${joinWithAnd(adjustmentItems.map(describe))}.`,
+        );
+      } else {
+        const gross = adjustmentItems.reduce((total, item) => total + Math.abs(item.impact), 0);
+        const drivers = adjustmentItems.filter((item, idx) => idx === 0 || (idx < 2 && Math.abs(item.impact) / gross >= 0.15));
+        const remaining = adjustmentItems.slice(drivers.length);
+        const remainingNet = remaining.reduce((total, item) => total + item.impact, 0);
+        parts.push(
+          `Across ${adjustmentItems.length} adjustments, the change is driven primarily by ${joinWithAnd(drivers.map(describe))}; the remaining ${
+            remaining.length
+          } ${remaining.length === 1 ? 'adjustment nets' : 'adjustments net'} to ${signedMoney(remainingNet)}.`,
+        );
+      }
     }
     if (ebitdaMarginPct !== null && adjustedEbitdaMarginPct !== null) {
+      const marginDelta = adjustedEbitdaMarginPct - ebitdaMarginPct;
       parts.push(
-        `On trailing 12-month revenue of ${fmt(ttmRevenue)}, the reported EBITDA margin is ${ebitdaMarginPct.toFixed(1)}% and the Adjusted EBITDA margin is ${adjustedEbitdaMarginPct.toFixed(1)}%.`,
+        Math.abs(marginDelta) < 0.05
+          ? `On trailing 12-month revenue of ${fmt(ttmRevenue)}, the EBITDA margin is ${ebitdaMarginPct.toFixed(1)}%.`
+          : `On trailing 12-month revenue of ${fmt(ttmRevenue)}, the EBITDA margin ${marginDelta > 0 ? 'improves' : 'declines'} from ${ebitdaMarginPct.toFixed(
+              1,
+            )}% reported to ${adjustedEbitdaMarginPct.toFixed(1)}% adjusted.`,
       );
     }
-    if (adjustmentPctOfEbitda !== null && Math.abs(adjustmentPctOfEbitda) >= 20) {
-      parts.push('Adjustments exceed 20% of reported EBITDA, so each add-back should be supported by documentation in the Data Room before relying on Adjusted EBITDA.');
+    if (adjustmentItems.length > 0) {
+      if (adjustmentPctOfEbitda !== null && Math.abs(adjustmentPctOfEbitda) >= 20) {
+        parts.push(
+          `Because net adjustments exceed 20% of reported EBITDA, Adjusted EBITDA depends materially on them${
+            scheduleShown ? `; the basis for each adjustment is set out in ${scheduleReference}` : ''
+          }.`,
+        );
+      } else if (scheduleShown) {
+        parts.push(`The basis for each adjustment is set out in ${scheduleReference}.`);
+      }
     }
     return parts.join(' ');
   })();
-  const adjustmentValuationImpactSummary = materialAdjustments
-    .map(({ label, adjustment }) => {
-      const direction = adjustment > 0 ? 'increases' : 'reduces';
-      return `${label} ${direction} normalized earnings by ${fmt(Math.abs(adjustment))} and indicated value by ${fmt(Math.abs(adjustment) * model.sdeMultiplier)}`;
-    })
-    .join('; ');
+  const qoeSectionSummary = (() => {
+    if (materialAdjustments.length === 0) {
+      return `No normalization adjustments were made, so Adjusted EBITDA equals trailing 12-month EBITDA of ${fmt(model.ttmEbitdaAnalysis)}.`;
+    }
+    const byCategory = [...materialAdjustments]
+      .sort((a, b) => Math.abs(b.adjustment) - Math.abs(a.adjustment))
+      .map(({ category, adjustment }) => `${category} ${signedMoney(adjustment)}`);
+    return `Adjusted EBITDA of ${fmt(model.qualityOfEarnings)} reflects net adjustments of ${signedMoney(model.qoeTotalAdjustments)} to trailing 12-month EBITDA of ${fmt(
+      model.ttmEbitdaAnalysis,
+    )}. ${byCategory.length === 1 ? 'All adjustments fall under' : 'By category:'} ${joinWithAnd(byCategory)}. The EBITDA Normalization schedule below bridges reported EBITDA to Adjusted EBITDA${
+      adjustmentSummary?.length ? ', and the Adjustment Summary shows each adjustment and the accounts it comes from' : ''
+    }.`;
+  })();
+  const cashFlowSummary = (() => {
+    const cf = model.cashFlowQualityInsights;
+    const conversionWarn = model.sdeSectorBenchmarks.cashFlow.cashConversionWarn;
+    const freeCashAfterMaintenance = cf.ttmOperatingCashFlow - cf.maintenanceCapexEstimate;
+    const parts = [
+      `Over the trailing 12 months, operating cash flow was ${fmt(cf.ttmOperatingCashFlow)}, or ${cf.cashConversionPct.toFixed(1)}% of EBITDA of ${fmt(cf.ttmEbitda)}, ${
+        cf.cashConversionPct < conversionWarn ? 'below' : 'at or above'
+      } the ${conversionWarn.toFixed(0)}% sector threshold for cash conversion.`,
+      `After an estimated ${fmt(cf.maintenanceCapexEstimate)} of maintenance CapEx, based on depreciation, free cash flow was ${fmt(freeCashAfterMaintenance)}, or ${cf.fcfDurabilityPct.toFixed(1)}% of EBITDA.`,
+      cf.capexGap > 0.5
+        ? `Reported CapEx of ${fmt(cf.ttmReportedCapex)} was ${fmt(cf.capexGap)} below the maintenance estimate, which may indicate deferred reinvestment.`
+        : `Reported CapEx of ${fmt(cf.ttmReportedCapex)} covered the maintenance estimate.`,
+    ];
+    return parts.join(' ');
+  })();
+  const sdeSectionSummary = (() => {
+    const multiple = `${model.sdeMultiplier.toFixed(1)}x`;
+    if (materialAdjustments.length === 0) {
+      return `No normalization adjustments were made, so trailing 12-month SDE equals EBITDA of ${fmt(model.ttmEbitdaAnalysis)} and there is no valuation impact from adjustments.`;
+    }
+    const byCategory = [...materialAdjustments]
+      .sort((a, b) => Math.abs(b.adjustment) - Math.abs(a.adjustment))
+      .map(({ category, adjustment }) => `${category} ${signedMoney(adjustment)} (${signedMoney(adjustment * model.sdeMultiplier)} of value)`);
+    return `Trailing 12-month SDE of ${fmt(model.ttmSDE)} reflects net adjustments of ${signedMoney(model.qoeTotalAdjustments)} to EBITDA of ${fmt(
+      model.ttmEbitdaAnalysis,
+    )}; at the ${multiple} SDE multiple, these adjustments change indicated value by ${signedMoney(model.qoeTotalAdjustments * model.sdeMultiplier)}. ${
+      byCategory.length === 1 ? 'All adjustments fall under' : 'By category:'
+    } ${joinWithAnd(byCategory)}. The SDE Analysis schedule below bridges EBITDA to SDE${
+      adjustmentSummary?.length ? ', and the Adjustment Summary shows each adjustment and the accounts it comes from' : ''
+    }.`;
+  })();
   const sectorMultipleRange = model.sdeSectorBenchmarks.sdeMultipleRange;
   const sectorMultipleMidpoint = (sectorMultipleRange.low + sectorMultipleRange.high) / 2;
   const sectorMultiplePosition =
@@ -609,17 +717,8 @@ export default function ValuationSdeSection5Preview(props: Props) {
 
         {selections.sde_ebitdaAdjustments && (
           <div className="valuation-print-category">
-            {sectionTitle(isQoe ? 'Quality of Earnings' : 'EBITDA Adjustments')}
-            <ExecutiveSummary>
-              Quality of earnings is {fmt(model.qualityOfEarnings)} after {fmt(model.qoeTotalAdjustments)} of owner compensation, discretionary, non-recurring, and one-time revenue adjustments. These normalization items explain the difference from trailing 12-month EBITDA of {fmt(model.ttmEbitdaAnalysis)}.{' '}
-              {isQoe
-                ? adjustmentEarningsImpactSummary
-                  ? `${adjustmentEarningsImpactSummary}.`
-                  : 'No material normalization adjustments were recorded.'
-                : adjustmentValuationImpactSummary
-                  ? `At the ${model.sdeMultiplier.toFixed(1)}x SDE multiple, ${adjustmentValuationImpactSummary}.`
-                  : 'No material normalization adjustments were recorded, so there is no direct valuation impact from these categories.'}
-            </ExecutiveSummary>
+            {sectionTitle('Quality of Earnings')}
+            <ExecutiveSummary>{isQoe ? qoeSectionSummary : sdeSectionSummary}</ExecutiveSummary>
             <div style={{ fontSize: '13px', fontWeight: 700, color: '#334155', marginBottom: '8px' }}>{isQoe ? 'EBITDA Normalization' : 'SDE Analysis'}</div>
             <div className="sde-ebitda-adjustment-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
               <div className="sde-ebitda-adjustment-card" style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
@@ -757,6 +856,7 @@ export default function ValuationSdeSection5Preview(props: Props) {
                 <div style={{ fontSize: '18px', fontWeight: 700, color: '#1e293b' }}>
                   {model.revenueQualityInsights.topBucketSharePct !== null ? `${model.revenueQualityInsights.topBucketSharePct.toFixed(1)}%` : 'N/A'}
                 </div>
+                <RevenueQualityMetricDetail metric="topBucket" />
               </div>
               <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>Revenue-to-Cash Gap (avg 12M)</div>
@@ -764,6 +864,7 @@ export default function ValuationSdeSection5Preview(props: Props) {
                   {model.revenueQualityInsights.avgGap12 >= 0 ? '+' : ''}
                   {model.revenueQualityInsights.avgGap12.toFixed(1)}%
                 </div>
+                <RevenueQualityMetricDetail metric="cashGap" />
               </div>
               <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>DSO Trend (12M)</div>
@@ -771,6 +872,7 @@ export default function ValuationSdeSection5Preview(props: Props) {
                   {model.revenueQualityInsights.dsoTrend12 >= 0 ? '+' : ''}
                   {model.revenueQualityInsights.dsoTrend12.toFixed(1)} days
                 </div>
+                <RevenueQualityMetricDetail metric="dsoTrend" />
               </div>
               <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>AR vs Revenue Growth Spread</div>
@@ -778,15 +880,17 @@ export default function ValuationSdeSection5Preview(props: Props) {
                   {model.revenueQualityInsights.arRevenueSpread >= 0 ? '+' : ''}
                   {model.revenueQualityInsights.arRevenueSpread.toFixed(1)} pts
                 </div>
+                <RevenueQualityMetricDetail metric="arSpread" />
               </div>
             </div>
             <div style={{ fontSize: '16px', fontWeight: 700, color: '#1e293b', marginBottom: '8px' }}>Revenue Quality Flags</div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '10px' }}>
               {model.revenueQualityInsights.flags.map((flag) => (
-                <div key={flag.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
-                  <div>
+                <div key={flag.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: '14px', fontWeight: 600, color: '#1e293b' }}>{flag.title}</div>
                     <div style={{ fontSize: '12px', color: '#64748b' }}>{flag.detail}</div>
+                    <RevenueQualityFlagDetail flagId={flag.id} />
                   </div>
                   {flagBadge(flag.triggered, flag.severity)}
                 </div>
@@ -897,39 +1001,54 @@ export default function ValuationSdeSection5Preview(props: Props) {
                 Customer-level monthly sales records are not available for this report yet. Open the Customer Quality tab or generate/load customer sales data to populate this section.
               </div>
             )}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0,1fr))', gap: '10px', marginBottom: '10px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0,1fr))', gap: '10px', marginBottom: '10px' }}>
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px', background: '#f8fafc' }}>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>Top 1 %</div>
                 <div style={{ fontSize: '18px', fontWeight: 800, color: '#1e293b' }}>{model.customerQualityInsights.hasData ? `${model.customerQualityInsights.top1Pct.toFixed(1)}%` : 'N/A'}</div>
+                <CustomerQualityMetricDetail metric="top1" />
               </div>
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px', background: '#f8fafc' }}>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>Top 5 %</div>
                 <div style={{ fontSize: '18px', fontWeight: 800, color: '#1e293b' }}>{model.customerQualityInsights.hasData ? `${model.customerQualityInsights.top5Pct.toFixed(1)}%` : 'N/A'}</div>
+                <CustomerQualityMetricDetail metric="top5" />
               </div>
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px', background: '#f8fafc' }}>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>HHI</div>
                 <div style={{ fontSize: '18px', fontWeight: 800, color: '#1e293b' }}>{model.customerQualityInsights.hasData ? Math.round(model.customerQualityInsights.hhi).toLocaleString() : 'N/A'}</div>
+                <CustomerQualityMetricDetail metric="hhi" />
               </div>
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px', background: '#f8fafc' }}>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>Customers</div>
                 <div style={{ fontSize: '18px', fontWeight: 800, color: '#1e293b' }}>{model.customerQualityInsights.hasData ? model.customerQualityInsights.customerCount.toLocaleString() : 'N/A'}</div>
+                <CustomerQualityMetricDetail metric="customerCount" />
               </div>
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px', background: '#f8fafc' }}>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>TTM Customer Revenue</div>
                 <div style={{ fontSize: '18px', fontWeight: 800, color: '#1e293b' }}>{model.customerQualityInsights.hasData ? fmt(model.customerQualityInsights.totalTtmRevenue) : 'N/A'}</div>
+                <CustomerQualityMetricDetail metric="ttmRevenue" />
               </div>
             </div>
             <div style={{ fontSize: '15px', fontWeight: 700, color: '#1e293b', marginBottom: '8px' }}>Customer Quality Flags</div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '8px', marginBottom: '10px' }}>
-              {model.customerQualityInsights.flags.map((flag) => (
-                <div key={flag.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
-                  <div>
-                    <div style={{ fontSize: '14px', fontWeight: 600, color: '#1e293b' }}>{flag.title}</div>
-                    <div style={{ fontSize: '12px', color: '#64748b' }}>{flag.detail}</div>
+            <div style={{ display: 'grid', gridTemplateColumns: model.customerQualityInsights.hasData ? '1fr 1fr' : '1fr', gap: '8px', alignItems: 'start', marginBottom: '10px' }}>
+              <div style={{ display: 'grid', gap: '8px' }}>
+                {model.customerQualityInsights.flags.map((flag) => (
+                  <div key={flag.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px', breakInside: 'avoid' }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: '14px', fontWeight: 600, color: '#1e293b' }}>{flag.title}</div>
+                      <div style={{ fontSize: '12px', color: '#64748b' }}>{flag.detail}</div>
+                      <CustomerQualityFlagDetail flagId={flag.id} />
+                    </div>
+                    {flagBadge(flag.triggered, flag.severity)}
                   </div>
-                  {flagBadge(flag.triggered, flag.severity)}
-                </div>
-              ))}
+                ))}
+              </div>
+              {model.customerQualityInsights.hasData && (
+                <CustomerQualityBenchmarkComparison
+                  insights={model.customerQualityInsights}
+                  sectorLabel={model.sdeSectorBenchmarks.sectorLabel}
+                  bench={model.sdeSectorBenchmarks.customerQuality}
+                />
+              )}
             </div>
             {model.customerQualityInsights.hasData && (
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
@@ -945,34 +1064,37 @@ export default function ValuationSdeSection5Preview(props: Props) {
         {selections.sde_cashFlowQuality && (
           <div className="valuation-print-category">
             {sectionTitle('Cash Flow Quality')}
-            <ExecutiveSummary>
-              The business converts {model.cashFlowQualityInsights.cashConversionPct.toFixed(1)}% of earnings to cash and free-cash-flow durability is {model.cashFlowQualityInsights.fcfDurabilityPct.toFixed(1)}% of EBITDA. Maintenance CapEx is estimated at {fmt(model.cashFlowQualityInsights.maintenanceCapexEstimate)}, so the CapEx gap and flagged items should be considered when assessing sustainable {isQoe ? 'Adjusted EBITDA' : 'SDE'}.
-            </ExecutiveSummary>
+            <ExecutiveSummary>{cashFlowSummary}</ExecutiveSummary>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: '10px', marginBottom: '10px' }}>
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>Cash conversion % (TTM)</div>
                 <div style={{ fontSize: '18px', fontWeight: 700 }}>{model.cashFlowQualityInsights.cashConversionPct.toFixed(1)}%</div>
+                <CashFlowQualityMetricDetail metric="cashConversion" />
               </div>
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>FCF durability % of EBITDA</div>
                 <div style={{ fontSize: '18px', fontWeight: 700 }}>{model.cashFlowQualityInsights.fcfDurabilityPct.toFixed(1)}%</div>
+                <CashFlowQualityMetricDetail metric="fcfDurability" />
               </div>
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>Maintenance CapEx estimate</div>
                 <div style={{ fontSize: '18px', fontWeight: 700 }}>{fmt(model.cashFlowQualityInsights.maintenanceCapexEstimate)}</div>
+                <CashFlowQualityMetricDetail metric="maintenanceCapex" />
               </div>
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>CapEx gap</div>
                 <div style={{ fontSize: '18px', fontWeight: 700 }}>{fmt(model.cashFlowQualityInsights.capexGap)}</div>
+                <CashFlowQualityMetricDetail metric="capexGap" />
               </div>
             </div>
             <div style={{ fontSize: '15px', fontWeight: 700, color: '#1e293b', marginBottom: '8px' }}>Cash Flow Quality Flags</div>
-            <div style={{ display: 'grid', gap: '8px', marginBottom: '10px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '10px' }}>
               {model.cashFlowQualityInsights.flags.map((flag) => (
-                <div key={flag.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
-                  <div>
+                <div key={flag.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px', breakInside: 'avoid' }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: '14px', fontWeight: 600, color: '#1e293b' }}>{flag.title}</div>
                     <div style={{ fontSize: '12px', color: '#64748b' }}>{flag.detail}</div>
+                    <CashFlowQualityFlagDetail flagId={flag.id} />
                   </div>
                   {flagBadge(flag.triggered, flag.severity)}
                 </div>
@@ -1087,13 +1209,14 @@ export default function ValuationSdeSection5Preview(props: Props) {
             <div className="valuation-print-category">
               {sectionTitle('Working Capital')}
               <ExecutiveSummary>
-                Current operating working capital is {fmt(wc.currentWc)}, comprising {fmt(latestWc?.ar || 0)} of accounts receivable, {fmt(latestWc?.inventory || 0)} of inventory, and {fmt(Math.abs(latestWc?.ap || 0))} of accounts payable. It averages {wc.avgWcIntensity12.toFixed(1)}% of revenue over the last 12 months{operatingWcChange !== null ? ` and is ${fmt(Math.abs(operatingWcChange))} ${operatingWcChange >= 0 ? 'higher' : 'lower'} than one year ago` : ''}. {latestBalance ? `Total current assets are ${fmt(latestBalance.currentAssets)} against ${fmt(latestBalance.currentLiabilities)} of current liabilities${currentRatio !== null ? `, a ${currentRatio.toFixed(2)}x current ratio` : ''}. ` : ''}The latest cash conversion cycle is {wc.currentCcc.toFixed(1)} days, made up of {latestWc?.dso.toFixed(1) || '0.0'} days sales outstanding, {latestWc?.dio.toFixed(1) || '0.0'} days inventory outstanding, and {latestWc?.dpo.toFixed(1) || '0.0'} days payables outstanding. This is {Math.abs(wc.cccTrend12).toFixed(1)} days {wc.cccTrend12 >= 0 ? 'slower' : 'faster'} than a year ago; the accompanying cash, balance-sheet, and inventory trends show whether that change is funded by liquidity, receivables, inventory, or supplier terms.
+                Current operating working capital is {fmt(wc.currentWc)}, comprising {fmt(latestWc?.ar || 0)} of accounts receivable, {fmt(latestWc?.inventory || 0)} of inventory, less {fmt(Math.abs(latestWc?.ap || 0))} of accounts payable and {fmt(Math.abs(latestWc?.accruedOpLiabilities || 0))} of other current liabilities. It averages {wc.avgWcIntensity12.toFixed(1)}% of revenue over the last 12 months{operatingWcChange !== null ? ` and is ${fmt(Math.abs(operatingWcChange))} ${operatingWcChange >= 0 ? 'higher' : 'lower'} than one year ago` : ''}. {latestBalance ? `Total current assets are ${fmt(latestBalance.currentAssets)} against ${fmt(latestBalance.currentLiabilities)} of current liabilities${currentRatio !== null ? `, a ${currentRatio.toFixed(2)}x current ratio` : ''}. ` : ''}The latest cash conversion cycle is {wc.currentCcc.toFixed(1)} days, made up of {latestWc?.dso.toFixed(1) || '0.0'} days sales outstanding, {latestWc?.dio.toFixed(1) || '0.0'} days inventory outstanding, and {latestWc?.dpo.toFixed(1) || '0.0'} days payables outstanding. This is {Math.abs(wc.cccTrend12).toFixed(1)} days {wc.cccTrend12 >= 0 ? 'slower' : 'faster'} than a year ago; the accompanying cash, balance-sheet, and inventory trends show whether that change is funded by liquidity, receivables, inventory, or supplier terms.
               </ExecutiveSummary>
               {subheading('Working Capital Position')}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: '10px', marginBottom: '10px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0,1fr))', gap: '10px', marginBottom: '10px' }}>
                 {statCard('Latest AR', fmt(latestWc?.ar || 0))}
                 {statCard('Latest Inventory', fmt(latestWc?.inventory || 0))}
                 {statCard('Latest AP', fmt(latestWc?.ap || 0))}
+                {statCard('Latest Other Current Liabilities', fmt(Math.abs(latestWc?.accruedOpLiabilities || 0)))}
                 {statCard('Current operating WC', fmt(wc.currentWc))}
               </div>
               {subheading('Cash Conversion')}
@@ -1159,39 +1282,7 @@ export default function ValuationSdeSection5Preview(props: Props) {
           <ValuationBalanceSheetQualityPreview
             monthly={monthly}
             className="valuation-print-category"
-            executiveSummary={(() => {
-              const latest: any = monthly[monthly.length - 1] || {};
-              const currentAssets = Number(latest.tca ?? latest.currentAssets ?? 0);
-              const currentLiabilities = Number(latest.tcl ?? latest.currentLiabilities ?? 0);
-              const totalAssets = Number(latest.totalAssets ?? 0);
-              const totalLiabilities = Number(latest.totalLiab ?? 0);
-              const equityFromDetail =
-                Number(latest.ownersCapital ?? 0) +
-                Number(latest.ownersDraw ?? 0) +
-                Number(latest.commonStock ?? 0) +
-                Number(latest.preferredStock ?? 0) +
-                Number(latest.retainedEarnings ?? 0) +
-                Number(latest.additionalPaidInCapital ?? 0) +
-                Number(latest.treasuryStock ?? 0);
-              const totalEquity = Number(latest.totalEquity ?? equityFromDetail);
-              const currentRatio = currentLiabilities > 0 ? currentAssets / currentLiabilities : null;
-              const debtToEquity = totalEquity > 0 ? totalLiabilities / totalEquity : null;
-              const equityRatio = totalAssets > 0 ? totalEquity / totalAssets : null;
-              const integrityGap = totalAssets > 0
-                ? Math.abs(totalAssets - (totalLiabilities + totalEquity)) / totalAssets
-                : null;
-              const primaryConcern =
-                currentRatio !== null && currentRatio < 1.2
-                  ? 'Liquidity coverage is below the 1.20x target and should be evaluated against near-term obligations.'
-                  : debtToEquity !== null && debtToEquity > 2
-                    ? 'Leverage exceeds the 2.00x target and may constrain deal structure or valuation confidence.'
-                    : equityRatio !== null && equityRatio < 0.25
-                      ? 'The equity cushion is below the 25.0% target, reducing protection against operating volatility.'
-                      : integrityGap !== null && integrityGap > 0.01
-                        ? 'The balance-sheet integrity gap exceeds the 1.00% tolerance and should be reconciled before relying on the analysis.'
-                        : 'The balance-sheet scorecard is within its stated targets, supporting the financial position used in the analysis.';
-              return `The business reports ${fmt(currentAssets)} of current assets against ${fmt(currentLiabilities)} of current liabilities${currentRatio !== null ? `, resulting in a ${currentRatio.toFixed(2)}x current ratio` : ''}. Total assets are ${fmt(totalAssets)}, funded by ${fmt(totalLiabilities)} of liabilities and ${fmt(totalEquity)} of equity${debtToEquity !== null ? `, a ${debtToEquity.toFixed(2)}x debt-to-equity ratio` : ''}${equityRatio !== null ? ` and a ${(equityRatio * 100).toFixed(1)}% equity cushion` : ''}. Cash on hand is ${fmt(Number(latest.cash ?? 0))}, while accounts receivable is ${fmt(Number(latest.ar ?? 0))}; the trend charts show whether liquidity is being supported by cash or absorbed in receivables. ${integrityGap !== null ? `The balance-sheet integrity gap is ${(integrityGap * 100).toFixed(2)}%. ` : ''}${primaryConcern}`;
-            })()}
+            executiveSummary={balanceSheetSummary(buildBalanceSheetQuality(monthly), fmt)}
           />
         )}
       </div>
