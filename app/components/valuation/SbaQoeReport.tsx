@@ -374,7 +374,7 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
         </div>
 
         <div style={{ padding: '18px 22px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc', color: '#334155', fontSize: '13px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-          <span>Under review: visible to Site Admins only. This report will replace the QoE Report once approved.</span>
+          <span>Select the reports to include in each section, then view, print, or download them.</span>
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <button
               onClick={saveSelections}

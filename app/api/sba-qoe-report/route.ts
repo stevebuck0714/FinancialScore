@@ -6,13 +6,12 @@ import { loadSbaQoeReport } from '@/lib/qoe/sba-report-data';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-/** The SBA QoE Report is under review, so only Site Admins can load it. */
 export async function GET(request: NextRequest) {
   try {
-    const context = await requireAuth();
+    await requireAuth();
     const companyId = String(request.nextUrl.searchParams.get('companyId') || '').trim();
     if (!companyId) return NextResponse.json({ error: 'companyId is required' }, { status: 400 });
-    if (context.role !== 'SITEADMIN' || !(await validateCompanyAccess(companyId))) {
+    if (!(await validateCompanyAccess(companyId))) {
       await auditForbiddenAccess('SBA QoE Report', companyId, 'READ');
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }

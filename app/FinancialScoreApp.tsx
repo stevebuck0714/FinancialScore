@@ -404,6 +404,9 @@ function persistAccountReviewValues(cacheKey: string, values: Record<string, num
 
 const PERFORMANCE_AUTO_RUN_ENABLED = false;
 const PERFORMANCE_AUTO_RUN_INTERVAL_MS = 60 * 60 * 1000;
+/** The old QoE Report is hidden; links to it open the SBA QoE Report. */
+const replaceRetiredView = (view: string) => (view === 'qoe-report' ? 'sba-qoe-report' : view);
+
 const NAVIGABLE_VIEWS = new Set([
   'login',
   'admin',
@@ -2271,7 +2274,6 @@ function FinancialScorePage() {
     return false;
   };
   const isQualityOfEarningsView = currentView === 'quality-of-earnings' || currentView === 'qoe-report' || currentView === 'sba-qoe-report';
-  const isSiteAdminUser = hasSiteAdminOverride;
   const allowedQoeTabIds = useMemo(
     () =>
       hasSiteAdminOverride || !isCompanyUser || isCompanyAdmin
@@ -2658,7 +2660,8 @@ function FinancialScorePage() {
   };
 
   // Handle navigation with payment gate
-  const handleNavigation = async (view: string, options?: { operationalDataType?: string }) => {
+  const handleNavigation = async (requestedView: string, options?: { operationalDataType?: string }) => {
+    const view = replaceRetiredView(requestedView);
     if (!view.startsWith('ma-')) clearPendingTeamAssessmentLink();
     const section = viewToCompanySection(view);
     const invitedToTeamAssessment = section === 'management-assessment' && canUseTeamAssessment;
@@ -2737,9 +2740,6 @@ function FinancialScorePage() {
 
     if ((isValuationReportView(view) || view === 'qoe-report' || view === 'sba-qoe-report' || view === 'quality-of-earnings') && !selectedCompanyId) {
       alert('Please select a company first.');
-      return;
-    }
-    if (view === 'sba-qoe-report' && !hasSiteAdminOverride) {
       return;
     }
     if ((view === 'quality-of-earnings' || view === 'qoe-report' || view === 'sba-qoe-report') && !isQualityOfEarningsEnabledByAdmin) {
@@ -6186,7 +6186,7 @@ function FinancialScorePage() {
       setCurrentView('financial-statements');
     } else if (view && view !== 'login' && NAVIGABLE_VIEWS.has(view)) {
       if (view === 'ma-welcome') teamAssessmentLinkRequestedAt = Date.now();
-      setCurrentView(view as any);
+      setCurrentView(replaceRetiredView(view) as any);
     }
 
     // Set admin dashboard tab if specified
@@ -6244,7 +6244,7 @@ function FinancialScorePage() {
       const view = params.get('view');
       if (view && NAVIGABLE_VIEWS.has(view)) {
         suppressHistorySyncRef.current = true;
-        setCurrentView(view as any);
+        setCurrentView(replaceRetiredView(view) as any);
       }
     };
 
@@ -22546,8 +22546,7 @@ function FinancialScorePage() {
           <nav aria-label="Quality of Earnings" style={{ borderBottom: '1px solid #cbd5e1' }}>
             <div style={{ display: 'flex', alignItems: 'flex-end', gap: '4px', overflowX: 'auto', whiteSpace: 'nowrap' }}>
               {[
-                { id: 'qoe-report', label: 'QOE REPORT' },
-                ...(isSiteAdminUser ? [{ id: 'sba-qoe-report', label: 'SBA QOE REPORT' }] : []),
+                { id: 'sba-qoe-report', label: 'SBA QOE REPORT' },
                 { id: 'business-overview', label: 'BUSINESS OVERVIEW' },
                 { id: 'revenue-quality', label: 'REVENUE QUALITY' },
                 { id: 'customer-quality', label: 'CUSTOMER QUALITY' },
@@ -22555,8 +22554,8 @@ function FinancialScorePage() {
                 { id: 'cash-flow-quality', label: 'CASH FLOW QUALITY' },
                 { id: 'balance-sheet-quality', label: 'BALANCE SHEET QUALITY' },
               ].map((tab) => {
-                const active = tab.id === 'qoe-report' || tab.id === 'sba-qoe-report'
-                  ? currentView === tab.id
+                const active = tab.id === 'sba-qoe-report'
+                  ? currentView === 'sba-qoe-report'
                   : tab.id === 'business-overview'
                     ? currentView === 'quality-of-earnings' && valuationMethodTab === 'business-overview'
                     : currentView === 'quality-of-earnings' && valuationMethodTab === 'sde' && sdeModuleTab === tab.id;
@@ -22565,8 +22564,8 @@ function FinancialScorePage() {
                     key={tab.id}
                     type="button"
                     onClick={() => {
-                      if (tab.id === 'qoe-report' || tab.id === 'sba-qoe-report') {
-                        handleNavigation(tab.id);
+                      if (tab.id === 'sba-qoe-report') {
+                        handleNavigation('sba-qoe-report');
                       } else if (tab.id === 'business-overview') {
                         setValuationMethodTab('business-overview');
                         handleNavigation('quality-of-earnings');
@@ -23059,7 +23058,7 @@ function FinancialScorePage() {
         </div>
       )}
 
-      {currentView === 'sba-qoe-report' && selectedCompanyId && isQualityOfEarningsEnabledByAdmin && isSiteAdminUser && (
+      {currentView === 'sba-qoe-report' && selectedCompanyId && isQualityOfEarningsEnabledByAdmin && (
         <SbaQoeReport
           key={selectedCompanyId}
           companyId={selectedCompanyId}
