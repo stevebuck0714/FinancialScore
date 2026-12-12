@@ -21,7 +21,7 @@ import {
 
 const LETTER_ID = 'sba-letter';
 const LETTER_TITLE = 'Transmittal Letter';
-const PORTRAIT_SECTIONS = new Set([LETTER_ID, 'sba-1', 'sba-h']);
+const PORTRAIT_SECTIONS = new Set([LETTER_ID, 'sba-1']);
 const orientationFor = (sectionId: string): WordPageOrientation => (PORTRAIT_SECTIONS.has(sectionId) ? 'portrait' : 'landscape');
 const OPEN_CELL = /^(Open|Pending|Not provided|Not tracked)\b/;
 const COVER_FOOTNOTE = 'All amounts are in U.S. dollars to the cent. "Open" marks an amount the available records cannot yet support.';
@@ -33,9 +33,9 @@ const cellStyle: CSSProperties = { border: '1px solid #cbd5e1', padding: '5px 7p
 
 type PreviewMode = 'view' | 'print' | 'download';
 
-function ReportTable({ table }: { table: SbaTable }) {
+function ReportTable({ table, newPage }: { table: SbaTable; newPage: boolean }) {
   return (
-    <div style={{ marginBottom: '18px' }}>
+    <div className={newPage ? 'valuation-section-print-page' : undefined} style={{ marginBottom: '18px' }}>
       <h3 data-word-heading="2" style={{ fontSize: '15px', fontWeight: 700, color: '#1e3a5f', margin: '0 0 6px' }}>
         {table.title}
       </h3>
@@ -94,7 +94,7 @@ function SectionView({ section, selections, showTitle }: { section: SbaSection; 
           {section.title}
         </h2>
       )}
-      {tables.length ? tables.map((table) => <ReportTable key={table.id} table={table} />) : <p style={{ fontSize: '13px', color: '#64748b' }}>No reports selected.</p>}
+      {tables.length ? tables.map((table, index) => <ReportTable key={table.id} table={table} newPage={!!table.newPage && index > 0} />) : <p style={{ fontSize: '13px', color: '#64748b' }}>No reports selected.</p>}
     </div>
   );
 }
@@ -493,6 +493,7 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
                 }
                 .valuation-rich-print-hide { display: none !important; }
                 tr { break-inside: avoid; }
+                .valuation-section-print-page { break-before: page; }
               }
             `}</style>
             <div className="valuation-rich-print-hide" style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '12px', marginBottom: '10px' }}>

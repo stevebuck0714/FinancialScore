@@ -18,6 +18,8 @@ export type SbaTable = {
   numeric: number[];
   /** Text columns that must stay on one line. Numeric columns never wrap. */
   nowrap?: number[];
+  /** Starts the table on a new page in print and Word. */
+  newPage?: boolean;
   rows: SbaTableRow[];
 };
 export type SbaSection = { id: string; title: string; tables: SbaTable[] };
@@ -1087,6 +1089,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
   const coverage: SbaTable = {
     id: 'table-6',
     title: 'Table 6. Coverage and material exceptions',
+    newPage: true,
     columns: ['Period / ID', 'Source', 'Coverage or exception', 'Amount', 'Status / next action'],
     numeric: [3],
     rows: coverageRows,
