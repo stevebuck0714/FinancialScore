@@ -1,0 +1,36 @@
+/**
+ * Prints every SBA QoE Report table for one company (read-only).
+ *
+ *   npx tsx --env-file=.env.local scripts/check-sba-qoe-report.ts PlatosCloset
+ */
+import prisma from '../lib/prisma';
+import { loadSbaQoeReport } from '../lib/qoe/sba-report-data';
+
+async function main() {
+  const search = process.argv[2] || 'PlatosCloset';
+  const company = await prisma.company.findFirst({
+    where: { OR: [{ id: search }, { name: { contains: search, mode: 'insensitive' } }] },
+    select: { id: true, name: true },
+  });
+  if (!company) throw new Error(`No company matches "${search}"`);
+  const started = Date.now();
+  const report = await loadSbaQoeReport(company.id);
+  console.log(`${report.companyName} — report date ${report.reportDate} — built in ${Date.now() - started} ms`);
+  console.log('\n=== Transmittal letter ===');
+  console.log(JSON.stringify(report.letter, null, 2));
+  for (const section of report.sections) {
+    console.log(`\n=== ${section.title} ===`);
+    for (const table of section.tables) {
+      console.log(`\n-- ${table.title}`);
+      console.log(table.columns.join(' | '));
+      for (const row of table.rows) console.log(`${row.tone ? `[${row.tone}] ` : ''}${row.cells.join(' | ')}`);
+    }
+  }
+}
+
+main()
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  })
+  .finally(() => prisma.$disconnect());

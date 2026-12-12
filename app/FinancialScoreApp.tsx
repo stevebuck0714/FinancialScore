@@ -249,6 +249,7 @@ const BankStatementsWorkspace = dynamic(() => import('./components/valuation/Ban
 const CreditCardReviewWorkspace = dynamic(() => import('./components/valuation/CreditCardReviewWorkspace'), { ssr: false });
 const CashProofReportSection = dynamic(() => import('./components/valuation/CashProofReportSection'), { ssr: false, loading: ReportChunkLoading });
 const QoeTransmittalLetter = dynamic(() => import('./components/valuation/QoeTransmittalLetter'), { ssr: false, loading: ReportChunkLoading });
+const SbaQoeReport = dynamic(() => import('./components/valuation/SbaQoeReport'), { ssr: false, loading: ReportChunkLoading });
 const ValuationEbitdaSection6Preview = dynamic(() => import('./components/valuation/ValuationEbitdaSection6Preview'), { ssr: false });
 const ValuationDcfSection7Preview = dynamic(() => import('./components/valuation/ValuationDcfSection7Preview'), { ssr: false });
 const DashboardView = dynamic(() => import('./components/DashboardView'), { ssr: false });
@@ -419,6 +420,7 @@ const NAVIGABLE_VIEWS = new Set([
   'working-capital',
   'valuation-reports',
   'qoe-report',
+  'sba-qoe-report',
   'quality-of-earnings',
   'business-valuation',
   'valuation',
@@ -1869,7 +1871,7 @@ function FinancialScorePage() {
   const [error, setError] = useState<string | null>(null);
   const [isFreshUpload, setIsFreshUpload] = useState<boolean>(false);
   const [loadedMonthlyData, setLoadedMonthlyData] = useState<MonthlyDataRow[]>([]);
-  const [currentView, setCurrentView] = useState<'login' | 'admin' | 'consultant-dashboard' | 'siteadmin' | 'upload' | 'results' | 'kpis' | 'mda' | 'ai-analysis' | 'daily-alerts' | 'financial-forecast' | 'projections' | 'working-capital' | 'valuation-reports' | 'qoe-report' | 'quality-of-earnings' | 'business-valuation' | 'valuation' | 'cash-flow' | 'financial-statements' | 'trend-analysis' | 'profile' | 'goals' | 'fs-intro' | 'fs-score' | 'fs-insights' | 'ma-welcome' | 'ma-questionnaire' | 'ma-your-results' | 'ma-scores-summary' | 'ma-scoring-guide' | 'ma-charts' | 'custom-print' | 'dashboard' | 'covenants' | 'operations' | 'pa-overview' | 'pa-critical-issues' | 'pa-trend-explorer' | 'pa-anomaly-inbox' | 'pa-opportunity-workspace' | 'dataroom' | 'custom-reports' | 'my-accounts'>('login');
+  const [currentView, setCurrentView] = useState<'login' | 'admin' | 'consultant-dashboard' | 'siteadmin' | 'upload' | 'results' | 'kpis' | 'mda' | 'ai-analysis' | 'daily-alerts' | 'financial-forecast' | 'projections' | 'working-capital' | 'valuation-reports' | 'qoe-report' | 'sba-qoe-report' | 'quality-of-earnings' | 'business-valuation' | 'valuation' | 'cash-flow' | 'financial-statements' | 'trend-analysis' | 'profile' | 'goals' | 'fs-intro' | 'fs-score' | 'fs-insights' | 'ma-welcome' | 'ma-questionnaire' | 'ma-your-results' | 'ma-scores-summary' | 'ma-scoring-guide' | 'ma-charts' | 'custom-print' | 'dashboard' | 'covenants' | 'operations' | 'pa-overview' | 'pa-critical-issues' | 'pa-trend-explorer' | 'pa-anomaly-inbox' | 'pa-opportunity-workspace' | 'dataroom' | 'custom-reports' | 'my-accounts'>('login');
   const [valuationBuilderSelections, setValuationBuilderSelections] = useState<Record<string, boolean>>({
     es_enterpriseValueRange: true,
     es_primaryValuationMethod: true,
@@ -2247,7 +2249,7 @@ function FinancialScorePage() {
     if (view === 'custom-print') return 'standard-reports';
     if (isValuationReportView(view)) return 'valuation-reports';
     if (view === 'valuation') return 'valuation';
-    if (view === 'quality-of-earnings' || view === 'qoe-report') return QOE_SECTION;
+    if (view === 'quality-of-earnings' || view === 'qoe-report' || view === 'sba-qoe-report') return QOE_SECTION;
     if (view === 'business-valuation') return BUSINESS_VALUATION_SECTION;
     if (view.startsWith('pa-')) return 'expert-analysis';
     if (view === 'dataroom') return 'dataroom';
@@ -2268,7 +2270,8 @@ function FinancialScorePage() {
     if (section === 'valuation-reports' && allowed.includes('valuation')) return true;
     return false;
   };
-  const isQualityOfEarningsView = currentView === 'quality-of-earnings' || currentView === 'qoe-report';
+  const isQualityOfEarningsView = currentView === 'quality-of-earnings' || currentView === 'qoe-report' || currentView === 'sba-qoe-report';
+  const isSiteAdminUser = hasSiteAdminOverride;
   const allowedQoeTabIds = useMemo(
     () =>
       hasSiteAdminOverride || !isCompanyUser || isCompanyAdmin
@@ -2732,11 +2735,14 @@ function FinancialScorePage() {
       return;
     }
 
-    if ((isValuationReportView(view) || view === 'qoe-report' || view === 'quality-of-earnings') && !selectedCompanyId) {
+    if ((isValuationReportView(view) || view === 'qoe-report' || view === 'sba-qoe-report' || view === 'quality-of-earnings') && !selectedCompanyId) {
       alert('Please select a company first.');
       return;
     }
-    if ((view === 'quality-of-earnings' || view === 'qoe-report') && !isQualityOfEarningsEnabledByAdmin) {
+    if (view === 'sba-qoe-report' && !hasSiteAdminOverride) {
+      return;
+    }
+    if ((view === 'quality-of-earnings' || view === 'qoe-report' || view === 'sba-qoe-report') && !isQualityOfEarningsEnabledByAdmin) {
       alert('Quality of Earnings is disabled for this company.');
       return;
     }
@@ -22541,6 +22547,7 @@ function FinancialScorePage() {
             <div style={{ display: 'flex', alignItems: 'flex-end', gap: '4px', overflowX: 'auto', whiteSpace: 'nowrap' }}>
               {[
                 { id: 'qoe-report', label: 'QOE REPORT' },
+                ...(isSiteAdminUser ? [{ id: 'sba-qoe-report', label: 'SBA QOE REPORT' }] : []),
                 { id: 'business-overview', label: 'BUSINESS OVERVIEW' },
                 { id: 'revenue-quality', label: 'REVENUE QUALITY' },
                 { id: 'customer-quality', label: 'CUSTOMER QUALITY' },
@@ -22548,8 +22555,8 @@ function FinancialScorePage() {
                 { id: 'cash-flow-quality', label: 'CASH FLOW QUALITY' },
                 { id: 'balance-sheet-quality', label: 'BALANCE SHEET QUALITY' },
               ].map((tab) => {
-                const active = tab.id === 'qoe-report'
-                  ? currentView === 'qoe-report'
+                const active = tab.id === 'qoe-report' || tab.id === 'sba-qoe-report'
+                  ? currentView === tab.id
                   : tab.id === 'business-overview'
                     ? currentView === 'quality-of-earnings' && valuationMethodTab === 'business-overview'
                     : currentView === 'quality-of-earnings' && valuationMethodTab === 'sde' && sdeModuleTab === tab.id;
@@ -22558,8 +22565,8 @@ function FinancialScorePage() {
                     key={tab.id}
                     type="button"
                     onClick={() => {
-                      if (tab.id === 'qoe-report') {
-                        handleNavigation('qoe-report');
+                      if (tab.id === 'qoe-report' || tab.id === 'sba-qoe-report') {
+                        handleNavigation(tab.id);
                       } else if (tab.id === 'business-overview') {
                         setValuationMethodTab('business-overview');
                         handleNavigation('quality-of-earnings');
@@ -23050,6 +23057,15 @@ function FinancialScorePage() {
             Please select a company first to access the QoE Report.
           </div>
         </div>
+      )}
+
+      {currentView === 'sba-qoe-report' && selectedCompanyId && isQualityOfEarningsEnabledByAdmin && isSiteAdminUser && (
+        <SbaQoeReport
+          key={selectedCompanyId}
+          companyId={selectedCompanyId}
+          companyName={selectedCompany?.name || ''}
+          currencyLabel={companyDisplayCurrency}
+        />
       )}
 
       {valuationSectionPreview && (

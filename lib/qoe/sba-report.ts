@@ -1,0 +1,1579 @@
+import { REVENUE_STATUS_LABELS, type RevenueReconciliationStatus } from '@/lib/cash-proof/revenue-reconciliation';
+import { EXPENSE_ADJUSTMENT_CATEGORIES, type ExpenseAdjustmentCategory } from '@/lib/cash-proof/expense-reconciliation';
+import { TAX_RETURN_BASIS_LABELS, TAX_RETURN_FORMS } from '@/lib/cash-proof/tax-return';
+import { TRANSACTION_EXCEPTION_TYPES } from '@/lib/cash-proof/transaction-match';
+import type { CashProofState } from '@/lib/cash-proof/service';
+import { SDE_BUCKETS, SDE_BUCKET_SHORT_LABELS, SDE_LINE_ITEMS, type SdeBucket } from '@/lib/sde/adjustment-line-items';
+import type { QoeSummaryBucket, QoeSummaryLine } from '@/lib/sde/qoe-adjustment-summary';
+
+export const SBA_QOE_REPORT_TITLE = 'SBA QoE Report';
+export const SBA_POLICY_REFERENCE = 'SBA SOP 50 10 8.1 with Technical Updates, Appendix 15';
+
+export type SbaTableRow = { cells: string[]; tone?: 'subtotal' | 'total' };
+export type SbaTable = {
+  id: string;
+  title: string;
+  columns: string[];
+  /** Right-aligned (amount) column indexes. */
+  numeric: number[];
+  /** Text columns that must stay on one line. Numeric columns never wrap. */
+  nowrap?: number[];
+  rows: SbaTableRow[];
+};
+export type SbaSection = { id: string; title: string; tables: SbaTable[] };
+/** Same fields as the existing QoE Report cover, so both reports open the same way. */
+export type SbaQoeCover = {
+  reportDate: string;
+  preparedFor: string;
+  subjectBusiness: string;
+  proposedBorrower: string;
+  engagementLetterDate: string;
+  sbaLoanNumber: string;
+  sellerDocumentsReceived: string;
+  periodsUnderReview: string;
+  transactionType: string;
+  businessPurchasePrice: string;
+  preparedUnder: string;
+  modulesEngaged: string;
+  engagementPartner: string;
+};
+
+/** Transmittal letter content. Earnings figures are the Table 1 TTM amounts, preformatted. */
+export type SbaTransmittalLetter = {
+  date: string;
+  addressee: string;
+  addressLines: string[];
+  attention: string | null;
+  subject: string;
+  sbaLoanNumber: string | null;
+  engagementLetterDate: string | null;
+  reviewPeriod: string;
+  transaction: string | null;
+  proposedBorrower: string | null;
+  businessPurchasePrice: string | null;
+  preparedUnder: string | null;
+  policyReference: string;
+  ttm: { label: string; ebitda: string; adjustments: string; normalized: string } | null;
+  cashProof: { status: 'DRAFT' | 'SAMPLED' | 'LOCKED'; lockedAt: string | null } | null;
+  openItems: string[];
+  signer: string;
+};
+
+export type SbaQoeReport = {
+  reportDate: string;
+  companyName: string;
+  cover: SbaQoeCover;
+  letter: SbaTransmittalLetter;
+  periods: Array<{ key: string; label: string }>;
+  sections: SbaSection[];
+};
+
+export type SbaPeriod = { key: string; label: string; kind: 'FY' | 'TTM' | 'YTD'; months: string[] };
+
+export type SbaBookMonth = {
+  revenue: number;
+  cogs: number;
+  /** Operating expenses including interest and depreciation/amortization, excluding income taxes. */
+  expense: number;
+  payroll: number;
+  rent: number;
+  interest: number;
+  depreciationAmortization: number;
+  incomeTaxes: number;
+  inventory: number;
+  receivables: number;
+  payables: number;
+};
+
+/** Earnings bridge and adjustments for one period, on the same rules as the Quality of Earnings page. */
+export type SbaPeriodEarnings = {
+  netIncome: number;
+  interest: number;
+  incomeTaxes: number;
+  depreciationAmortization: number;
+  ebitda: number;
+  adjustments: QoeSummaryBucket[];
+};
+
+export type SbaDocumentRequirement = {
+  category: string;
+  requirement: string;
+  required: boolean;
+  status: string;
+};
+
+export type SbaTrackerInput = {
+  engagementType: string | null;
+  preparedFor: string | null;
+  proposedBorrower: string | null;
+  transactionType: string | null;
+  businessPurchasePrice: string | null;
+  preparedUnder: string | null;
+  reviewPeriodStart: string | null;
+  reviewPeriodEnd: string | null;
+  engagementLetterDate: string | null;
+  reportDueDate: string | null;
+  sbaLoanNumber: string | null;
+  sellerDocumentsComplete: boolean;
+  modulesEngaged: string | null;
+  engagementPartner: string | null;
+  teamLeadName: string | null;
+  accountManagerName: string | null;
+  corelyticsAccountant: string | null;
+  loanOfficerName: string | null;
+  buyerOrBrokerName: string | null;
+  lenderName: string | null;
+  lenderAddress: string | null;
+  lenderAddressLines: string[];
+  documentRequirements: SbaDocumentRequirement[];
+};
+
+export type SbaQoeReportInput = {
+  /** Eastern calendar date, YYYY-MM-DD. */
+  reportDate: string;
+  company: { name: string; address: string | null; accountingSystem: string | null };
+  tracker: SbaTrackerInput | null;
+  /** Report columns: prior fiscal year, latest fiscal year, TTM. */
+  periods: SbaPeriod[];
+  /** Current fiscal year to date, shown only in the historical exhibit. */
+  ytd: SbaPeriod | null;
+  bookMonths: Record<string, SbaBookMonth>;
+  earnings: Record<string, SbaPeriodEarnings | null>;
+  cashProof: CashProofState;
+};
+
+const OPEN = 'Open';
+const NONE = '—';
+const MONTH_ABBR = ['Jan.', 'Feb.', 'Mar.', 'Apr.', 'May', 'June', 'July', 'Aug.', 'Sept.', 'Oct.', 'Nov.', 'Dec.'];
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const sum = (values: number[]) => round2(values.reduce((s, v) => s + v, 0));
+
+export function shiftYearMonth(month: string, delta: number): string {
+  const [y, m] = month.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+const monthsEnding = (endMonth: string, count: number) =>
+  Array.from({ length: count }, (_, i) => shiftYearMonth(endMonth, i - count + 1));
+
+export function monthLabel(month: string): string {
+  const [y, m] = month.split('-').map(Number);
+  return `${MONTH_ABBR[m - 1]} ${y}`;
+}
+
+/** Consecutive months collapse to ranges: "Jan. 2024 – Oct. 2024, Dec. 2024". */
+function monthListLabel(months: string[]): string {
+  const sorted = [...months].sort();
+  const runs: string[][] = [];
+  for (const month of sorted) {
+    const run = runs[runs.length - 1];
+    if (run && shiftYearMonth(run[run.length - 1], 1) === month) run.push(month);
+    else runs.push([month]);
+  }
+  return runs
+    .map((run) => (run.length === 1 ? monthLabel(run[0]) : `${monthLabel(run[0])} – ${monthLabel(run[run.length - 1])}`))
+    .join(', ');
+}
+
+export function money(value: number): string {
+  const rounded = round2(value);
+  const text = `$${Math.abs(rounded).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return rounded < 0 ? `−${text}` : text;
+}
+
+const signedMoney = (value: number) => (round2(value) > 0 ? `+${money(value)}` : money(value));
+const pct = (value: number | null, digits = 1) =>
+  value === null || !Number.isFinite(value) ? NONE : `${value < 0 ? '−' : ''}${Math.abs(value).toFixed(digits)}%`;
+const ratio = (part: number, whole: number) => (whole !== 0 ? (part / Math.abs(whole)) * 100 : null);
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+const joinIssues = (source: string, issues: Array<string | null | false | undefined>) => {
+  const found = issues.filter(Boolean) as string[];
+  return found.length ? found.join(' ') : source;
+};
+
+/**
+ * Report columns: the two most recent fiscal years ending on or before `ttmEndMonth`, then the twelve months
+ * ending `ttmEndMonth`. A current-year-to-date period is added for the historical exhibit when the TTM does
+ * not end on a fiscal year end.
+ */
+export function sbaReportPeriods(ttmEndMonth: string, fiscalYearEndMonth: number): { columns: SbaPeriod[]; ytd: SbaPeriod | null } {
+  const [ttmYear, ttmMonth] = ttmEndMonth.split('-').map(Number);
+  const latestFyYear = ttmMonth >= fiscalYearEndMonth ? ttmYear : ttmYear - 1;
+  const fyEnd = (year: number) => `${year}-${String(fiscalYearEndMonth).padStart(2, '0')}`;
+  const fy = (year: number): SbaPeriod => ({ key: `FY${year}`, label: `FY${year}`, kind: 'FY', months: monthsEnding(fyEnd(year), 12) });
+  const ttm: SbaPeriod = { key: 'TTM', label: `TTM ${monthLabel(ttmEndMonth)}`, kind: 'TTM', months: monthsEnding(ttmEndMonth, 12) };
+  const ytdMonths: string[] = [];
+  for (let cursor = shiftYearMonth(fyEnd(latestFyYear), 1); cursor <= ttmEndMonth; cursor = shiftYearMonth(cursor, 1)) ytdMonths.push(cursor);
+  const ytd: SbaPeriod | null = ytdMonths.length
+    ? {
+        key: `FY${latestFyYear + 1}-YTD`,
+        label: `${monthLabel(ytdMonths[0])} – ${monthLabel(ttmEndMonth)}`,
+        kind: 'YTD',
+        months: ytdMonths,
+      }
+    : null;
+  return { columns: [fy(latestFyYear - 1), fy(latestFyYear), ttm], ytd };
+}
+
+// ---------- Books ----------
+
+type BookTotals = {
+  covered: string[];
+  missing: string[];
+  complete: boolean;
+  revenue: number;
+  cogs: number;
+  grossProfit: number;
+  expense: number;
+  operatingExpense: number;
+  payroll: number;
+  rent: number;
+  interest: number;
+  depreciationAmortization: number;
+  pretax: number;
+  ebitda: number;
+};
+
+const isActiveMonth = (row: SbaBookMonth | undefined) => Boolean(row && (row.revenue || row.cogs || row.expense));
+
+function bookTotals(period: SbaPeriod, bookMonths: Record<string, SbaBookMonth>): BookTotals {
+  const covered = period.months.filter((m) => isActiveMonth(bookMonths[m]));
+  const rows = covered.map((m) => bookMonths[m]);
+  const field = (key: keyof SbaBookMonth) => sum(rows.map((r) => r[key]));
+  const revenue = field('revenue');
+  const cogs = field('cogs');
+  const expense = field('expense');
+  const interest = field('interest');
+  const depreciationAmortization = field('depreciationAmortization');
+  const pretax = round2(revenue - cogs - expense);
+  return {
+    covered,
+    missing: period.months.filter((m) => !covered.includes(m)),
+    complete: covered.length === period.months.length,
+    revenue,
+    cogs,
+    grossProfit: round2(revenue - cogs),
+    expense,
+    operatingExpense: round2(expense - interest - depreciationAmortization),
+    payroll: field('payroll'),
+    rent: field('rent'),
+    interest,
+    depreciationAmortization,
+    pretax,
+    ebitda: round2(pretax + interest + depreciationAmortization),
+  };
+}
+
+const bookIssue = (period: SbaPeriod, books: BookTotals) =>
+  books.complete
+    ? null
+    : books.covered.length === 0
+      ? `${period.label}: the books have no activity for the period.`
+      : `${period.label}: the books cover ${books.covered.length} of ${period.months.length} months; ${monthListLabel(books.missing)} ${books.missing.length === 1 ? 'has' : 'have'} no activity.`;
+
+// ---------- Cash Proof roll-ups ----------
+
+type RevenueRoll = {
+  bankDeposits: number;
+  missingDeposits: number;
+  entries: number;
+  expectedEntries: number;
+  transfers: number;
+  salesTax: number;
+  otherNonRevenue: number;
+  addBacks: number;
+  customerReceipts: number;
+  basisChange: number | null;
+  impliedRevenue: number | null;
+  reportedRevenue: number | null;
+  difference: number | null;
+  variancePct: number | null;
+  status: RevenueReconciliationStatus;
+};
+
+type ExpenseRoll = {
+  missingDeposits: number;
+  disbursements: number | null;
+  nonOperating: number;
+  addBacks: number;
+  operatingDisbursements: number | null;
+  workingCapitalChange: number | null;
+  impliedCosts: number | null;
+  reportedCosts: number | null;
+  difference: number | null;
+  variancePct: number | null;
+  status: RevenueReconciliationStatus;
+  byCategory: Partial<Record<ExpenseAdjustmentCategory, number>>;
+};
+
+type Unavailable = { unavailable: string };
+const isUnavailable = (value: unknown): value is Unavailable => Boolean(value && typeof value === 'object' && 'unavailable' in value);
+
+function cashProofCoverage(cp: CashProofState, months: string[]): Unavailable | null {
+  if (!cp.engagement || !cp.revenueReconciliation || !cp.expenseReconciliation) return { unavailable: 'No Cash Proof has been started.' };
+  if (months.every((m) => m in cp.revenueReconciliation!.months)) return null;
+  return {
+    unavailable: `The Cash Proof review period (${monthLabel(cp.engagement.periodStartMonth)} – ${monthLabel(cp.engagement.periodEndMonth)}) does not cover the period.`,
+  };
+}
+
+function statusFor(missing: number, difference: number | null, variancePct: number | null, tolerancePct: number, note: string | null): RevenueReconciliationStatus {
+  if (missing > 0) return 'INCOMPLETE';
+  if (difference === null) return note ? 'EXPLAINED' : 'INCOMPLETE';
+  if (variancePct !== null && Math.abs(variancePct) <= tolerancePct) return 'RECONCILED';
+  if (variancePct === null && difference === 0) return 'RECONCILED';
+  return note ? 'EXPLAINED' : 'VARIANCE';
+}
+
+const nullableSum = (values: Array<number | null>) => (values.some((v) => v === null) ? null : sum(values as number[]));
+
+/** Book amounts only count for a period the books fully cover, so a partial year never shows a variance. */
+function revenueRoll(cp: CashProofState, period: SbaPeriod, booksComplete: boolean): RevenueRoll | Unavailable {
+  const coverage = cashProofCoverage(cp, period.months);
+  if (coverage) return coverage;
+  const recon = cp.revenueReconciliation!;
+  const lines = period.months.map((m) => recon.months[m]);
+  const category = (key: string) => sum(lines.map((l) => Number((l.byCategory as Record<string, number>)[key]) || 0));
+  const included = cp.accounts.filter((a) => a.included);
+  const entries = period.months.reduce((count, m) => count + included.filter((a) => a.deposits[m]).length, 0);
+  const transfers = category('TRANSFER_IN');
+  const salesTax = category('SALES_TAX');
+  const nonRevenue = sum(lines.map((l) => l.nonRevenueDeposits));
+  const customerReceipts = sum(lines.map((l) => l.adjustedDeposits));
+  const changes = lines.map((l) =>
+    l.receivablesChange === null || l.contractAssetsChange === null || l.contractLiabilitiesChange === null
+      ? null
+      : l.receivablesChange + l.contractAssetsChange - l.contractLiabilitiesChange,
+  );
+  const basisChange = nullableSum(changes);
+  const impliedRevenue = basisChange === null ? null : round2(customerReceipts + basisChange);
+  const reportedRevenue = booksComplete ? nullableSum(lines.map((l) => l.reportedRevenue)) : null;
+  const difference = impliedRevenue === null || reportedRevenue === null ? null : round2(reportedRevenue - impliedRevenue);
+  const variancePct = difference === null || reportedRevenue === null ? null : ratio(difference, reportedRevenue);
+  const missingDeposits = lines.reduce((s, l) => s + l.missingDeposits, 0);
+  const note = recon.periods.find((p) => p.key === period.key)?.note ?? null;
+  return {
+    bankDeposits: sum(lines.map((l) => l.bankDeposits)),
+    missingDeposits,
+    entries,
+    expectedEntries: included.length * period.months.length,
+    transfers,
+    salesTax,
+    otherNonRevenue: round2(nonRevenue - transfers - salesTax),
+    addBacks: sum(lines.map((l) => l.addBacks)),
+    customerReceipts,
+    basisChange,
+    impliedRevenue,
+    reportedRevenue,
+    difference,
+    variancePct,
+    status: statusFor(missingDeposits, difference, variancePct, recon.tolerancePct, note),
+  };
+}
+
+function expenseRoll(cp: CashProofState, period: SbaPeriod, booksComplete: boolean): ExpenseRoll | Unavailable {
+  const coverage = cashProofCoverage(cp, period.months);
+  if (coverage) return coverage;
+  const recon = cp.expenseReconciliation!;
+  const lines = period.months.map((m) => recon.months[m]);
+  const workingCapital = lines.map((l) => (l.payablesChange === null || l.inventoryChange === null ? null : l.payablesChange - l.inventoryChange));
+  const disbursements = nullableSum(lines.map((l) => l.disbursements));
+  const operatingDisbursements = nullableSum(lines.map((l) => l.operatingDisbursements));
+  const workingCapitalChange = nullableSum(workingCapital);
+  const impliedCosts = operatingDisbursements === null || workingCapitalChange === null ? null : round2(operatingDisbursements + workingCapitalChange);
+  const reportedCosts = booksComplete ? nullableSum(lines.map((l) => l.reportedCosts)) : null;
+  const difference = impliedCosts === null || reportedCosts === null ? null : round2(reportedCosts - impliedCosts);
+  const variancePct = difference === null || reportedCosts === null ? null : ratio(difference, reportedCosts);
+  const byCategory: ExpenseRoll['byCategory'] = {};
+  for (const line of lines) {
+    for (const [key, value] of Object.entries(line.byCategory) as Array<[ExpenseAdjustmentCategory, number]>) {
+      byCategory[key] = round2((byCategory[key] || 0) + value);
+    }
+  }
+  const missing = lines.reduce((s, l) => s + l.missingDeposits, 0);
+  const note = recon.periods.find((p) => p.key === period.key)?.note ?? null;
+  return {
+    missingDeposits: missing,
+    disbursements,
+    nonOperating: sum(lines.map((l) => l.nonOperating)),
+    addBacks: sum(lines.map((l) => l.addBacks)),
+    operatingDisbursements,
+    workingCapitalChange,
+    impliedCosts,
+    reportedCosts,
+    difference,
+    variancePct,
+    status: statusFor(missing, difference, variancePct, recon.tolerancePct, note),
+    byCategory,
+  };
+}
+
+const differenceText = (difference: number | null, variancePct: number | null) =>
+  difference === null ? OPEN : `${money(difference)} / ${pct(variancePct)}`;
+
+function revenueIssue(period: SbaPeriod, roll: RevenueRoll | Unavailable): string | null {
+  if (isUnavailable(roll)) return `${period.label}: ${roll.unavailable}`;
+  if (roll.missingDeposits > 0) return `${period.label}: ${roll.missingDeposits} account-month${roll.missingDeposits === 1 ? ' has' : 's have'} no statement deposits entered.`;
+  if (roll.basisChange === null) return `${period.label}: receivables or deferred revenue balances are missing for a month.`;
+  if (roll.reportedRevenue === null) return `${period.label}: book revenue is incomplete.`;
+  return null;
+}
+
+function expenseIssue(period: SbaPeriod, roll: ExpenseRoll | Unavailable): string | null {
+  if (isUnavailable(roll)) return `${period.label}: ${roll.unavailable}`;
+  if (roll.missingDeposits > 0) return `${period.label}: ${roll.missingDeposits} account-month${roll.missingDeposits === 1 ? ' has' : 's have'} no statement deposits entered.`;
+  if (roll.disbursements === null) return `${period.label}: book cash balances of the tested accounts are missing for a month.`;
+  if (roll.workingCapitalChange === null) return `${period.label}: payables or inventory balances are missing for a month.`;
+  if (roll.reportedCosts === null) return `${period.label}: book expenses are incomplete.`;
+  return null;
+}
+
+// ---------- Adjustments ----------
+
+type RegisterLine = {
+  id: string;
+  bucket: SdeBucket;
+  key: string;
+  label: string;
+  /** Signed EBITDA effect per period key; null when the period's books are incomplete. */
+  amounts: Record<string, number>;
+  lines: Record<string, QoeSummaryLine | undefined>;
+};
+
+const lineEffect = (line: QoeSummaryLine) => round2(line.effect === 'add' ? line.total : -line.total);
+
+function registerLabel(bucket: SdeBucket, key: string): string {
+  const item = SDE_LINE_ITEMS[bucket].find((l) => l.key === key);
+  if (!item) return key;
+  return item.label === 'Other' ? `${SDE_BUCKET_SHORT_LABELS[bucket]} – other` : capitalize(item.label);
+}
+
+function buildRegister(periods: SbaPeriod[], earnings: Record<string, SbaPeriodEarnings | null>): RegisterLine[] {
+  const found = new Map<string, Record<string, QoeSummaryLine>>();
+  for (const period of periods) {
+    for (const bucket of earnings[period.key]?.adjustments || []) {
+      for (const line of bucket.lines) {
+        const id = `${bucket.bucket}:${line.key}`;
+        if (!found.has(id)) found.set(id, {});
+        found.get(id)![period.key] = line;
+      }
+    }
+  }
+  if (!found.has('OWNER_COMP:marketReplacementSalary')) found.set('OWNER_COMP:marketReplacementSalary', {});
+  const register: RegisterLine[] = [];
+  for (const bucket of SDE_BUCKETS) {
+    for (const item of SDE_LINE_ITEMS[bucket]) {
+      const byPeriod = found.get(`${bucket}:${item.key}`);
+      if (!byPeriod) continue;
+      register.push({
+        id: `C-${String(register.length + 1).padStart(2, '0')}`,
+        bucket,
+        key: item.key,
+        label: registerLabel(bucket, item.key),
+        amounts: Object.fromEntries(periods.map((p) => [p.key, byPeriod[p.key] ? lineEffect(byPeriod[p.key]) : 0])),
+        lines: byPeriod,
+      });
+    }
+  }
+  return register;
+}
+
+const lineSupported = (line: QoeSummaryLine | undefined) =>
+  !line || ((line.accounts.length > 0 || line.other) && line.accounts.every((a) => a.note?.trim()) && (!line.other || Boolean(line.other.note)));
+
+function registerEvidence(entry: RegisterLine, periods: SbaPeriod[]): string {
+  const parts: string[] = [];
+  const accounts = new Map<string, string>();
+  for (const period of periods) {
+    const line = entry.lines[period.key];
+    if (!line) continue;
+    for (const account of line.accounts) {
+      const name = [account.accountCode, account.accountName].filter(Boolean).join(' ');
+      const share = account.ownerMode === 'AMOUNT' ? 'fixed amount' : `${Math.round(account.ownerPercent)}%`;
+      accounts.set(name, `${name} (${share})${account.note ? `: ${account.note}` : ''}`);
+    }
+  }
+  if (accounts.size) parts.push(`Accounts: ${[...accounts.values()].join('; ')}.`);
+  const other = periods.map((p) => entry.lines[p.key]?.other).find(Boolean);
+  if (other) {
+    const placed = other.month ? ` posted to ${monthLabel(other.month)}` : '';
+    parts.push(
+      other.source === 'manual'
+        ? `Manual entry${placed}${other.note ? `: ${other.note}` : ' with no supporting note'}.`
+        : 'Found from account names, with no supporting note.',
+    );
+  }
+  if (parts.length === 0) return 'No adjustment entered.';
+  return parts.join(' ');
+}
+
+function registerIsPending(entry: RegisterLine, periods: SbaPeriod[]) {
+  return periods.some((p) => Math.abs(entry.amounts[p.key]) >= 0.5 && !lineSupported(entry.lines[p.key]));
+}
+
+/** Periods the books fully cover; adjustments in any other period are not reported. */
+function reportablePeriods(periods: SbaPeriod[], books: Record<string, BookTotals>) {
+  return periods.filter((p) => books[p.key].complete);
+}
+
+// ---------- Report ----------
+
+const DOCUMENT_DONE_STATUSES = new Set(['RECEIVED', 'FILED', 'REVIEWED', 'NOT_NEEDED']);
+
+const DOCUMENT_STATUS_LABELS: Record<string, string> = {
+  NOT_REQUESTED: 'Not requested',
+  REQUESTED: 'Requested',
+  RECEIVED: 'Received',
+  FILED: 'Received',
+  REVIEWED: 'Reviewed',
+  NOT_NEEDED: 'Not required',
+};
+const RECEIVED = new Set(['RECEIVED', 'FILED', 'REVIEWED']);
+
+const CREDIT_QUESTIONS: Array<[RegExp, string]> = [
+  [/accounting-system|trial balance/i, 'Do the books used in this report come from the complete general ledger?'],
+  [/monthly income statements/i, 'Do the monthly statements tie to the general ledger and the returns?'],
+  [/general ledger/i, 'Can each adjustment and exception be traced to individual entries?'],
+  [/bank reconciliation/i, 'Were the books reconciled to the bank each month?'],
+  [/receivables aging|customer data/i, 'How concentrated and collectible are sales?'],
+  [/bank statements/i, 'Do deposits and withdrawals support reported revenue and expenses?'],
+  [/merchant processor/i, 'What supports card sales, fees netted and settlement timing?'],
+  [/company-card/i, 'Which expenses were paid by card, and are any personal?'],
+  [/account inventory/i, 'Are all business bank accounts included in the Cash Proof?'],
+  [/business tax returns/i, 'Do filed returns agree with book revenue?'],
+  [/irs transcripts/i, 'Do IRS records agree with the filed returns?'],
+  [/cpa-prepared/i, 'Do outside financial statements agree with the books?'],
+  [/add-backs/i, 'Is each EBITDA adjustment supported and non-recurring?'],
+  [/owner and family payroll/i, 'What replacement cost is needed to operate after the seller leaves?'],
+  [/related-party/i, 'Which related-party costs continue after closing?'],
+  [/loan notes|debt schedules/i, 'Which debt is repaid at closing, and what interest remains?'],
+  [/lease agreements/i, 'What rent, escalators and assignment conditions transfer?'],
+  [/asset sales|insurance proceeds|owner contribution/i, 'Which deposits are non-operating and excluded from revenue?'],
+  [/customer contracts/i, 'Which revenue is contracted, and does it transfer?'],
+  [/fixed-asset|maintenance/i, 'Is maintenance deferred, and what capital spending is needed?'],
+];
+
+const creditQuestion = (requirement: string) =>
+  CREDIT_QUESTIONS.find(([pattern]) => pattern.test(requirement))?.[1] ?? 'What does this record support in the credit decision?';
+
+export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
+  const { periods, bookMonths, earnings, cashProof: cp, tracker } = input;
+  const [fyPrior, fyLatest, ttm] = periods;
+  const books = Object.fromEntries(periods.map((p) => [p.key, bookTotals(p, bookMonths)])) as Record<string, BookTotals>;
+  const revenue = Object.fromEntries(periods.map((p) => [p.key, revenueRoll(cp, p, books[p.key].complete)])) as Record<string, RevenueRoll | Unavailable>;
+  const expense = Object.fromEntries(periods.map((p) => [p.key, expenseRoll(cp, p, books[p.key].complete)])) as Record<string, ExpenseRoll | Unavailable>;
+  const register = buildRegister(periods, earnings);
+  const reportable = reportablePeriods(periods, books);
+  const periodHeaders = periods.map((p) => p.label);
+  const numericPeriodColumns = periods.map((_, i) => i + 1);
+  const each = (fn: (p: SbaPeriod) => string) => periods.map(fn);
+  const ifBooks = (p: SbaPeriod, fn: () => string) => (books[p.key].complete ? fn() : OPEN);
+  const bookIssues = () => periods.map((p) => bookIssue(p, books[p.key]));
+  const adjustmentTotal = (p: SbaPeriod) => sum(register.map((r) => r.amounts[p.key]));
+  const pendingTotal = (p: SbaPeriod) =>
+    sum(register.filter((r) => !lineSupported(r.lines[p.key])).map((r) => r.amounts[p.key]));
+  const pendingLines = register.filter((r) => registerIsPending(r, reportable));
+  const docRequirement = (pattern: RegExp) => tracker?.documentRequirements.find((d) => pattern.test(d.requirement)) ?? null;
+  const docStatus = (pattern: RegExp) => {
+    const requirement = docRequirement(pattern);
+    return requirement ? DOCUMENT_STATUS_LABELS[requirement.status] || capitalize(requirement.status.toLowerCase().replaceAll('_', ' ')) : 'Not tracked';
+  };
+  const included = cp.accounts.filter((a) => a.included);
+  const accountLabel = (id: string | null) => {
+    const account = cp.accounts.find((a) => a.id === id);
+    if (!account) return 'Unassigned';
+    return [account.bankName || account.accountName, account.accountLast4].filter(Boolean).join(' ');
+  };
+  const taxEntry = (p: SbaPeriod) => cp.taxReturns.find((t) => t.key === p.key) ?? null;
+  const ttmEnd = ttm.months[ttm.months.length - 1];
+
+  // ---------- 1. Transmittal and engagement ----------
+  const dateOnly = (value: string | null) => (value ? monthDayYear(value.slice(0, 10)) : null);
+  const engagementRows: SbaTableRow[] = [
+    ['Target and seller', [input.company.name, input.company.address].filter(Boolean).join(', ')],
+    [
+      'Buyer and transaction',
+      [
+        tracker?.engagementType,
+        tracker?.transactionType && tracker.transactionType !== tracker.engagementType ? tracker.transactionType : null,
+        `Proposed borrower: ${tracker?.proposedBorrower || 'not entered'}`,
+        `Business purchase price: ${tracker?.businessPurchasePrice || 'not entered'}`,
+        tracker?.buyerOrBrokerName ? `Buyer or broker: ${tracker.buyerOrBrokerName}` : null,
+      ]
+        .filter(Boolean)
+        .join('. ') + '.',
+    ],
+    [
+      'Engaging lender',
+      [
+        tracker?.lenderName || tracker?.preparedFor || 'Not entered',
+        tracker?.lenderAddress,
+        tracker?.loanOfficerName ? `Loan officer: ${tracker.loanOfficerName}` : null,
+        `SBA loan number: ${tracker?.sbaLoanNumber || 'not entered'}`,
+      ]
+        .filter(Boolean)
+        .join('. ') + '.',
+    ],
+    [
+      'Engagement and status',
+      [
+        `Engagement letter dated ${dateOnly(tracker?.engagementLetterDate ?? null) || 'not entered'}`,
+        `report dated ${monthDayYear(input.reportDate)}`,
+        tracker?.reportDueDate ? `report due ${dateOnly(tracker.reportDueDate)}` : null,
+        `complete seller documents received: ${tracker?.sellerDocumentsComplete ? 'yes' : 'no'}`,
+      ]
+        .filter(Boolean)
+        .join('; ') + '.',
+    ],
+    [
+      'Responsible professional',
+      [
+        `Engagement partner: ${tracker?.engagementPartner || tracker?.teamLeadName || 'not entered'}`,
+        tracker?.accountManagerName ? `Account manager: ${tracker.accountManagerName}` : null,
+        tracker?.corelyticsAccountant ? `Accountant: ${tracker.corelyticsAccountant}` : null,
+      ]
+        .filter(Boolean)
+        .join('. ') + '.',
+    ],
+    [
+      'Reporting periods',
+      `${periods.map((p) => `${p.label} (${monthLabel(p.months[0])} – ${monthLabel(p.months[p.months.length - 1])})`).join('; ')}.${
+        cp.engagement ? ` Cash Proof review period ${monthLabel(cp.engagement.periodStartMonth)} – ${monthLabel(cp.engagement.periodEndMonth)}.` : ''
+      }`,
+    ],
+    [
+      'Scope and intended use',
+      `${tracker?.modulesEngaged || 'Quality of Earnings and Cash Proof'} for ${tracker?.lenderName || tracker?.preparedFor || 'the lender'} on this transaction${
+        tracker?.preparedUnder ? `, prepared under ${tracker.preparedUnder.toLowerCase()}` : ''
+      }. The procedures provide no audit, review, compilation or assurance.`,
+    ],
+    ['Policy reference', SBA_POLICY_REFERENCE],
+    ['Presentation', 'Amounts are U.S. dollars to the cent. "Open" marks an amount the available records cannot yet support.'],
+  ].map(([label, detail]) => ({ cells: [label, detail] }));
+
+  // ---------- 2. Credit summary ----------
+  const cashProofStatus = (p: SbaPeriod) => {
+    const r = revenue[p.key];
+    const e = expense[p.key];
+    if (isUnavailable(r) || isUnavailable(e)) return 'Not covered';
+    const statuses = [r.status, e.status];
+    if (statuses.includes('INCOMPLETE')) return 'Incomplete';
+    if (statuses.includes('VARIANCE')) return 'Variance';
+    if (statuses.includes('EXPLAINED')) return 'Explained';
+    return 'Reconciled';
+  };
+  const samplesIn = (p: SbaPeriod) => cp.samples.filter((s) => p.months.includes(s.month) && included.some((a) => a.id === s.bankAccountId));
+  const openExceptionsIn = (p: SbaPeriod) =>
+    cp.transactionExceptions.filter((e) => e.status === 'OPEN' && (e.date ? p.months.includes(e.date.slice(0, 7)) : e.month ? p.months.includes(e.month) : false));
+  const creditSummary: SbaTable = {
+    id: 'table-1',
+    title: 'Table 1. Earnings and Cash Proof at a glance',
+    columns: ['Line item', ...periodHeaders, 'Source / disposition'],
+    numeric: numericPeriodColumns,
+    rows: [
+      { cells: ['Reported net revenue', ...each((p) => ifBooks(p, () => money(books[p.key].revenue))), joinIssues('Monthly income statement from the general ledger.', bookIssues())] },
+      {
+        cells: [
+          'Reported gross profit and margin',
+          ...each((p) => ifBooks(p, () => `${money(books[p.key].grossProfit)} / ${pct(ratio(books[p.key].grossProfit, books[p.key].revenue))}`)),
+          joinIssues('Revenue less cost of goods sold.', bookIssues()),
+        ],
+      },
+      {
+        cells: [
+          'Reported EBITDA',
+          ...each((p) => ifBooks(p, () => money(earnings[p.key]?.ebitda ?? books[p.key].ebitda))),
+          joinIssues('See Table 3.', bookIssues()),
+        ],
+      },
+      {
+        cells: [
+          'Net supported adjustments',
+          ...each((p) => ifBooks(p, () => signedMoney(adjustmentTotal(p)))),
+          joinIssues(`${register.filter((r) => periods.some((p) => r.amounts[p.key])).length} adjustment lines. See Exhibit C.`, bookIssues()),
+        ],
+      },
+      {
+        tone: 'total',
+        cells: [
+          'Supported normalized EBITDA',
+          ...each((p) => ifBooks(p, () => money((earnings[p.key]?.ebitda ?? books[p.key].ebitda) + adjustmentTotal(p)))),
+          joinIssues('Reported EBITDA plus net supported adjustments.', bookIssues()),
+        ],
+      },
+      {
+        cells: [
+          'Material pending EBITDA items',
+          ...each((p) => ifBooks(p, () => (Math.abs(pendingTotal(p)) >= 0.5 ? signedMoney(pendingTotal(p)) : 'None'))),
+          pendingLines.length
+            ? `${pendingLines.map((r) => `${r.id} ${r.label}`).join(', ')} ${pendingLines.length === 1 ? 'has' : 'have'} no supporting note.`
+            : 'Every adjustment has a supporting note.',
+        ],
+      },
+      {
+        cells: [
+          'Receipts variance vs. books',
+          ...each((p) => {
+            const r = revenue[p.key];
+            return isUnavailable(r) ? OPEN : differenceText(r.difference, r.variancePct);
+          }),
+          joinIssues('Deposits-to-revenue proof. See Table 4.', periods.map((p) => revenueIssue(p, revenue[p.key]))),
+        ],
+      },
+      {
+        cells: [
+          'Expense variance vs. books',
+          ...each((p) => {
+            const e = expense[p.key];
+            return isUnavailable(e) ? OPEN : differenceText(e.difference, e.variancePct);
+          }),
+          joinIssues('Disbursements-to-expenses proof. See Table 5.', periods.map((p) => expenseIssue(p, expense[p.key]))),
+        ],
+      },
+      {
+        cells: [
+          'Cash Proof status',
+          ...each(cashProofStatus),
+          periods
+            .map((p) => {
+              const sampled = samplesIn(p);
+              const tied = sampled.filter((s) => s.status === 'TIED' || s.status === 'CLEARED').length;
+              const open = openExceptionsIn(p).length;
+              return `${p.label}: ${tied} of ${sampled.length} sampled tie-outs tied or cleared; ${open} open transaction exception${open === 1 ? '' : 's'}.`;
+            })
+            .join(' '),
+        ],
+      },
+    ],
+  };
+
+  // ---------- 3. Financial source reconciliation ----------
+  const cpaStatus = docStatus(/cpa-prepared/i);
+  const irsStatus = docStatus(/irs transcripts/i);
+  const fiscal = periods.filter((p) => p.kind === 'FY');
+  const reconciliationRows: SbaTableRow[] = [];
+  for (const p of periods) {
+    const b = books[p.key];
+    const t = p.kind === 'FY' ? taxEntry(p) : null;
+    const taxRevenue = t?.taxRevenue ?? null;
+    let disposition: string;
+    if (p.kind !== 'FY') disposition = joinIssues('Returns cover fiscal years only.', [bookIssue(p, b)]);
+    else if (!b.complete) disposition = bookIssue(p, b)!;
+    else if (taxRevenue === null) disposition = 'No income tax return entered in the Cash Proof.';
+    else {
+      const difference = round2(b.revenue - taxRevenue);
+      disposition =
+        Math.abs(difference) < 0.005
+          ? 'Books agree with the return.'
+          : `Books ${difference < 0 ? 'lower' : 'higher'} by ${money(Math.abs(difference))} (${pct(ratio(Math.abs(difference), taxRevenue), 2)} of return).`;
+    }
+    reconciliationRows.push({
+      cells: [
+        `${p.label} revenue`,
+        ifBooks(p, () => money(b.revenue)),
+        cpaStatus,
+        p.kind !== 'FY' ? 'No TTM filing' : taxRevenue === null ? 'Not provided' : money(taxRevenue),
+        p.kind !== 'FY' ? 'Fiscal years only' : irsStatus,
+        disposition,
+      ],
+    });
+  }
+  for (const p of periods) {
+    const b = books[p.key];
+    reconciliationRows.push({
+      cells: [
+        `${p.label} COGS / operating expenses`,
+        ifBooks(p, () => `${money(b.cogs)} / ${money(b.operatingExpense)}`),
+        cpaStatus,
+        p.kind !== 'FY' ? 'No TTM filing' : taxEntry(p)?.taxRevenue != null ? 'Receipts only' : 'Not provided',
+        p.kind !== 'FY' ? 'Fiscal years only' : irsStatus,
+        joinIssues('Operating expenses exclude interest and depreciation. Only gross receipts are read from the return.', [bookIssue(p, b)]),
+      ],
+    });
+  }
+  for (const p of periods) {
+    const b = books[p.key];
+    reconciliationRows.push({
+      cells: [
+        `${p.label} interest / D&A / pretax income`,
+        ifBooks(p, () => `${money(b.interest)} / ${money(b.depreciationAmortization)} / ${money(b.pretax)}`),
+        cpaStatus,
+        p.kind !== 'FY' ? 'No TTM filing' : taxEntry(p)?.taxRevenue != null ? 'Receipts only' : 'Not provided',
+        p.kind !== 'FY' ? 'Fiscal years only' : irsStatus,
+        joinIssues('Monthly income statement from the general ledger.', [bookIssue(p, b)]),
+      ],
+    });
+  }
+  const sourceReconciliation: SbaTable = {
+    id: 'table-2',
+    title: 'Table 2. Four-source financial reconciliation',
+    columns: ['Period / line', 'Internal books', 'External financials', 'Filed return', 'IRS transcript', 'Difference / disposition'],
+    numeric: [1, 3],
+    rows: reconciliationRows,
+  };
+
+  // ---------- 4. Earnings normalization ----------
+  const earn = (p: SbaPeriod) => earnings[p.key];
+  const earningsValue = (p: SbaPeriod, fn: (e: SbaPeriodEarnings) => number) => {
+    const e = earn(p);
+    return books[p.key].complete && e ? money(fn(e)) : OPEN;
+  };
+  const normalization: SbaTable = {
+    id: 'table-3',
+    title: 'Table 3. Reported-to-normalized EBITDA',
+    columns: ['Line item', ...periodHeaders, 'Source / disposition'],
+    numeric: numericPeriodColumns,
+    rows: [
+      { cells: ['Reported net income', ...each((p) => earningsValue(p, (e) => e.netIncome)), joinIssues('After income taxes.', bookIssues())] },
+      { cells: ['Add interest expense', ...each((p) => earningsValue(p, (e) => e.interest)), 'Interest expense in the books.'] },
+      {
+        cells: [
+          'Add income tax, depreciation and amortization',
+          ...each((p) => earningsValue(p, (e) => e.incomeTaxes + e.depreciationAmortization)),
+          'Income taxes plus depreciation and amortization in the books.',
+        ],
+      },
+      { tone: 'subtotal', cells: ['Reported EBITDA', ...each((p) => earningsValue(p, (e) => e.ebitda)), 'Same basis as the Quality of Earnings page.'] },
+      { cells: ['Net supported adjustments', ...each((p) => ifBooks(p, () => signedMoney(adjustmentTotal(p)))), 'Sum of the adjustments below. See Exhibit C.'] },
+      {
+        tone: 'total',
+        cells: ['Supported normalized EBITDA', ...each((p) => earningsValue(p, (e) => e.ebitda + adjustmentTotal(p))), 'Earnings input for debt-service coverage.'],
+      },
+      ...register.map((r) => ({
+        cells: [
+          `${r.id} ${r.label}`,
+          ...each((p) => (!books[p.key].complete ? OPEN : Math.abs(r.amounts[p.key]) >= 0.5 ? signedMoney(r.amounts[p.key]) : NONE)),
+          registerEvidence(r, periods),
+        ],
+      })),
+    ],
+  };
+
+  // ---------- 5. Cash Proof ----------
+  const revCell = (p: SbaPeriod, fn: (r: RevenueRoll) => string) => {
+    const r = revenue[p.key];
+    return isUnavailable(r) ? OPEN : fn(r);
+  };
+  const expCell = (p: SbaPeriod, fn: (e: ExpenseRoll) => string) => {
+    const e = expense[p.key];
+    return isUnavailable(e) ? OPEN : fn(e);
+  };
+  const orOpen = (value: number | null) => (value === null ? OPEN : money(value));
+  const less = (value: number) => (Math.abs(value) < 0.005 ? NONE : money(-value));
+  const add = (value: number) => (Math.abs(value) < 0.005 ? NONE : money(value));
+  const revenueIssues = () => periods.map((p) => revenueIssue(p, revenue[p.key]));
+  const expenseIssues = () => periods.map((p) => expenseIssue(p, expense[p.key]));
+  const taxDifference = (p: SbaPeriod) => {
+    const t = taxEntry(p);
+    const r = revenue[p.key];
+    if (p.kind !== 'FY') return 'N/A';
+    if (!t || t.taxRevenue === null || isUnavailable(r) || r.missingDeposits > 0) return OPEN;
+    const base = t.entry?.basis === 'CASH' ? r.customerReceipts : r.impliedRevenue;
+    return base === null ? OPEN : `${money(round2(base - t.taxRevenue))} / ${pct(ratio(base - t.taxRevenue, t.taxRevenue))}`;
+  };
+  const receiptsBridge: SbaTable = {
+    id: 'table-4',
+    title: 'Table 4. Cash Proof receipts-to-revenue bridge',
+    columns: ['Line item', ...periodHeaders, 'Source / disposition'],
+    numeric: numericPeriodColumns,
+    rows: [
+      {
+        cells: [
+          'Gross deposits in statement entries',
+          ...each((p) => revCell(p, (r) => money(r.bankDeposits))),
+          periods
+            .map((p) => {
+              const r = revenue[p.key];
+              return isUnavailable(r) ? `${p.label}: ${r.unavailable}` : `${p.label}: ${r.entries} of ${r.expectedEntries} account-months entered.`;
+            })
+            .join(' '),
+        ],
+      },
+      { cells: ['Less transfers between company accounts', ...each((p) => revCell(p, (r) => less(r.transfers))), 'Transfers matched to another company account.'] },
+      {
+        cells: [
+          'Less other non-sales deposits',
+          ...each((p) => revCell(p, (r) => less(r.otherNonRevenue))),
+          'Loan proceeds, owner contributions, refunds, asset sales and other non-revenue deposits.',
+        ],
+      },
+      {
+        cells: [
+          'Add fees netted and receipts outside the tested accounts',
+          ...each((p) => revCell(p, (r) => add(r.addBacks))),
+          'Processor fees and chargebacks netted from deposits, and customer receipts held elsewhere.',
+        ],
+      },
+      { cells: ['Less sales tax collected', ...each((p) => revCell(p, (r) => less(r.salesTax))), 'Sales tax included in customer deposits.'] },
+      { tone: 'subtotal', cells: ['Customer receipts', ...each((p) => revCell(p, (r) => money(r.customerReceipts))), joinIssues('Deposits after the classifications above.', revenueIssues())] },
+      {
+        cells: [
+          'Adjust receivables and other book basis items',
+          ...each((p) => revCell(p, (r) => orOpen(r.basisChange))),
+          'Change in receivables and contract assets, less change in deferred revenue.',
+        ],
+      },
+      { tone: 'subtotal', cells: ['Implied revenue', ...each((p) => revCell(p, (r) => orOpen(r.impliedRevenue))), 'Customer receipts on the book basis.'] },
+      { cells: ['Reported book revenue', ...each((p) => ifBooks(p, () => money(books[p.key].revenue))), joinIssues('Monthly income statement.', bookIssues())] },
+      {
+        tone: 'total',
+        cells: [
+          'Remaining difference vs. book',
+          ...each((p) => revCell(p, (r) => differenceText(r.difference, r.variancePct))),
+          periods.map((p) => `${p.label}: ${revCell(p, (r) => REVENUE_STATUS_LABELS[r.status])}.`).join(' '),
+        ],
+      },
+      {
+        cells: [
+          'Tax return revenue',
+          ...each((p) => {
+            if (p.kind !== 'FY') return 'N/A';
+            const t = taxEntry(p);
+            return t?.taxRevenue != null ? money(t.taxRevenue) : 'Not provided';
+          }),
+          fiscal
+            .map((p) => {
+              const t = taxEntry(p);
+              if (!t?.entry) return `${p.label}: no return entered.`;
+              const form = t.entry.form ? TAX_RETURN_FORMS[t.entry.form].label : 'Return';
+              return `${p.label}: ${form}, ${TAX_RETURN_BASIS_LABELS[t.entry.basis].toLowerCase()} basis.`;
+            })
+            .join(' '),
+        ],
+      },
+      {
+        cells: [
+          'Remaining difference vs. tax revenue',
+          ...each(taxDifference),
+          'Cash-basis returns compare to customer receipts; accrual-basis returns compare to implied revenue.',
+        ],
+      },
+    ],
+  };
+
+  const topNonOperating = (() => {
+    const e = expense[ttm.key];
+    if (isUnavailable(e)) return '';
+    const items = (Object.entries(e.byCategory) as Array<[ExpenseAdjustmentCategory, number]>)
+      .filter(([key, value]) => EXPENSE_ADJUSTMENT_CATEGORIES[key].sign < 0 && value >= 0.5)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([key, value]) => `${EXPENSE_ADJUSTMENT_CATEGORIES[key].label.toLowerCase()} ${money(value)}`);
+    return items.length ? ` ${ttm.label} largest: ${items.join('; ')}.` : '';
+  })();
+  const disbursementsBridge: SbaTable = {
+    id: 'table-5',
+    title: 'Table 5. Cash Proof disbursements-to-expenses bridge',
+    columns: ['Line item', ...periodHeaders, 'Source / disposition'],
+    numeric: numericPeriodColumns,
+    rows: [
+      {
+        cells: [
+          'Gross disbursements from the tested accounts',
+          ...each((p) => expCell(p, (e) => orOpen(e.disbursements))),
+          joinIssues('Opening book cash plus statement deposits, less closing book cash.', expenseIssues()),
+        ],
+      },
+      {
+        cells: [
+          'Less transfers and other non-P&L activity',
+          ...each((p) => expCell(p, (e) => less(e.nonOperating))),
+          `Transfers, debt service, owner draws, asset purchases and taxes.${topNonOperating}`,
+        ],
+      },
+      {
+        cells: [
+          'Add operating and inventory payouts outside the bank',
+          ...each((p) => expCell(p, (e) => add(e.addBacks))),
+          'Business costs paid from cash on hand, personal cards or untested accounts.',
+        ],
+      },
+      { tone: 'subtotal', cells: ['Reconstructed cash disbursements', ...each((p) => expCell(p, (e) => orOpen(e.operatingDisbursements))), 'Operating cash paid out.'] },
+      {
+        cells: [
+          'Adjust payables and inventory',
+          ...each((p) => expCell(p, (e) => orOpen(e.workingCapitalChange))),
+          'Change in payables, less change in inventory.',
+        ],
+      },
+      { tone: 'subtotal', cells: ['Implied P&L COGS and operating expenses', ...each((p) => expCell(p, (e) => orOpen(e.impliedCosts))), 'Operating cash paid out on the book basis.'] },
+      { cells: ['Reported book COGS', ...each((p) => ifBooks(p, () => money(books[p.key].cogs))), joinIssues('Monthly income statement.', bookIssues())] },
+      {
+        cells: [
+          'Reported book operating expenses',
+          ...each((p) => ifBooks(p, () => money(books[p.key].operatingExpense))),
+          'Excludes interest, depreciation and amortization.',
+        ],
+      },
+      {
+        tone: 'total',
+        cells: [
+          'Remaining difference vs. books',
+          ...each((p) => expCell(p, (e) => differenceText(e.difference, e.variancePct))),
+          periods.map((p) => `${p.label}: ${expCell(p, (e) => REVENUE_STATUS_LABELS[e.status])}.`).join(' '),
+        ],
+      },
+    ],
+  };
+
+  const tolerance = cp.engagement?.balanceTolerance ?? 1;
+  const coverageRows: SbaTableRow[] = periods.map((p) => {
+    const r = revenue[p.key];
+    const sampled = samplesIn(p);
+    const tied = sampled.filter((s) => s.status === 'TIED' || s.status === 'CLEARED').length;
+    if (isUnavailable(r)) return { cells: [p.label, 'Tested accounts', r.unavailable, NONE, 'Extend the Cash Proof review period.'] };
+    const missingMonths = p.months.filter((m) => included.some((a) => !a.deposits[m]));
+    return {
+      cells: [
+        p.label,
+        included.length ? included.map((a) => accountLabel(a.id)).join(', ') : 'No tested accounts',
+        `${r.entries} of ${r.expectedEntries} account-month deposit entries; ${tied} of ${sampled.length} sampled tie-outs tied or cleared.`,
+        NONE,
+        missingMonths.length ? `Enter statement deposits for ${monthListLabel(missingMonths)}.` : 'Complete.',
+      ],
+    };
+  });
+  const periodMonths = new Set(periods.flatMap((p) => p.months));
+  const tieOutExceptions = cp.samples.filter((s) => s.status === 'EXCEPTION' && periodMonths.has(s.month));
+  for (const s of tieOutExceptions) {
+    coverageRows.push({
+      cells: [
+        monthLabel(s.month),
+        accountLabel(s.bankAccountId),
+        s.tieOut.difference !== null && Math.abs(s.tieOut.difference) > tolerance
+          ? 'Book cash does not tie to the statement'
+          : s.tieOut.statementFoots === false
+            ? 'Statement does not foot'
+            : 'Beginning balance differs from prior ending',
+        money(s.tieOut.difference ?? s.tieOut.footDifference ?? s.tieOut.continuityDifference ?? 0),
+        s.exceptionNote || 'Trace the reconciling item.',
+      ],
+    });
+  }
+  for (const p of periods) {
+    const endMonth = p.months[p.months.length - 1];
+    const c = cp.completeness[endMonth];
+    if (!c || c.difference === null || Math.abs(c.difference) <= tolerance) continue;
+    coverageRows.push({
+      cells: [
+        monthLabel(endMonth),
+        'Book cash / balance sheet',
+        `Tested accounts total ${money(c.bookTotal ?? 0)} vs. balance-sheet cash ${money(c.balanceSheetCash ?? 0)}`,
+        money(Math.abs(c.difference)),
+        'Tie safe, register and other cash accounts to the balance sheet.',
+      ],
+    });
+  }
+  const openByType = new Map<string, { count: number; amount: number }>();
+  for (const e of cp.transactionExceptions.filter((x) => x.status === 'OPEN')) {
+    const entry = openByType.get(e.type) || { count: 0, amount: 0 };
+    entry.count += 1;
+    entry.amount += Math.abs(e.amount);
+    openByType.set(e.type, entry);
+  }
+  for (const [type, entry] of openByType) {
+    coverageRows.push({
+      cells: [
+        'Review period',
+        'Transaction matching',
+        `${entry.count} × ${TRANSACTION_EXCEPTION_TYPES[type as keyof typeof TRANSACTION_EXCEPTION_TYPES]?.label || type}`,
+        money(entry.amount),
+        'Open. See Exhibit G.',
+      ],
+    });
+  }
+  const coverage: SbaTable = {
+    id: 'table-6',
+    title: 'Table 6. Coverage and material exceptions',
+    columns: ['Period / ID', 'Source', 'Coverage or exception', 'Amount', 'Status / next action'],
+    numeric: [3],
+    rows: coverageRows,
+  };
+
+  // ---------- 6. Post-close earnings sustainability ----------
+  const ttmBooks = books[ttm.key];
+  const quarterOf = (months: string[]) => {
+    let best: { months: string[]; revenue: number; cogs: number } | null = null;
+    for (let i = 0; i + 3 <= months.length; i += 3) {
+      const q = months.slice(i, i + 3);
+      const rev = sum(q.map((m) => bookMonths[m]?.revenue || 0));
+      const cogs = sum(q.map((m) => bookMonths[m]?.cogs || 0));
+      if (!best || rev > best.revenue) best = { months: q, revenue: rev, cogs };
+    }
+    return best;
+  };
+  const peak = quarterOf(ttm.months);
+  const margins = periods.map((p) => (books[p.key].complete ? ratio(books[p.key].grossProfit, books[p.key].revenue) : null));
+  const known = margins.filter((m): m is number => m !== null);
+  const marginSpread = known.length >= 2 ? Math.max(...known) - Math.min(...known) : null;
+  const latest = bookMonths[ttmEnd];
+  const yearAgo = bookMonths[shiftYearMonth(ttmEnd, -12)];
+  const ownerComp = register.filter((r) => r.bucket === 'OWNER_COMP');
+  const replacement = register.find((r) => r.key === 'marketReplacementSalary');
+  const nonRecurring = register.filter((r) => r.bucket === 'NON_RECURRING');
+  const nonRecurringTtm = sum(nonRecurring.map((r) => r.amounts[ttm.key]));
+  const sustainability: SbaTable = {
+    id: 'table-7',
+    title: 'Table 7. Post-close earnings risks',
+    columns: ['Driver', 'Available evidence', 'Post-close support needed', 'Effect / status'],
+    numeric: [],
+    rows: [
+      [
+        'Sales and tender mix',
+        `${ttm.label} book revenue ${ttmBooks.complete ? money(ttmBooks.revenue) : 'open'}. Merchant processor reports: ${docStatus(/merchant processor/i).toLowerCase()}.`,
+        'POS sales, tender mix, refunds, gift cards and processor settlement reports.',
+        `Sales-to-cash proof: ${revCell(ttm, (r) => REVENUE_STATUS_LABELS[r.status]).toLowerCase()}.`,
+      ],
+      [
+        'Concentration and continuity',
+        `Receivables aging and customer data: ${docStatus(/receivables aging/i).toLowerCase()}. Customer contracts: ${docStatus(/customer contracts/i).toLowerCase()}.`,
+        'Sales by customer or channel and repeat-customer patterns.',
+        RECEIVED.has(docRequirement(/receivables aging/i)?.status || '') ? 'Customer data received.' : 'Concentration unquantified.',
+      ],
+      [
+        'Seasonality and margin',
+        `Gross margin ${periods.map((p, i) => `${p.label} ${margins[i] === null ? 'open' : pct(margins[i])}`).join(', ')}.${
+          peak ? ` Highest ${ttm.label} quarter ${monthLabel(peak.months[0])} – ${monthLabel(peak.months[2])}: ${money(peak.revenue)} at ${pct(ratio(peak.revenue - peak.cogs, peak.revenue))} gross margin.` : ''
+        }`,
+        'Cost mapping, shrink, markdowns and inventory accounting.',
+        marginSpread === null ? 'Durability open.' : marginSpread > 5 ? `Margin moved ${marginSpread.toFixed(1)} points between periods; confirm durability.` : 'Margin consistent across periods.',
+      ],
+      [
+        'Occupancy',
+        `${ttm.label} rent ${ttmBooks.complete ? money(ttmBooks.rent) : 'open'}. Lease agreements: ${docStatus(/lease agreements/i).toLowerCase()}.`,
+        'Assignment, escalators, options and other occupancy charges.',
+        RECEIVED.has(docRequirement(/lease agreements/i)?.status || '') ? 'Lease received; verify terms.' : 'Lease terms unverified.',
+      ],
+      [
+        'Owner and staffing',
+        `${ttm.label} payroll ${ttmBooks.complete ? money(ttmBooks.payroll) : 'open'}. Owner compensation adjustments ${signedMoney(sum(ownerComp.map((r) => r.amounts[ttm.key])))}. Owner payroll detail: ${docStatus(/owner and family payroll/i).toLowerCase()}.`,
+        'Owner duties, coverage plan, replacement cost and payroll burden.',
+        replacement && Math.abs(replacement.amounts[ttm.key]) >= 0.5
+          ? `Replacement cost of ${money(Math.abs(replacement.amounts[ttm.key]))} included.`
+          : 'No market replacement salary entered.',
+      ],
+      [
+        'Inventory and working capital',
+        latest
+          ? `${monthLabel(ttmEnd)} inventory ${money(latest.inventory)}, receivables ${money(latest.receivables)}, payables ${money(latest.payables)}.`
+          : `No balance sheet for ${monthLabel(ttmEnd)}.`,
+        'Count, aging, markdown risk and inventory transferred at closing.',
+        latest && yearAgo
+          ? `Inventory ${latest.inventory >= yearAgo.inventory ? 'up' : 'down'} ${money(Math.abs(latest.inventory - yearAgo.inventory))} over the ${ttm.label}.`
+          : 'Year-over-year change open.',
+      ],
+      [
+        'Repairs and sustaining costs',
+        `${ttm.label} non-recurring adjustments ${signedMoney(nonRecurringTtm)}; depreciation and amortization ${ttmBooks.complete ? money(ttmBooks.depreciationAmortization) : 'open'}. Fixed-asset and maintenance records: ${docStatus(/fixed-asset/i).toLowerCase()}.`,
+        'Invoices, payment, service timing and maintenance history.',
+        nonRecurring.some((r) => registerIsPending(r, reportable)) ? 'Support needed for non-recurring items.' : Math.abs(nonRecurringTtm) >= 0.5 ? 'Non-recurring items supported.' : 'No non-recurring items.',
+      ],
+    ].map((cells) => ({ cells })),
+  };
+
+  // ---------- Exhibits A and B ----------
+  const activeMonths = Object.keys(bookMonths).filter((m) => isActiveMonth(bookMonths[m])).sort();
+  const requirements = tracker?.documentRequirements.filter((d) => d.required) ?? [];
+  const outstanding = requirements.filter((d) => !RECEIVED.has(d.status) && d.status !== 'NOT_NEEDED');
+  const sourceRegister: SbaTable = {
+    id: 'exhibit-a',
+    title: 'A. Scope and source register',
+    columns: ['Source', 'Available information and open items'],
+    numeric: [],
+    rows: [
+      [
+        'Transaction records',
+        `${tracker?.engagementType || 'Engagement type not entered'}. Business purchase price: ${tracker?.businessPurchasePrice || 'not entered'}. Proposed borrower: ${tracker?.proposedBorrower || 'not entered'}.`,
+      ],
+      [
+        'Internal books',
+        activeMonths.length
+          ? `${accountingSystemLabel(input.company.accountingSystem)} books with activity ${monthLabel(activeMonths[0])} – ${monthLabel(activeMonths[activeMonths.length - 1])} in the report window.`
+          : 'No book activity in the report window.',
+      ],
+      [
+        'Tax records',
+        fiscal
+          .map((p) => {
+            const t = taxEntry(p);
+            if (!t?.entry || t.taxRevenue === null) return `${p.label}: not provided.`;
+            const form = t.entry.form ? TAX_RETURN_FORMS[t.entry.form].label : 'Return';
+            return `${p.label}: ${form}, ${TAX_RETURN_BASIS_LABELS[t.entry.basis].toLowerCase()} basis, revenue ${money(t.taxRevenue)} (${t.entry.source === 'read' ? 'read from the Data Room' : 'entered'}).`;
+          })
+          .join(' ') + ` IRS transcripts: ${irsStatus.toLowerCase()}.`,
+      ],
+      [
+        'Bank and operating records',
+        `${included.length} tested account${included.length === 1 ? '' : 's'}${included.length ? `: ${included.map((a) => accountLabel(a.id)).join(', ')}` : ''}. ${cp.bankStatementDocuments.length} statements in the Data Room.${
+          cp.engagement ? ` Cash Proof status: ${capitalize(cp.engagement.status.toLowerCase())}.` : ''
+        }`,
+      ],
+      [
+        'Document requests',
+        requirements.length
+          ? `${requirements.length - outstanding.length} of ${requirements.length} required records received.${outstanding.length ? ` Outstanding: ${outstanding.map((d) => d.requirement).join('; ')}.` : ''}`
+          : 'No document requests tracked.',
+      ],
+    ].map((cells) => ({ cells })),
+  };
+
+  const historyColumns = input.ytd ? [fyPrior, fyLatest, input.ytd, ttm] : [fyPrior, fyLatest, ttm];
+  const historyBooks = historyColumns.map((p) => bookTotals(p, bookMonths));
+  const historyRow = (label: string, fn: (b: BookTotals) => number, basis: string, tone?: SbaTableRow['tone']): SbaTableRow => ({
+    tone,
+    cells: [label, ...historyBooks.map((b) => (b.covered.length ? money(fn(b)) : OPEN)), basis],
+  });
+  const historicalControls: SbaTable = {
+    id: 'exhibit-b',
+    title: 'B. Historical financial controls',
+    columns: ['Book measure', ...historyColumns.map((p) => p.label), 'Basis'],
+    numeric: historyColumns.map((_, i) => i + 1),
+    rows: [
+      historyRow('Revenue', (b) => b.revenue, 'Sum of monthly income statements.'),
+      historyRow('COGS', (b) => b.cogs, 'Sum of monthly income statements.'),
+      historyRow('Gross profit', (b) => b.grossProfit, 'Revenue less COGS.', 'subtotal'),
+      historyRow('Payroll', (b) => b.payroll, 'Sum of monthly income statements.'),
+      historyRow('Rent', (b) => b.rent, 'Sum of monthly income statements.'),
+      historyRow('Total expenses incl. interest', (b) => b.expense, 'Operating expenses including interest and D&A.'),
+      historyRow('Interest', (b) => b.interest, 'Sum of monthly income statements.'),
+      historyRow('Pretax income', (b) => b.pretax, 'Gross profit less total expenses.', 'subtotal'),
+      historyRow('EBITDA', (b) => b.ebitda, 'Pretax income plus interest and D&A.', 'total'),
+      { cells: ['Months with activity', ...historyBooks.map((b, i) => `${b.covered.length} of ${historyColumns[i].months.length}`), 'Months with revenue, COGS or expenses.'] },
+    ],
+  };
+
+  // ---------- Exhibits C and D ----------
+  const adjustmentRegister: SbaTable = {
+    id: 'exhibit-c',
+    title: 'C. Proposed adjustment register',
+    columns: ['ID / item', 'EBITDA effect by period', 'Evidence and disposition'],
+    numeric: [],
+    rows: register.map((r) => {
+      const effects = reportable.filter((p) => Math.abs(r.amounts[p.key]) >= 0.5).map((p) => `${p.label} ${signedMoney(r.amounts[p.key])}`);
+      const status = effects.length === 0 ? '' : registerIsPending(r, reportable) ? ' Support needed.' : ' Supported.';
+      return { cells: [`${r.id} ${r.label}`, effects.length ? effects.join('; ') : 'None', `${registerEvidence(r, periods)}${status}`] };
+    }),
+  };
+
+  const withdrawalsFor = (accountId: string, month: string): number | null => {
+    const sample = cp.samples.find((s) => s.bankAccountId === accountId && s.month === month);
+    if (sample?.statementWithdrawals != null) return sample.statementWithdrawals;
+    const read = cp.statementScan?.results.find(
+      (r) => r.bankAccountId === accountId && r.month === month && (r.status === 'APPLIED' || r.status === 'VERIFIED') && r.parsed?.withdrawals != null,
+    );
+    return read?.parsed?.withdrawals ?? null;
+  };
+  const statementTotalsRows: SbaTableRow[] = [];
+  for (const p of periods) {
+    for (const a of included) {
+      const entered = p.months.filter((m) => a.deposits[m]);
+      const withdrawals = p.months.map((m) => withdrawalsFor(a.id, m)).filter((v): v is number => v !== null);
+      statementTotalsRows.push({
+        cells: [
+          p.label,
+          accountLabel(a.id),
+          `${entered.length} of ${p.months.length}`,
+          entered.length ? money(sum(entered.map((m) => a.deposits[m].value))) : NONE,
+          withdrawals.length
+            ? `${money(sum(withdrawals))}${withdrawals.length < entered.length ? ` (${withdrawals.length} mo.)` : ''}`
+            : NONE,
+        ],
+      });
+    }
+  }
+  const statementTotals: SbaTable = {
+    id: 'exhibit-d',
+    title: 'D. Statement totals by period',
+    columns: ['Window', 'Bank', 'Month entries', 'Deposits', 'Withdrawals'],
+    numeric: [3, 4],
+    rows: statementTotalsRows,
+  };
+  const activityColumns = included.flatMap((a) => [`${accountLabel(a.id)} deposits`, `${accountLabel(a.id)} withdrawals`]);
+  const activityTotals = included.flatMap((a) => [
+    sum(ttm.months.map((m) => a.deposits[m]?.value ?? 0)),
+    sum(ttm.months.map((m) => withdrawalsFor(a.id, m) ?? 0)),
+  ]);
+  const statementActivity: SbaTable = {
+    id: 'exhibit-d-activity',
+    title: `${ttm.label} statement activity`,
+    columns: ['Statement month', ...activityColumns],
+    numeric: activityColumns.map((_, i) => i + 1),
+    rows: [
+      ...ttm.months.map((m) => ({
+        cells: [
+          monthLabel(m),
+          ...included.flatMap((a) => {
+            const w = withdrawalsFor(a.id, m);
+            return [a.deposits[m] ? money(a.deposits[m].value) : OPEN, w === null ? OPEN : money(w)];
+          }),
+        ],
+      })),
+      { tone: 'total' as const, cells: ['Total', ...activityTotals.map(money)] },
+    ],
+  };
+  const tieOuts: SbaTable = {
+    id: 'exhibit-d-tieouts',
+    title: 'Selected cash balance tie-outs',
+    columns: ['Month / account', 'Statement ending', 'Reconciling items', 'Book cash', 'Remaining', 'Status'],
+    numeric: [1, 2, 3, 4],
+    rows: cp.samples
+      .filter((s) => included.some((a) => a.id === s.bankAccountId) && s.statementEnding !== null)
+      .map((s) => ({
+        cells: [
+          `${monthLabel(s.month)} ${accountLabel(s.bankAccountId)}`,
+          s.statementEnding === null ? OPEN : money(s.statementEnding),
+          money(s.reconcilingItems ?? 0),
+          s.tieOut.bookBalance === null ? OPEN : money(s.tieOut.bookBalance),
+          s.tieOut.difference === null ? OPEN : money(s.tieOut.difference),
+          capitalize(s.status.toLowerCase()),
+        ],
+      })),
+  };
+  const awaiting = cp.samples.filter((s) => included.some((a) => a.id === s.bankAccountId) && s.statementEnding === null);
+  if (awaiting.length) {
+    tieOuts.rows.push({
+      cells: [`${awaiting.length} sampled account-month${awaiting.length === 1 ? '' : 's'} awaiting statements`, NONE, NONE, NONE, NONE, 'Requested'],
+    });
+  }
+
+  // ---------- Exhibits E and F ----------
+  const revenuePeriods = cp.revenueReconciliation?.periods ?? [];
+  type RevenuePeriod = (typeof revenuePeriods)[number];
+  const transfersOf = (p: RevenuePeriod) => Number(p.byCategory.TRANSFER_IN) || 0;
+  const receiptsControls: SbaTable = {
+    id: 'exhibit-e',
+    title: 'E. Receipts controls by fiscal period',
+    columns: ['Control', ...revenuePeriods.map((p) => p.label)],
+    numeric: revenuePeriods.map((_, i) => i + 1),
+    rows: (
+      [
+        ['Bank deposits', (p: RevenuePeriod) => money(p.bankDeposits)],
+        ['Transfers deducted', (p: RevenuePeriod) => less(transfersOf(p))],
+        ['Other non-revenue deposits deducted', (p: RevenuePeriod) => less(p.nonRevenueDeposits - transfersOf(p))],
+        ['Add-backs', (p: RevenuePeriod) => add(p.addBacks)],
+        ['Customer receipts', (p: RevenuePeriod) => money(p.adjustedDeposits)],
+        ['Implied revenue', (p: RevenuePeriod) => orOpen(p.impliedRevenue)],
+        ['Book revenue', (p: RevenuePeriod) => orOpen(p.reportedRevenue)],
+        ['Remaining difference', (p: RevenuePeriod) => orOpen(p.difference)],
+        ['Variance as % of books', (p: RevenuePeriod) => pct(p.variancePct)],
+        ['Statement months missing', (p: RevenuePeriod) => String(p.missingDeposits)],
+        ['Status', (p: RevenuePeriod) => REVENUE_STATUS_LABELS[p.status]],
+      ] as Array<[string, (p: RevenuePeriod) => string]>
+    ).map(([label, fn]) => ({ cells: [label, ...revenuePeriods.map(fn)] })),
+  };
+  const expensePeriods = cp.expenseReconciliation?.periods ?? [];
+  type ExpensePeriod = (typeof expensePeriods)[number];
+  const expenseControls: SbaTable = {
+    id: 'exhibit-f',
+    title: 'F. Expense bridge by fiscal period',
+    columns: ['Control', ...expensePeriods.map((p) => p.label)],
+    numeric: expensePeriods.map((_, i) => i + 1),
+    rows: (
+      [
+        ['Gross disbursements', (p: ExpensePeriod) => orOpen(p.disbursements)],
+        ['Non-operating payments deducted', (p: ExpensePeriod) => less(p.nonOperating)],
+        ['Costs paid outside the tested accounts', (p: ExpensePeriod) => add(p.addBacks)],
+        ['Reconstructed cash disbursements', (p: ExpensePeriod) => orOpen(p.operatingDisbursements)],
+        [
+          'Payables and inventory change',
+          (p: ExpensePeriod) => (p.payablesChange === null || p.inventoryChange === null ? OPEN : money(p.payablesChange - p.inventoryChange)),
+        ],
+        ['Implied COGS and operating expenses', (p: ExpensePeriod) => orOpen(p.impliedCosts)],
+        ['Book COGS and operating expenses', (p: ExpensePeriod) => orOpen(p.reportedCosts)],
+        ['Remaining difference', (p: ExpensePeriod) => orOpen(p.difference)],
+        ['Variance as % of books', (p: ExpensePeriod) => pct(p.variancePct)],
+        ['Status', (p: ExpensePeriod) => REVENUE_STATUS_LABELS[p.status]],
+      ] as Array<[string, (p: ExpensePeriod) => string]>
+    ).map(([label, fn]) => ({ cells: [label, ...expensePeriods.map(fn)] })),
+  };
+
+  // ---------- Exhibit G ----------
+  const exceptionLabel = (type: string) => TRANSACTION_EXCEPTION_TYPES[type as keyof typeof TRANSACTION_EXCEPTION_TYPES]?.label || type;
+  const openExceptions = cp.transactionExceptions.filter((e) => e.status === 'OPEN');
+  const grouped = new Set(['STALE_OUTSTANDING_CHECK', 'BANK_FEES_INTEREST']);
+  const exceptionItems: Array<[string, string]> = [];
+  for (const e of openExceptions.filter((x) => !grouped.has(x.type))) {
+    exceptionItems.push([
+      `${accountLabel(e.bankAccountId)} ${exceptionLabel(e.type).toLowerCase()}${e.date ? `, ${shortDate(e.date)}` : ''}. ${e.description}`.trim(),
+      money(Math.abs(e.amount)),
+    ]);
+  }
+  for (const type of grouped) {
+    const items = openExceptions.filter((x) => x.type === type);
+    if (!items.length) continue;
+    const dates = items.map((x) => x.date).filter(Boolean).sort() as string[];
+    exceptionItems.push([
+      `${items.length} ${exceptionLabel(type).toLowerCase()}${items.length === 1 ? '' : ' items'}${dates.length ? `, ${shortDate(dates[0])} – ${shortDate(dates[dates.length - 1])}` : ''}.`,
+      money(sum(items.map((x) => Math.abs(x.amount)))),
+    ]);
+  }
+  for (const s of tieOutExceptions) {
+    exceptionItems.push([`${accountLabel(s.bankAccountId)} ${monthLabel(s.month)} balance tie-out.`, money(Math.abs(s.tieOut.difference ?? 0))]);
+  }
+  const lastCompleteness = cp.completeness[ttmEnd];
+  if (lastCompleteness?.difference != null && Math.abs(lastCompleteness.difference) > tolerance) {
+    exceptionItems.push([`${monthLabel(ttmEnd)} balance-sheet cash differs from the tested accounts.`, money(Math.abs(lastCompleteness.difference))]);
+  }
+  const exceptionSummary: SbaTable = {
+    id: 'exhibit-g',
+    title: 'G. Exceptions and procedures',
+    columns: ['ID', 'Open item', 'Amount / status'],
+    numeric: [2],
+    nowrap: [0],
+    rows: exceptionItems.length
+      ? exceptionItems.map(([item, amount], i) => ({ cells: [`G-${String(i + 1).padStart(2, '0')}`, item, amount] }))
+      : [{ cells: [NONE, 'No open exceptions.', NONE] }],
+  };
+  const matching: SbaTable = {
+    id: 'exhibit-g-matching',
+    title: 'Book-to-bank transaction matching',
+    columns: ['Account', 'Bank transactions matched', 'Dollars matched', 'Outstanding book entries'],
+    numeric: [2, 3],
+    rows: (cp.transactionMatch?.accounts ?? [])
+      .filter((a) => included.some((x) => x.id === a.bankAccountId))
+      .map((a) => ({
+        cells: [
+          accountLabel(a.bankAccountId),
+          `${a.matchedBankLines} of ${a.bankLines}`,
+          `${money(a.matchedBankDollars)} of ${money(a.bankDollars)} (${pct(ratio(a.matchedBankDollars, a.bankDollars))})`,
+          String(a.outstandingBookLines),
+        ],
+      })),
+  };
+  if (matching.rows.length === 0) matching.rows.push({ cells: ['No matching run', NONE, NONE, NONE] });
+  const exceptionLog: SbaTable = {
+    id: 'exhibit-g-log',
+    title: 'Transaction exception log',
+    columns: ['Date', 'Account', 'Exception', 'Amount', 'Status'],
+    numeric: [3],
+    nowrap: [0],
+    rows: cp.transactionExceptions
+      .filter((e) => e.status !== 'AUTO_RESOLVED')
+      .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')))
+      .map((e) => ({
+        cells: [
+          e.date ? shortDate(e.date) : NONE,
+          accountLabel(e.bankAccountId),
+          `${exceptionLabel(e.type)}${e.description ? `: ${e.description}` : ''}`,
+          money(e.amount),
+          capitalize(e.status.toLowerCase().replaceAll('_', ' ')),
+        ],
+      })),
+  };
+  if (exceptionLog.rows.length === 0) exceptionLog.rows.push({ cells: [NONE, NONE, 'No open or cleared exceptions.', NONE, NONE] });
+  const autoResolved = cp.transactionExceptions.filter((e) => e.status === 'AUTO_RESOLVED').length;
+  if (autoResolved) {
+    exceptionLog.rows.push({ cells: [NONE, NONE, `${autoResolved} exceptions resolved by later matching runs are not listed.`, NONE, NONE] });
+  }
+
+  // ---------- Exhibit H ----------
+  const operatingEvidence: SbaTable = {
+    id: 'exhibit-h',
+    title: 'H. Operating evidence',
+    columns: ['Record', 'Credit question', 'Status'],
+    numeric: [],
+    rows: requirements.length
+      ? requirements.map((d) => ({ cells: [d.requirement, creditQuestion(d.requirement), DOCUMENT_STATUS_LABELS[d.status] || d.status] }))
+      : [{ cells: ['No document requests tracked', NONE, NONE] }],
+  };
+
+  // ---------- Transmittal letter ----------
+  const ttmEbitda = earnings[ttm.key]?.ebitda ?? books[ttm.key].ebitda;
+  const outstandingDocuments = requirements.filter((d) => !DOCUMENT_DONE_STATUSES.has(d.status)).length;
+  const openBankExceptions = cp.transactionExceptions.filter((e) => e.status === 'OPEN').length;
+  const openItems = [
+    books[ttm.key].complete ? null : `the books for the ${ttm.label} period are incomplete, so its earnings are shown as Open`,
+    pendingLines.length ? `${plural(pendingLines.length, 'adjustment')} without a supporting note (Exhibit C)` : null,
+    openBankExceptions ? `${plural(openBankExceptions, 'open bank-transaction exception')} (Exhibit G)` : null,
+    outstandingDocuments ? `${plural(outstandingDocuments, 'required document')} not yet received (Exhibit H)` : null,
+  ].filter((item): item is string => !!item);
+  const letter: SbaTransmittalLetter = {
+    date: monthDayYear(input.reportDate),
+    addressee: tracker?.preparedFor || tracker?.lenderName || '[Lender]',
+    addressLines: tracker?.lenderAddressLines ?? [],
+    attention: tracker?.loanOfficerName || null,
+    subject: input.company.name,
+    sbaLoanNumber: tracker?.sbaLoanNumber || null,
+    engagementLetterDate: dateOnly(tracker?.engagementLetterDate ?? null),
+    reviewPeriod: `${longMonth(periods[0].months[0])} through ${longMonth(ttmEnd)}`,
+    transaction: tracker?.transactionType || tracker?.engagementType || null,
+    proposedBorrower: tracker?.proposedBorrower || null,
+    businessPurchasePrice: tracker?.businessPurchasePrice || null,
+    preparedUnder: tracker?.preparedUnder || null,
+    policyReference: SBA_POLICY_REFERENCE,
+    ttm: books[ttm.key].complete
+      ? { label: ttm.label, ebitda: money(ttmEbitda), adjustments: signedMoney(adjustmentTotal(ttm)), normalized: money(ttmEbitda + adjustmentTotal(ttm)) }
+      : null,
+    cashProof: cp.engagement ? { status: cp.engagement.status, lockedAt: cp.engagement.lockedAt } : null,
+    openItems,
+    signer: tracker?.engagementPartner || tracker?.teamLeadName || '[Engagement partner]',
+  };
+
+  return {
+    reportDate: input.reportDate,
+    companyName: input.company.name,
+    cover: {
+      reportDate: monthDayYear(input.reportDate),
+      preparedFor: tracker?.preparedFor || tracker?.lenderName || '',
+      subjectBusiness: input.company.name,
+      proposedBorrower: tracker?.proposedBorrower || '',
+      engagementLetterDate: dateOnly(tracker?.engagementLetterDate ?? null) || '',
+      sbaLoanNumber: tracker?.sbaLoanNumber || '',
+      sellerDocumentsReceived: tracker?.sellerDocumentsComplete ? 'Yes' : 'No',
+      periodsUnderReview: periods.map((p) => p.label).join(', '),
+      transactionType: tracker?.transactionType || tracker?.engagementType || '',
+      businessPurchasePrice: tracker?.businessPurchasePrice || '',
+      preparedUnder: tracker?.preparedUnder || '',
+      modulesEngaged: tracker?.modulesEngaged || 'Quality of Earnings; Cash Proof',
+      engagementPartner: tracker?.engagementPartner || tracker?.teamLeadName || '',
+    },
+    letter,
+    periods: periods.map((p) => ({ key: p.key, label: p.label })),
+    sections: [
+      { id: 'sba-1', title: '1. Transmittal and engagement', tables: [{ id: 'engagement', title: 'Engagement', columns: ['Engagement item', 'Detail'], numeric: [], rows: engagementRows }] },
+      { id: 'sba-2', title: '2. Credit summary', tables: [creditSummary] },
+      { id: 'sba-3', title: '3. Financial source reconciliation', tables: [sourceReconciliation] },
+      { id: 'sba-4', title: '4. Earnings normalization', tables: [normalization] },
+      { id: 'sba-5', title: '5. Cash Proof', tables: [receiptsBridge, disbursementsBridge, coverage] },
+      { id: 'sba-6', title: '6. Post-close earnings sustainability', tables: [sustainability] },
+      { id: 'sba-ab', title: 'Exhibits A and B. Source register and financial controls', tables: [sourceRegister, historicalControls] },
+      { id: 'sba-cd', title: 'Exhibits C and D. Adjustments and statement coverage', tables: [adjustmentRegister, statementTotals, statementActivity, tieOuts] },
+      { id: 'sba-ef', title: 'Exhibits E and F. Receipts and disbursements', tables: [receiptsControls, expenseControls] },
+      { id: 'sba-g', title: 'Exhibit G. Exceptions and procedures', tables: [exceptionSummary, matching, exceptionLog] },
+      { id: 'sba-h', title: 'Exhibit H. Operating evidence', tables: [operatingEvidence] },
+    ],
+  };
+}
+
+function monthDayYear(ymd: string): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
+}
+
+function longMonth(ym: string): string {
+  const [y, m] = ym.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-US', { year: 'numeric', month: 'long', timeZone: 'UTC' });
+}
+
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`;
+}
+
+function shortDate(ymd: string): string {
+  const [y, m, d] = ymd.slice(0, 10).split('-').map(Number);
+  return `${m}/${d}/${String(y).slice(2)}`;
+}
+
+function accountingSystemLabel(system: string | null): string {
+  const value = String(system || '').trim();
+  if (!value) return 'Accounting-system';
+  if (value === 'QUICKBOOKS') return 'QuickBooks Online';
+  if (value === 'CSV_FILE') return 'Uploaded trial balance';
+  return value
+    .toLowerCase()
+    .split('_')
+    .map(capitalize)
+    .join(' ');
+}
