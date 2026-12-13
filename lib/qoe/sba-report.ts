@@ -621,6 +621,121 @@ const BUCKET_NOUNS: Record<SdeBucket, string> = {
   ONE_TIME_REVENUE: 'one-time revenue',
 };
 
+type AdjustmentCopy = { what: string; why: string; prompt: string };
+
+const BUCKET_COPY: Record<SdeBucket, AdjustmentCopy> = {
+  OWNER_COMP: {
+    what: 'owner compensation',
+    why: 'Owner compensation is restated to what a buyer would pay for the role, so earnings reflect the cost of running the business under new ownership.',
+    prompt: "Describe the owner's role and the basis for the market compensation used.",
+  },
+  PERSONAL: {
+    what: 'personal or discretionary expenses paid by the Company',
+    why: 'These expenses benefit the current owner rather than the business and would not continue under new ownership.',
+    prompt: 'Describe the expense and confirm with management that it is personal to the owner.',
+  },
+  NON_RECURRING: {
+    what: 'non-recurring expenses',
+    why: 'The expense is not expected to recur in the foreseeable future.',
+    prompt: 'Describe the expense, its timing and why it is not expected to recur.',
+  },
+  ONE_TIME_REVENUE: {
+    what: 'one-time income',
+    why: 'The income is not expected to recur and is not part of ongoing operations.',
+    prompt: 'Describe the source of the income and why it is not expected to recur.',
+  },
+};
+
+const ADJUSTMENT_COPY: Record<string, AdjustmentCopy> = {
+  ownerSalary: {
+    what: "the owner's recorded salary",
+    why: "The recorded salary is replaced by the market cost of the owner's role, so it is removed to avoid counting the role twice.",
+    prompt: "State the owner's recorded salary, payroll taxes and benefits by year.",
+  },
+  ownersDraw: {
+    what: 'owner draws recorded as expenses',
+    why: 'Draws are distributions of profit to the owner, not a cost of operating the business.',
+    prompt: 'Identify the accounts where draws were recorded and confirm they were not wages for services.',
+  },
+  marketReplacementSalary: {
+    what: 'the market cost of a manager to replace the owner',
+    why: "A buyer would need to pay a manager to perform the owner's duties, so the market salary and related payroll costs are deducted from earnings.",
+    prompt: 'Cite the salary survey or data source and the position used for the market rate.',
+  },
+  familyPayroll: {
+    what: 'compensation paid to family members',
+    why: 'The family members either do not work in the business or are paid above market for their roles, and their duties would be absorbed by existing staff or replaced at market cost.',
+    prompt: 'Name each family member, their role and hours, and how their duties will be covered.',
+  },
+  personalTravel: {
+    what: 'personal travel paid by the Company',
+    why: 'The travel was for the personal benefit of the owner and would not continue under new ownership.',
+    prompt: 'List the trips, dates and amounts and confirm with management they had no business purpose.',
+  },
+  autoLeases: {
+    what: 'vehicle lease costs for personal-use vehicles',
+    why: 'The vehicles are used by the owner or family rather than in operations, so a buyer would not incur the cost.',
+    prompt: 'Identify each vehicle, its user and the share of personal use.',
+  },
+  mealsEntertainment: {
+    what: 'personal meals and entertainment',
+    why: 'The spending benefits the current owner rather than customers or employees.',
+    prompt: 'Describe the spending and the share treated as personal.',
+  },
+  clubDues: {
+    what: 'club dues and memberships',
+    why: 'The memberships serve the owner personally and would not be continued by a buyer.',
+    prompt: 'List the memberships and confirm they have no business purpose.',
+  },
+  legalSettlements: {
+    what: 'legal settlement and related costs',
+    why: 'The settlement resolved a specific matter that is not expected to recur.',
+    prompt: 'Describe the matter, its resolution and whether any related claims remain open.',
+  },
+  majorRepairs: {
+    what: 'major repair costs',
+    why: 'The repairs were a one-time event, distinct from the routine repairs and maintenance the business incurs each year.',
+    prompt: 'Describe the repairs, the vendor and dates, and confirm they are not routine maintenance or a deferred capital need.',
+  },
+  consulting: {
+    what: 'consulting fees for a discrete project',
+    why: 'The engagement was for a specific project that has ended and is not expected to recur.',
+    prompt: 'Name the consultant, the project and its completion date.',
+  },
+  erpInstall: {
+    what: 'accounting or ERP system implementation costs',
+    why: 'Implementation is a one-time cost; ongoing license and support fees remain in operating expenses.',
+    prompt: 'Describe the system, the implementation dates and the ongoing costs that remain.',
+  },
+  relocation: {
+    what: 'relocation costs',
+    why: 'The move was a one-time event that is not expected to recur.',
+    prompt: 'Describe the relocation, its timing and any continuing occupancy cost changes.',
+  },
+  assetSales: {
+    what: 'gains on the sale of assets',
+    why: 'Asset sales are not part of ongoing operations.',
+    prompt: 'Identify the assets sold, the dates and the proceeds.',
+  },
+  insuranceProceeds: {
+    what: 'insurance proceeds',
+    why: 'The proceeds relate to a specific claim and are not part of ongoing operations.',
+    prompt: 'Describe the claim and whether any related costs remain in expenses.',
+  },
+  oneTimeContract: {
+    what: 'revenue from a one-time contract',
+    why: 'The contract is not expected to be renewed or repeated.',
+    prompt: 'Name the customer and contract and explain why it will not recur.',
+  },
+};
+
+const BUCKET_EVIDENCE: Record<SdeBucket, string> = {
+  OWNER_COMP: 'payroll records and the market compensation source',
+  PERSONAL: "receipts or statements and management's confirmation of personal use",
+  NON_RECURRING: 'invoices and evidence that the expense will not recur',
+  ONE_TIME_REVENUE: 'deposit detail and the underlying agreement',
+};
+
 const GLOSSARY: Array<[string, string]> = [
   ['AR', 'Accounts receivable'],
   ['EBITDA', 'Earnings before net interest expense, income tax expense, depreciation and amortization'],
@@ -1206,6 +1321,112 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
       }
       if (currentMoves.length || (prior && moved(prior).length)) adjustments += ' Exhibit C sets out the accounts and evidence behind each adjustment.';
       normalizationDiscussion.push({ heading: 'Adjustments', text: adjustments });
+    }
+  }
+
+  const normalizationNarrative: SbaNarrative[] = [];
+  {
+    const paragraphOf = (text: string): BusinessOverviewNarrativeSegment => ({ type: 'paragraph', text });
+    const shown = reportable.filter((p) => earn(p));
+    const latest = shown.find((p) => p.kind === 'TTM') ?? shown[shown.length - 1] ?? null;
+    const made = register.filter((r) => shown.some((p) => Math.abs(r.amounts[p.key]) >= 0.5));
+    const considered = register.filter((r) => !made.includes(r));
+    const amountsText = (r: RegisterLine) => {
+      const hit = shown.filter((p) => Math.abs(r.amounts[p.key]) >= 0.5);
+      const values = hit.map((p) => money(Math.abs(r.amounts[p.key])));
+      return hit.length === 1
+        ? `${values[0]} for ${hit[0].label}`
+        : `${joinAnd(values)} for ${joinAnd(hit.map((p) => p.label))}, respectively`;
+    };
+    const accountsOf = (r: RegisterLine) => [
+      ...new Set(
+        shown.flatMap((p) => (r.lines[p.key]?.accounts ?? []).map((a) => [a.accountCode, a.accountName].filter(Boolean).join(' '))).filter(Boolean),
+      ),
+    ];
+    const summary = made.map((r, index): BusinessOverviewNarrativeSegment => {
+      const copy = ADJUSTMENT_COPY[r.key] ?? BUCKET_COPY[r.bucket];
+      const negative = shown.every((p) => r.amounts[p.key] <= 0);
+      const verb = negative && r.bucket !== 'ONE_TIME_REVENUE' ? 'add' : 'remove';
+      const accounts = accountsOf(r);
+      const supported = shown.every((p) => Math.abs(r.amounts[p.key]) < 0.5 || lineSupported(r.lines[p.key]));
+      const recurring = r.bucket === 'NON_RECURRING' && shown.filter((p) => Math.abs(r.amounts[p.key]) >= 0.5).length > 1;
+      const text = [
+        `${r.id} ${r.label} – Adjustments were made to ${verb} ${copy.what} of ${amountsText(r)}.`,
+        copy.why,
+        accounts.length ? `The amounts are drawn from the ${joinAnd(accounts)} account${accounts.length === 1 ? '' : 's'}.` : null,
+        recurring ? 'Because the expense appears in more than one period, its non-recurring nature should be confirmed with management.' : null,
+        supported
+          ? 'Supporting documentation is on file and summarized in Exhibit C.'
+          : `No supporting documentation is on file. The adjustment remains pending until the Company provides ${BUCKET_EVIDENCE[r.bucket]}.`,
+        `[${copy.prompt}]`,
+      ]
+        .filter((part): part is string => !!part)
+        .join(' ');
+      return { type: 'numbered', marker: String(index + 1), text };
+    });
+
+    normalizationNarrative.push({
+      heading: 'Adjustments to the income statements',
+      segments: [
+        paragraphOf(
+          `The historical income statements (Table 5), the common-size cost structure, the ratio analysis and industry comparison in Section 3, and interviews with [names and titles of management interviewed] were reviewed to determine whether adjustments were needed to better reflect the ongoing earnings of the Company and its comparability to industry norms.`,
+        ),
+        paragraphOf(
+          'Normalizing adjustments, also referred to as quality of earnings adjustments, reflect the economic results of operations that a prospective buyer with reasonable knowledge of the relevant facts might expect. They are not intended to present restated historical results or forecasts of future results. Types of normalizing adjustments include:',
+        ),
+        ...[
+          'Non-recurring transactions, both income and expenses, that are not reasonably expected to recur in the foreseeable future.',
+          'Non-operating items, including non-operating assets and liabilities and their related income and expenses.',
+          'Excess compensation, perquisites, rent and similar effects of current ownership.',
+          'Controlling ownership adjustments, such as adjusting compensation and benefits, removing discretionary spending, and adjusting for operating inefficiencies tied to current ownership, including related-party transactions.',
+        ].map((text, i): BusinessOverviewNarrativeSegment => ({ type: 'numbered', marker: String(i + 1), text })),
+        paragraphOf('Exhibit C lists the accounts and evidence behind each adjustment.'),
+        ...(summary.length ? [paragraphOf('Below is a summary of the adjustments:'), ...summary] : [paragraphOf('No normalizing adjustments are recorded for the periods presented.')]),
+      ],
+    });
+
+    const consideredText: string[] = [];
+    const ownerSalaryAdjusted = made.some((r) => r.key === 'marketReplacementSalary');
+    const otherConsidered = considered.filter((r) => ownerSalaryAdjusted || r.key !== 'marketReplacementSalary');
+    if (otherConsidered.length) {
+      consideredText.push(
+        `The following items were considered with no adjustment recorded: ${joinAnd(otherConsidered.map((r) => `${r.id} ${r.label.toLowerCase()}`))}.`,
+      );
+    }
+    if (!ownerSalaryAdjusted && latest) {
+      const e = expense[latest.key];
+      const draws = !isUnavailable(e) ? e.byCategory.DISB_OWNER_DRAWS ?? 0 : 0;
+      consideredText.push(
+        `No market replacement salary is recorded for the owner.${
+          draws >= 0.5 ? ` Bank activity shows owner draws and distributions of ${money(draws)} in ${latest.label}, which suggests the owner is paid outside payroll.` : ''
+        } If the owner works in the business, reported EBITDA overstates the earnings available to a buyer who must hire a manager to fill that role. [State the owner's role, hours and current compensation, and the market salary for the position in the Company's area.]`,
+      );
+    }
+    if (consideredText.length) normalizationNarrative.push({ heading: 'Adjustments considered', segments: consideredText.map(paragraphOf) });
+
+    if (latest && books[latest.key].complete) {
+      const e = earn(latest)!;
+      const normalized = e.ebitda + adjustmentTotal(latest);
+      const pending = pendingTotal(latest);
+      const prior = shown.filter((p) => p !== latest).pop();
+      const parts = [
+        `Normalized EBITDA for ${latest.label} is ${money(normalized)}, ${pct(ratio(normalized, books[latest.key].revenue))} of revenue, compared with reported EBITDA of ${money(e.ebitda)}.`,
+      ];
+      if (prior) {
+        const priorNormalized = earn(prior)!.ebitda + adjustmentTotal(prior);
+        parts.push(
+          `For ${prior.label}, normalized EBITDA is ${money(priorNormalized)}, so normalized earnings ${normalized >= priorNormalized ? 'rose' : 'fell'} ${money(Math.abs(normalized - priorNormalized))}${
+            priorNormalized ? ` (${pct(Math.abs(ratio(normalized - priorNormalized, priorNormalized) ?? 0))})` : ''
+          } between the periods.`,
+        );
+      }
+      if (Math.abs(pending) >= 0.5) {
+        parts.push(
+          `${money(Math.abs(pending))} of the ${latest.label} adjustments is pending support. Excluding it, normalized EBITDA would be ${money(normalized - pending)}, and the lender may wish to size debt service on that amount until the support is received.`,
+        );
+      }
+      parts.push('[State which adjustments the lender should rely on for debt-service coverage and any further adjustments under discussion with management.]');
+      normalizationNarrative.push({ heading: 'Normalized earnings', segments: [paragraphOf(parts.join(' '))] });
     }
   }
 
@@ -3099,6 +3320,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
       {
         id: 'sba-4',
         title: '6. Earnings normalization',
+        narrative: normalizationNarrative,
         tables: [normalization],
         figures: present([bridgeFigure]),
         groups: [
