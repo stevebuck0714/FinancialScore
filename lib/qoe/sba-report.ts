@@ -22,7 +22,10 @@ export type SbaTable = {
   newPage?: boolean;
   rows: SbaTableRow[];
 };
-export type SbaSection = { id: string; title: string; tables: SbaTable[] };
+/** One paragraph of a section's discussion, shown below its tables. */
+export type SbaParagraph = { heading: string; text: string };
+export type SbaDiscussion = { title: string; paragraphs: SbaParagraph[] };
+export type SbaSection = { id: string; title: string; tables: SbaTable[]; discussion?: SbaDiscussion };
 /** Same fields as the existing QoE Report cover, so both reports open the same way. */
 export type SbaQoeCover = {
   reportDate: string;
@@ -750,6 +753,142 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
       },
     ],
   };
+
+  const creditDiscussion = buildCreditDiscussion();
+  function buildCreditDiscussion(): SbaParagraph[] {
+    if (!books[ttm.key].complete) return [];
+    const prior = [fyLatest, fyPrior].find((p) => books[p.key].complete) ?? null;
+    const cur = books[ttm.key];
+    const ebitdaOf = (p: SbaPeriod) => earnings[p.key]?.ebitda ?? books[p.key].ebitda;
+    const moves = (p: SbaPeriod) => register.filter((r) => Math.abs(r.amounts[p.key]) >= 0.5);
+    const paragraphs: SbaParagraph[] = [];
+
+    const grossMargin = ratio(cur.grossProfit, cur.revenue);
+    let grossMarginChange: MarginChange | null = null;
+    let revenueText = `Reported net revenue for the twelve months ended ${longMonth(ttmEnd)} was ${money(cur.revenue)}.`;
+    if (prior) {
+      const pb = books[prior.key];
+      const diff = cur.revenue - pb.revenue;
+      revenueText += ` That is ${money(Math.abs(diff))}${pb.revenue ? `, or ${pct(ratio(Math.abs(diff), pb.revenue))},` : ''} ${diff >= 0 ? 'more' : 'less'} than the ${money(pb.revenue)} reported for ${prior.label}.`;
+      const gpDiff = cur.grossProfit - pb.grossProfit;
+      revenueText += ` Gross profit ${gpDiff >= 0 ? 'rose' : 'fell'} ${money(Math.abs(gpDiff))} to ${money(cur.grossProfit)}.`;
+      const priorMargin = ratio(pb.grossProfit, pb.revenue);
+      if (priorMargin !== null && grossMargin !== null) {
+        grossMarginChange = marginChange(priorMargin, grossMargin);
+        if (grossMarginChange === 'held') {
+          revenueText += ` The gross margin held at ${pct(grossMargin)}.`;
+        } else {
+          const salesVerb = diff >= 0 ? 'grew' : 'fell';
+          const pace = (grossMarginChange === 'down') === (diff >= 0) ? 'faster' : 'more slowly';
+          revenueText += ` The gross margin ${grossMarginChange === 'down' ? 'narrowed' : 'widened'} from ${pct(priorMargin)} to ${pct(grossMargin)}, so cost of goods sold ${salesVerb} ${pace} than sales.`;
+        }
+      }
+    } else if (grossMargin !== null) {
+      revenueText += ` Gross profit was ${money(cur.grossProfit)}, a ${pct(grossMargin)} gross margin.`;
+    }
+    paragraphs.push({ heading: 'Revenue and gross margin', text: revenueText });
+
+    const ebitda = ebitdaOf(ttm);
+    const ebitdaMargin = ratio(ebitda, cur.revenue);
+    let earningsText: string;
+    if (prior) {
+      const priorEbitda = ebitdaOf(prior);
+      const diff = ebitda - priorEbitda;
+      earningsText = `Reported EBITDA ${diff >= 0 ? 'rose' : 'fell'} from ${money(priorEbitda)} in ${prior.label} to ${money(ebitda)} for the TTM, ${diff >= 0 ? 'an increase' : 'a decrease'} of ${money(Math.abs(diff))}${priorEbitda > 0 ? ` (${pct(ratio(Math.abs(diff), priorEbitda))})` : ''}.`;
+      const priorMargin = ratio(priorEbitda, books[prior.key].revenue);
+      if (priorMargin !== null && ebitdaMargin !== null) {
+        const change = marginChange(priorMargin, ebitdaMargin);
+        earningsText +=
+          change === 'held'
+            ? ` The EBITDA margin held at ${pct(ebitdaMargin)}.`
+            : ` The EBITDA margin ${change === 'up' ? 'improved' : 'declined'} from ${pct(priorMargin)} to ${pct(ebitdaMargin)}.`;
+        if (change !== 'held') earningsText += ` ${earningsDriver(change, grossMarginChange)}`;
+      }
+    } else {
+      earningsText = `Reported EBITDA for the TTM was ${money(ebitda)}${ebitdaMargin !== null ? `, a ${pct(ebitdaMargin)} margin` : ''}.`;
+    }
+    paragraphs.push({ heading: 'Earnings', text: earningsText });
+
+    const ttmMoves = moves(ttm);
+    const ttmTotal = adjustmentTotal(ttm);
+    const normalized = ebitda + ttmTotal;
+    const normalizedMargin = ratio(normalized, cur.revenue);
+    const marginText = normalizedMargin !== null ? `, a ${pct(normalizedMargin)} margin` : '';
+    const direction = ttmTotal >= 0 ? 'raises' : 'lowers';
+    let normalizationText: string;
+    if (ttmMoves.length === 0) {
+      normalizationText = `No adjustments affect the TTM, so normalized EBITDA equals reported EBITDA of ${money(ebitda)}.`;
+    } else if (ttmMoves.length === 1) {
+      const [only] = ttmMoves;
+      normalizationText = `One adjustment affects the TTM: ${describeAdjustment(only, only.amounts[ttm.key])} (${only.id}). It ${direction} normalized EBITDA to ${money(normalized)}${marginText}.`;
+    } else {
+      const largest = [...ttmMoves].sort((a, b) => Math.abs(b.amounts[ttm.key]) - Math.abs(a.amounts[ttm.key])).slice(0, 3);
+      normalizationText =
+        `${capitalize(numberWord(ttmMoves.length))} adjustments affect the TTM, netting to ${signedMoney(ttmTotal)}. ` +
+        `${ttmMoves.length <= 3 ? 'They are' : 'The largest are'} ${joinAnd(largest.map((r) => `${describeAdjustment(r, r.amounts[ttm.key])} (${r.id})`))}. ` +
+        `Together they ${ttmTotal >= 0 ? 'raise' : 'lower'} normalized EBITDA to ${money(normalized)}${marginText}.`;
+    }
+    if (prior) {
+      const priorMoves = moves(prior);
+      const priorNormalized = ebitdaOf(prior) + adjustmentTotal(prior);
+      if (priorMoves.length === 0) {
+        normalizationText += ` ${prior.label} has no adjustments, so normalized EBITDA equals reported EBITDA of ${money(ebitdaOf(prior))}.`;
+      } else if (priorMoves.length === 1) {
+        const [only] = priorMoves;
+        normalizationText += ` In ${prior.label} the only adjustment is ${describeAdjustment(only, only.amounts[prior.key])} (${only.id}), for normalized EBITDA of ${money(priorNormalized)}.`;
+      } else {
+        normalizationText += ` In ${prior.label}, ${numberWord(priorMoves.length)} adjustments net to ${signedMoney(adjustmentTotal(prior))}, for normalized EBITDA of ${money(priorNormalized)}.`;
+      }
+    }
+    const discussed = [ttm, prior].filter((p): p is SbaPeriod => !!p);
+    const affecting = register.filter((r) => discussed.some((p) => Math.abs(r.amounts[p.key]) >= 0.5));
+    const unsupported = affecting.filter((r) => discussed.some((p) => Math.abs(r.amounts[p.key]) >= 0.5 && !lineSupported(r.lines[p.key])));
+    if (unsupported.length) {
+      const subject =
+        unsupported.length < affecting.length
+          ? `${joinAnd(unsupported.map((r) => r.id))} ${unsupported.length === 1 ? 'is' : 'are'}`
+          : affecting.length === 1
+            ? 'This adjustment is'
+            : affecting.length === 2
+              ? 'Both adjustments are'
+              : `All ${numberWord(affecting.length)} adjustments are`;
+      normalizationText += ` ${subject} still awaiting supporting documentation.`;
+      const pendingTtm = sum(ttmMoves.filter((r) => !lineSupported(r.lines[ttm.key])).map((r) => r.amounts[ttm.key]));
+      if (Math.abs(pendingTtm) >= 0.5) {
+        const documented = normalized - pendingTtm;
+        const pendingCount = ttmMoves.filter((r) => !lineSupported(r.lines[ttm.key])).length;
+        normalizationText +=
+          ` Until it is received, the lender should treat ${money(documented)} of ${Math.abs(documented - ebitda) < 0.5 ? 'reported EBITDA' : 'EBITDA after supported adjustments'} as the documented TTM earnings` +
+          ` and the ${money(Math.abs(pendingTtm))} ${pendingCount === 1 ? (pendingTtm >= 0 ? 'add-back' : 'deduction') : 'of pending adjustments'} as conditional.`;
+      }
+    }
+    normalizationText += ' Normalized EBITDA is the earnings figure carried into the debt-service coverage analysis.';
+    paragraphs.push({ heading: 'Normalization', text: normalizationText });
+
+    const status = cashProofStatus(ttm);
+    if (status !== 'Not covered') {
+      let cashText =
+        status === 'Reconciled'
+          ? 'The proof of cash for the TTM reconciles to the books.'
+          : status === 'Explained'
+            ? 'The proof of cash for the TTM reconciles to the books, with the remaining differences explained in Section 5.'
+            : 'The proof of cash for the TTM is in progress.';
+      const sampled = samplesIn(ttm);
+      const tied = sampled.filter((s) => s.status === 'TIED' || s.status === 'CLEARED').length;
+      if (sampled.length) {
+        cashText +=
+          tied === sampled.length
+            ? ` All ${numberWord(sampled.length)} sampled month-end balances tie to the bank statements or have been cleared.`
+            : ` ${capitalize(numberWord(tied))} of ${numberWord(sampled.length)} sampled month-end balances tie to the bank statements or have been cleared.`;
+      }
+      const open = openExceptionsIn(ttm).length;
+      cashText += open
+        ? ` ${capitalize(numberWord(open))} bank transaction${open === 1 ? ' remains' : 's remain'} open and ${open === 1 ? 'is' : 'are'} itemized in Exhibit G.`
+        : ' No bank transactions remain open.';
+      paragraphs.push({ heading: 'Cash Proof', text: cashText });
+    }
+    return paragraphs;
+  }
 
   // ---------- 3. Financial source reconciliation ----------
   const cpaStatus = docStatus(/cpa-prepared/i);
@@ -1536,7 +1675,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     periods: periods.map((p) => ({ key: p.key, label: p.label })),
     sections: [
       { id: 'sba-1', title: '1. Transmittal and engagement', tables: [{ id: 'engagement', title: 'Engagement', columns: ['Engagement item', 'Detail'], numeric: [], rows: engagementRows }] },
-      { id: 'sba-2', title: '2. Credit summary', tables: [creditSummary] },
+      { id: 'sba-2', title: '2. Credit summary', tables: [creditSummary], discussion: { title: 'Discussion of Table 1', paragraphs: creditDiscussion } },
       { id: 'sba-3', title: '3. Financial source reconciliation', tables: [sourceReconciliation] },
       { id: 'sba-4', title: '4. Earnings normalization', tables: [normalization] },
       { id: 'sba-5', title: '5. Cash Proof', tables: [receiptsBridge, disbursementsBridge, coverage] },
@@ -1553,6 +1692,42 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
 function monthDayYear(ymd: string): string {
   const [y, m, d] = ymd.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
+}
+
+type MarginChange = 'up' | 'down' | 'held';
+
+/** Margins in percentage points; moves under 0.05 points read as unchanged. */
+function marginChange(from: number, to: number): MarginChange {
+  if (Math.abs(to - from) < 0.05) return 'held';
+  return to > from ? 'up' : 'down';
+}
+
+function earningsDriver(ebitdaMargin: Exclude<MarginChange, 'held'>, grossMargin: MarginChange | null): string {
+  if (ebitdaMargin === 'up') {
+    if (grossMargin === 'down') return 'Operating expenses grew more slowly than gross profit, which more than offset the lower gross margin.';
+    if (grossMargin === 'up') return 'The wider gross margin carried through to earnings.';
+    return 'Operating expenses grew more slowly than gross profit.';
+  }
+  if (grossMargin === 'up') return 'Operating expenses grew faster than gross profit, which more than offset the wider gross margin.';
+  if (grossMargin === 'down') return 'The lower gross margin carried through to earnings.';
+  return 'Operating expenses grew faster than gross profit.';
+}
+
+function describeAdjustment(entry: { bucket: SdeBucket; label: string }, amount: number): string {
+  const label = entry.label.toLowerCase();
+  const value = money(Math.abs(amount));
+  if (entry.bucket === 'NON_RECURRING') return amount >= 0 ? `${value} of ${label} treated as non-recurring` : `${value} deducted for ${label}`;
+  if (entry.bucket === 'PERSONAL') return amount >= 0 ? `${value} of ${label} added back as personal or discretionary` : `${value} deducted for ${label}`;
+  if (entry.bucket === 'ONE_TIME_REVENUE') return amount <= 0 ? `${value} of ${label} removed as one-time revenue` : `${value} of ${label} added back`;
+  return amount >= 0 ? `${value} of ${label} added back` : `${value} deducted for ${label}`;
+}
+
+const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+const numberWord = (n: number) => NUMBER_WORDS[n] ?? String(n);
+
+function joinAnd(items: string[]): string {
+  if (items.length <= 2) return items.join(' and ');
+  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 }
 
 function longMonth(ym: string): string {

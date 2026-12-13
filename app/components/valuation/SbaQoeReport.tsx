@@ -95,6 +95,18 @@ function SectionView({ section, selections, showTitle }: { section: SbaSection; 
         </h2>
       )}
       {tables.length ? tables.map((table, index) => <ReportTable key={table.id} table={table} newPage={!!table.newPage && index > 0} />) : <p style={{ fontSize: '13px', color: '#64748b' }}>No reports selected.</p>}
+      {tables.length > 0 && section.discussion && section.discussion.paragraphs.length > 0 && (
+        <div style={{ marginTop: '4px' }}>
+          <h3 data-word-heading="2" style={{ fontSize: '15px', fontWeight: 700, color: '#1e3a5f', margin: '0 0 8px' }}>
+            {section.discussion.title}
+          </h3>
+          {section.discussion.paragraphs.map((paragraph) => (
+            <p key={paragraph.heading} style={{ fontSize: '14px', lineHeight: 1.5, color: '#1e293b', margin: '0 0 10px' }}>
+              <strong>{paragraph.heading}.</strong> {paragraph.text}
+            </p>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

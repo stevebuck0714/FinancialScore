@@ -20,6 +20,10 @@ async function main() {
   console.log(JSON.stringify(report.letter, null, 2));
   for (const section of report.sections) {
     console.log(`\n=== ${section.title} ===`);
+    if (section.discussion) {
+      console.log(`\n-- ${section.discussion.title}`);
+      for (const p of section.discussion.paragraphs) console.log(`${p.heading}. ${p.text}\n`);
+    }
     for (const table of section.tables) {
       console.log(`\n-- ${table.title}`);
       console.log(table.columns.join(' | '));
