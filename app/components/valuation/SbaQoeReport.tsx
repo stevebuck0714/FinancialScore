@@ -41,9 +41,11 @@ type PreviewMode = 'view' | 'print' | 'download';
 function ReportTable({ table, newPage }: { table: SbaTable; newPage: boolean }) {
   return (
     <div className={newPage ? 'valuation-section-print-page' : undefined} style={{ marginBottom: '18px' }}>
-      <h3 data-word-heading="2" style={{ fontSize: '15px', fontWeight: 700, color: '#1e3a5f', margin: '0 0 6px' }}>
-        {table.title}
-      </h3>
+      {!table.hideTitle && (
+        <h3 data-word-heading="2" style={{ fontSize: '15px', fontWeight: 700, color: '#1e3a5f', margin: '0 0 6px' }}>
+          {table.title}
+        </h3>
+      )}
       <table style={{ width: '100%', borderCollapse: 'collapse' }}>
         <thead>
           <tr>

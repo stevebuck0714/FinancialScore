@@ -25,6 +25,8 @@ export type SbaTable = {
   nowrap?: number[];
   /** Starts the table on a new page in print and Word. */
   newPage?: boolean;
+  /** The title labels the table's checkbox only; the section heading already names it. */
+  hideTitle?: boolean;
   rows: SbaTableRow[];
 };
 /** One paragraph of a section's discussion, shown below its tables. */
@@ -694,7 +696,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
   const taxEntry = (p: SbaPeriod) => cp.taxReturns.find((t) => t.key === p.key) ?? null;
   const ttmEnd = ttm.months[ttm.months.length - 1];
 
-  // ---------- 1. Transmittal and engagement ----------
+  // ---------- 2. Engagement Summary ----------
   const dateOnly = (value: string | null) => (value ? monthDayYear(value.slice(0, 10)) : null);
   const engagementRows: SbaTableRow[] = [
     ['Target and seller', [input.company.name, input.company.address].filter(Boolean).join(', ')],
@@ -2524,9 +2526,9 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
       { id: 'sba-background', title: '1. Company background and market position', narrative: backgroundNarrative, tables: [competitors] },
       {
         id: 'sba-1',
-        title: '2. Transmittal and engagement',
+        title: '2. Engagement Summary',
         tables: [
-          { id: 'engagement', title: 'Engagement', columns: ['Engagement item', 'Detail'], numeric: [], rows: engagementRows },
+          { id: 'engagement', title: 'Engagement', hideTitle: true, columns: ['Engagement item', 'Detail'], numeric: [], rows: engagementRows },
           {
             id: 'disclosures',
             title: 'Company disclosures',
