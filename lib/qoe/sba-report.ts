@@ -105,6 +105,8 @@ export type SbaTransmittalLetter = {
   preparedUnder: string | null;
   policyReference: string;
   ttm: { label: string; ebitda: string; adjustments: string; normalized: string } | null;
+  /** The earnings-at-a-glance table, cited after the TTM figures. */
+  earningsTable: string;
   cashProof: { status: 'DRAFT' | 'SAMPLED' | 'LOCKED'; lockedAt: string | null } | null;
   openItems: string[];
   signer: string;
@@ -1218,16 +1220,18 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
       segments: parseBusinessOverviewNarrative(market?.marketPosition ?? '', 'No market position research has been entered.'),
     },
   ];
-  const competitors: SbaTable = {
-    id: 'table-competitors',
-    title: 'Table 1. Competitive landscape',
-    columns: ['Competitor', 'NAICS', 'Location', 'Type', 'Revenue', 'Employees', 'Years', 'Threat'],
-    numeric: [],
-    nowrap: [1],
-    rows: market?.competitors.length
-      ? market.competitors.map((c) => ({ cells: [c.name, c.naics, c.location, c.type, c.revenue, c.employees, c.years, c.threat].map((v) => v || NONE) }))
-      : [{ cells: ['No competitors were identified in the market research.', NONE, NONE, NONE, NONE, NONE, NONE, NONE] }],
-  };
+  const competitors: SbaTable[] = market?.competitors.length
+    ? [
+        {
+          id: 'table-competitors',
+          title: 'Table 1. Competitive landscape',
+          columns: ['Competitor', 'NAICS', 'Location', 'Type', 'Revenue', 'Employees', 'Years', 'Threat'],
+          numeric: [],
+          nowrap: [1],
+          rows: market.competitors.map((c) => ({ cells: [c.name, c.naics, c.location, c.type, c.revenue, c.employees, c.years, c.threat].map((v) => v || NONE) })),
+        },
+      ]
+    : [];
 
   // ---------- 6. Financial executive summary ----------
   const ebitdaFor = (p: SbaPeriod) => earn(p)?.ebitda ?? books[p.key].ebitda;
@@ -3007,12 +3011,13 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     ttm: books[ttm.key].complete
       ? { label: ttm.label, ebitda: money(ttmEbitda), adjustments: signedMoney(adjustmentTotal(ttm)), normalized: money(ttmEbitda + adjustmentTotal(ttm)) }
       : null,
+    earningsTable: 'Table 3',
     cashProof: cp.engagement ? { status: cp.engagement.status, lockedAt: cp.engagement.lockedAt } : null,
     openItems,
     signer: tracker?.engagementPartner || tracker?.teamLeadName || '[Engagement partner]',
   };
 
-  return {
+  return renumberTables({
     reportDate: input.reportDate,
     companyName: input.company.name,
     cover: {
@@ -3045,7 +3050,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     periods: periods.map((p) => ({ key: p.key, label: p.label })),
     sections: numberFigures([
       { id: 'sba-intro', title: 'Introduction', narrative: introduction, tables: [] },
-      { id: 'sba-background', title: '1. Company background and market position', narrative: backgroundNarrative, tables: [competitors] },
+      { id: 'sba-background', title: '1. Company background and market position', narrative: backgroundNarrative, tables: competitors },
       {
         id: 'sba-1',
         title: '2. Engagement Summary',
@@ -3143,7 +3148,26 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
       { id: 'sba-h', title: 'Exhibit H. Operating evidence', tables: [operatingEvidence] },
       { id: 'sba-i', title: 'Exhibit I. Assumptions and limiting conditions', narrative: limitingNarrative, tables: [] },
     ]),
+  });
+}
+
+/** Tables are titled in report order; an omitted table closes the gap here, including in-text "Table N" references. */
+function renumberTables(report: SbaQoeReport): SbaQoeReport {
+  const numbers = new Map<string, string>();
+  for (const section of report.sections) {
+    for (const table of section.tables) {
+      const match = /^Table (\d+)\./.exec(table.title);
+      if (match && !numbers.has(match[1])) numbers.set(match[1], String(numbers.size + 1));
+    }
+  }
+  if ([...numbers].every(([from, to]) => from === to)) return report;
+  const rewrite = (value: unknown): unknown => {
+    if (typeof value === 'string') return value.replace(/\bTable (\d+)\b/g, (whole, n: string) => (numbers.has(n) ? `Table ${numbers.get(n)}` : whole));
+    if (Array.isArray(value)) return value.map(rewrite);
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, rewrite(v)]));
+    return value;
   };
+  return rewrite(report) as SbaQoeReport;
 }
 
 function numberFigures(sections: SbaSection[]): SbaSection[] {
