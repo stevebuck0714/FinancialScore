@@ -711,6 +711,8 @@ export type QoeReportCover = {
   engagementPartner: string;
   title?: string;
   footnote?: string;
+  /** Leaves out the "Corelytics" wordmark above the title. */
+  hideWordmark?: boolean;
 };
 
 function coverValue(value: string): string {
@@ -756,8 +758,10 @@ export async function createQoeReportFrontMatter(cover: QoeReportCover): Promise
     {
       orientation: 'portrait',
       blocks: [
-        new D.Paragraph({ alignment: D.AlignmentType.LEFT, spacing: { before: 1800, after: 160 }, children: [new D.TextRun({ text: 'Corelytics', bold: true, size: 53, color: '1F70C1' })] }),
-        new D.Paragraph({ alignment: D.AlignmentType.LEFT, spacing: { after: 440 }, children: [new D.TextRun({ text: cover.title || 'Quality of Earnings Report with Cash Proof', bold: true, size: 28, color: '0F172A' })] }),
+        ...(cover.hideWordmark
+          ? []
+          : [new D.Paragraph({ alignment: D.AlignmentType.LEFT, spacing: { before: 1800, after: 160 }, children: [new D.TextRun({ text: 'Corelytics', bold: true, size: 53, color: '1F70C1' })] })]),
+        new D.Paragraph({ alignment: D.AlignmentType.LEFT, spacing: { before: cover.hideWordmark ? 1800 : 0, after: 440 }, children: [new D.TextRun({ text: cover.title || 'Quality of Earnings Report with Cash Proof', bold: true, size: 28, color: '0F172A' })] }),
         new D.Paragraph({ spacing: { after: 100 }, children: [new D.TextRun({ text: 'Prepared for: ', bold: true, size: 20 }), new D.TextRun({ text: coverValue(cover.preparedFor), size: 20 })] }),
         new D.Paragraph({ spacing: { after: 100 }, children: [new D.TextRun({ text: 'Subject business: ', bold: true, size: 20 }), new D.TextRun({ text: coverValue(cover.subjectBusiness), size: 20 })] }),
         new D.Paragraph({ spacing: { after: 340 }, children: [new D.TextRun({ text: 'Proposed borrower: ', bold: true, size: 20 }), new D.TextRun({ text: coverValue(cover.proposedBorrower), size: 20 })] }),

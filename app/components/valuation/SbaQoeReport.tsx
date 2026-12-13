@@ -28,6 +28,7 @@ const INTRO_ID = 'sba-intro';
 const PORTRAIT_SECTIONS = new Set([LETTER_ID, INTRO_ID, 'sba-1']);
 const orientationFor = (sectionId: string): WordPageOrientation => (PORTRAIT_SECTIONS.has(sectionId) ? 'portrait' : 'landscape');
 const OPEN_CELL = /^(Open|Pending|Not provided|Not tracked)\b/;
+const COVER_TITLE = 'SBA QoE and Cash Proof Engagement Summary';
 const COVER_FOOTNOTE = 'All amounts are in U.S. dollars to the cent. "Open" marks an amount the available records cannot yet support.';
 
 const buttonStyle: CSSProperties = { padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff', color: '#334155', fontSize: '12px', fontWeight: 700, cursor: 'pointer' };
@@ -411,7 +412,7 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
             sections.push(await elementToWordSection(element, orientationFor(section.id), { heading: section.title, hideHeading: section.id === INTRO_ID }));
           }
           if (section.id === INTRO_ID) {
-            sections.push(...(await createQoeReportFrontMatter({ ...report.cover, title: SBA_QOE_REPORT_TITLE, footnote: COVER_FOOTNOTE })));
+            sections.push(...(await createQoeReportFrontMatter({ ...report.cover, title: COVER_TITLE, footnote: COVER_FOOTNOTE, hideWordmark: true })));
           }
         }
         const title = fileTitle();
@@ -464,8 +465,7 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
         </div>
 
         <div style={{ padding: '52px 12%', background: '#ffffff', borderBottom: '1px solid #cbd5e1' }}>
-          <div style={{ color: '#1f70c1', fontSize: '35px', fontWeight: 800, marginBottom: '14px' }}>Corelytics</div>
-          <div style={{ color: '#0f172a', fontSize: '28px', fontWeight: 800, marginBottom: '34px' }}>{SBA_QOE_REPORT_TITLE}</div>
+          <div style={{ color: '#0f172a', fontSize: '28px', fontWeight: 800, marginBottom: '34px' }}>{COVER_TITLE}</div>
           {loading ? (
             <div style={{ fontSize: '14px', color: '#64748b' }}>Building the report…</div>
           ) : loadError ? (
