@@ -20,6 +20,14 @@ async function main() {
   console.log(JSON.stringify(report.letter, null, 2));
   for (const section of report.sections) {
     console.log(`\n=== ${section.title} ===`);
+    for (const block of section.narrative ?? []) {
+      console.log(`\n-- ${block.heading}`);
+      for (const s of block.segments) {
+        if (s.type === 'table') console.log(s.rows.map((r) => r.join(' | ')).join('\n'));
+        else if (s.type === 'label') console.log(`${s.label}: ${s.text}`);
+        else console.log(`${s.type === 'bullet' ? '• ' : s.type === 'numbered' ? `${s.marker}. ` : s.type === 'heading' ? '## ' : ''}${s.text}`);
+      }
+    }
     if (section.discussion) {
       console.log(`\n-- ${section.discussion.title}`);
       for (const p of section.discussion.paragraphs) console.log(`${p.heading}. ${p.text}\n`);

@@ -92,8 +92,13 @@ const OPERATIONAL_HEAVY_DATA_CACHE_TTL_SECONDS = 30 * 60;
 const PRODUCT_OPERATIONAL_CACHE_TTL_SECONDS = 30 * 24 * 60 * 60;
 const CUSTOMER_OPERATIONAL_CACHE_TTL_SECONDS = 30 * 24 * 60 * 60;
 const INVENTORY_OPERATIONAL_CACHE_TTL_SECONDS = 30 * 24 * 60 * 60;
-const CUSTOMER_CONCENTRATION_CACHE_TTL_SECONDS = 30 * 24 * 60 * 60;
-const CUSTOMER_CONCENTRATION_CACHE_VERSION = 'customer-concentration-exposure-v11';
+import {
+  CUSTOMER_CONCENTRATION_CACHE_TTL_SECONDS,
+  CUSTOMER_CONCENTRATION_CACHE_VERSION,
+  completedConcentrationMonthKeys as completedConcentrationMonthKeysFor,
+  customerConcentrationCacheParams,
+  type CustomerConcentrationCachePayload,
+} from '@/lib/operations/customer-concentration-cache';
 const CUSTOMER_REVENUE_SOURCE_VERSION = 'customer-revenue-source-v15-slartrans-net-credit-memos';
 const CUSTOMER_WIP_SOURCE_VERSION = 'customer-backlog-source-v4';
 const HIRING_SOURCE_VERSION = 'bamboohr-hiring-full-pagination-v2';
@@ -4535,42 +4540,11 @@ export async function GET(request: NextRequest) {
             sales: buildCustomerHistory(customerHistoricalSourceRows, 'revenue'),
             invoiceVolume: buildCustomerHistory(customerHistoricalSourceRows, 'invoiceCount'),
           };
-          const buildCompletedMonthKeys = () => {
-            const today = new Date();
-            const todayUtc = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
-            const effectiveEnd = endDate.getTime() > todayUtc.getTime() ? todayUtc : endDate;
-            const year = effectiveEnd.getUTCFullYear();
-            const month = effectiveEnd.getUTCMonth();
-            const day = effectiveEnd.getUTCDate();
-            const lastDayOfMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-            const endMonth = day >= lastDayOfMonth
-              ? new Date(Date.UTC(year, month, 1))
-              : new Date(Date.UTC(year, month - 1, 1));
-            return Array.from({ length: 36 }, (_, index) => {
-              const d = new Date(Date.UTC(endMonth.getUTCFullYear(), endMonth.getUTCMonth() - index, 1));
-              return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
-            });
-          };
-          const completedConcentrationMonthKeys = buildCompletedMonthKeys();
-          const concentrationCache = {
-            namespace: 'customer-concentration-exposure',
-            cacheKey: hashCacheParts([
-              companyId,
-              sectorCategory,
-              completedConcentrationMonthKeys[0],
-              'last-36-completed-months',
-            ]),
-            dataVersion: CUSTOMER_CONCENTRATION_CACHE_VERSION,
-          };
+          const completedConcentrationMonthKeys = completedConcentrationMonthKeysFor(endDate);
+          const concentrationCache = customerConcentrationCacheParams(companyId, sectorCategory, completedConcentrationMonthKeys);
           const cachedCustomerConcentration = refreshConcentration
             ? null
-            : await readDerivedApiCache<{
-                executiveMonthly: any[];
-                customerMonthly: any[];
-                monthKeys: string[];
-                sourceCoverage: Record<string, string>;
-                cacheVersion?: string;
-              }>(concentrationCache).catch(() => null);
+            : await readDerivedApiCache<CustomerConcentrationCachePayload>(concentrationCache).catch(() => null);
           let customerConcentrationExecutiveMonthly: any[] = Array.isArray(cachedCustomerConcentration?.executiveMonthly)
             ? cachedCustomerConcentration.executiveMonthly
             : [];

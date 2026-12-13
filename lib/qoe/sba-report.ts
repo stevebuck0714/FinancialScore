@@ -6,6 +6,10 @@ import type { CashProofState } from '@/lib/cash-proof/service';
 import { DISCLOSURE_ITEMS, normalizeDisclosureValue, type DisclosureValue } from '@/lib/company/disclosures';
 import { SDE_BUCKETS, SDE_BUCKET_SHORT_LABELS, SDE_LINE_ITEMS, type SdeBucket } from '@/lib/sde/adjustment-line-items';
 import type { QoeSummaryBucket, QoeSummaryLine } from '@/lib/sde/qoe-adjustment-summary';
+import { balanceSheetSummary, type BalanceSheetStatus, type buildBalanceSheetQuality } from '@/lib/sde/balance-sheet-quality';
+import type { SdeSectorBenchmarks } from '@/lib/sde-sector-benchmarks';
+import type { SdeValuationPreviewModel } from '@/lib/sde-valuation-preview-model';
+import { parseBusinessOverviewNarrative, type BusinessOverviewNarrativeSegment } from '@/lib/business-overview/narrative';
 
 export const SBA_QOE_REPORT_TITLE = 'SBA QoE Report';
 export const SBA_POLICY_REFERENCE = 'SBA SOP 50 10 8.1 with Technical Updates, Appendix 15';
@@ -26,7 +30,9 @@ export type SbaTable = {
 /** One paragraph of a section's discussion, shown below its tables. */
 export type SbaParagraph = { heading: string; text: string };
 export type SbaDiscussion = { title: string; paragraphs: SbaParagraph[] };
-export type SbaSection = { id: string; title: string; tables: SbaTable[]; discussion?: SbaDiscussion };
+/** Stored narrative text, shown above a section's tables. */
+export type SbaNarrative = { heading: string; segments: BusinessOverviewNarrativeSegment[] };
+export type SbaSection = { id: string; title: string; narrative?: SbaNarrative[]; tables: SbaTable[]; discussion?: SbaDiscussion };
 /** Same fields as the existing QoE Report cover, so both reports open the same way. */
 export type SbaQoeCover = {
   reportDate: string;
@@ -89,6 +95,39 @@ export type SbaBookMonth = {
   inventory: number;
   receivables: number;
   payables: number;
+  cash: number;
+  currentAssets: number;
+  totalAssets: number;
+  currentLiabilities: number;
+  /** Lines of credit plus long-term debt. */
+  debt: number;
+  totalLiabilities: number;
+  equity: number;
+};
+
+export type SbaCompetitor = {
+  name: string;
+  naics: string;
+  location: string;
+  type: string;
+  revenue: string;
+  employees: string;
+  years: string;
+  threat: string;
+};
+
+/** Company research saved on the Business Overview page. Text is markdown-stripped. */
+export type SbaMarketContext = { background: string; marketPosition: string; competitors: SbaCompetitor[] };
+
+/** Quality page results for the 36 months ending at the TTM end, on the same rules as those pages. */
+export type SbaQualityInput = {
+  benchmarks: SdeSectorBenchmarks;
+  revenue: SdeValuationPreviewModel['revenueQualityInsights'];
+  customer: SdeValuationPreviewModel['customerQualityInsights'];
+  workingCapital: SdeValuationPreviewModel['workingCapitalInsights'];
+  workingCapitalLatest: { dso: number; dio: number; dpo: number } | null;
+  cashFlow: SdeValuationPreviewModel['cashFlowQualityInsights'];
+  balanceSheet: ReturnType<typeof buildBalanceSheetQuality>;
 };
 
 /** Earnings bridge and adjustments for one period, on the same rules as the Quality of Earnings page. */
@@ -148,6 +187,8 @@ export type SbaQoeReportInput = {
   bookMonths: Record<string, SbaBookMonth>;
   earnings: Record<string, SbaPeriodEarnings | null>;
   cashProof: CashProofState;
+  marketContext: SbaMarketContext | null;
+  quality: SbaQualityInput | null;
 };
 
 const OPEN = 'Open';
@@ -750,7 +791,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
             const r = revenue[p.key];
             return isUnavailable(r) ? OPEN : differenceText(r.difference, r.variancePct);
           }),
-          joinIssues('Deposits-to-revenue proof. See Table 4.', periods.map((p) => revenueIssue(p, revenue[p.key]))),
+          joinIssues('Deposits-to-revenue proof. See Table 12.', periods.map((p) => revenueIssue(p, revenue[p.key]))),
         ],
       },
       {
@@ -760,7 +801,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
             const e = expense[p.key];
             return isUnavailable(e) ? OPEN : differenceText(e.difference, e.variancePct);
           }),
-          joinIssues('Disbursements-to-expenses proof. See Table 5.', periods.map((p) => expenseIssue(p, expense[p.key]))),
+          joinIssues('Disbursements-to-expenses proof. See Table 13.', periods.map((p) => expenseIssue(p, expense[p.key]))),
         ],
       },
       {
@@ -897,7 +938,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
         status === 'Reconciled'
           ? 'The proof of cash for the TTM reconciles to the books.'
           : status === 'Explained'
-            ? 'The proof of cash for the TTM reconciles to the books, with the remaining differences explained in Section 5.'
+            ? 'The proof of cash for the TTM reconciles to the books, with the remaining differences explained in Section 8.'
             : 'The proof of cash for the TTM is in progress.';
       const sampled = samplesIn(ttm);
       const tied = sampled.filter((s) => s.status === 'TIED' || s.status === 'CLEARED').length;
@@ -1008,7 +1049,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     }
     if (books[ttm.key].complete) {
       const b = books[ttm.key];
-      let text = `Tax returns cover fiscal years only, so TTM revenue of ${money(b.revenue)} is tested against bank deposits in the Cash Proof in Section 5.`;
+      let text = `Tax returns cover fiscal years only, so TTM revenue of ${money(b.revenue)} is tested against bank deposits in the Cash Proof in Section 8.`;
       const latestFy = [...fiscal].reverse().find((p) => books[p.key].complete);
       const pretaxParts = [latestFy && `${money(books[latestFy.key].pretax)} for ${latestFy.label}`, `${money(b.pretax)} for the TTM`].filter(Boolean);
       text += ` The books report pretax income of ${joinAnd(pretaxParts as string[])}`;
@@ -1123,7 +1164,391 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     }
   }
 
-  // ---------- 5. Cash Proof ----------
+  // ---------- 5. Company background ----------
+  const market = input.marketContext;
+  const backgroundNarrative: SbaNarrative[] = [
+    { heading: 'Company background and history', segments: parseBusinessOverviewNarrative(market?.background ?? '', 'No company background has been entered.') },
+    {
+      heading: 'Market position and competitive landscape',
+      segments: parseBusinessOverviewNarrative(market?.marketPosition ?? '', 'No market position research has been entered.'),
+    },
+  ];
+  const competitors: SbaTable = {
+    id: 'table-competitors',
+    title: 'Table 4. Competitive landscape',
+    columns: ['Competitor', 'NAICS', 'Location', 'Type', 'Revenue', 'Employees', 'Years', 'Threat'],
+    numeric: [],
+    nowrap: [1],
+    rows: market?.competitors.length
+      ? market.competitors.map((c) => ({ cells: [c.name, c.naics, c.location, c.type, c.revenue, c.employees, c.years, c.threat].map((v) => v || NONE) }))
+      : [{ cells: ['No competitors have been researched.', NONE, NONE, NONE, NONE, NONE, NONE, NONE] }],
+  };
+
+  // ---------- 6. Financial executive summary ----------
+  const ebitdaFor = (p: SbaPeriod) => earn(p)?.ebitda ?? books[p.key].ebitda;
+  const netIncomeFor = (p: SbaPeriod) => earn(p)?.netIncome ?? books[p.key].pretax;
+  const otherOpex = (p: SbaPeriod) => round2(books[p.key].operatingExpense - books[p.key].payroll - books[p.key].rent);
+  /** The two fiscal years, or the latest fiscal year and the TTM when the earlier year's books are incomplete. */
+  const trend =
+    books[fyPrior.key].complete && books[fyLatest.key].complete
+      ? { from: fyPrior, to: fyLatest }
+      : books[fyLatest.key].complete && books[ttm.key].complete
+        ? { from: fyLatest, to: ttm }
+        : null;
+  const inPeriod = (p: SbaPeriod) => (p.kind === 'TTM' ? `for the twelve months ended ${longMonth(ttmEnd)}` : `in ${p.label}`);
+  const changeCell = (fn: (p: SbaPeriod) => number, kind: 'money' | 'points' = 'money') => {
+    if (!trend) return NONE;
+    const diff = fn(trend.to) - fn(trend.from);
+    if (kind === 'points') return Math.abs(diff) < 0.05 ? NONE : `${diff > 0 ? '+' : '−'}${Math.abs(diff).toFixed(1)} pts`;
+    const base = fn(trend.from);
+    return Math.abs(diff) < 0.5 ? NONE : `${signedMoney(diff)}${base ? ` / ${pct(ratio(diff, base))}` : ''}`;
+  };
+  const marginOf = (fn: (p: SbaPeriod) => number) => (p: SbaPeriod) => ratio(fn(p), books[p.key].revenue) ?? 0;
+  const incomeLine = (label: string, fn: (p: SbaPeriod) => number, tone?: SbaTableRow['tone']): SbaTableRow => ({
+    tone,
+    cells: [label, ...each((p) => ifBooks(p, () => money(fn(p)))), changeCell(fn)],
+  });
+  const marginLine = (label: string, fn: (p: SbaPeriod) => number): SbaTableRow => ({
+    cells: [label, ...each((p) => ifBooks(p, () => pct(ratio(fn(p), books[p.key].revenue)))), changeCell(marginOf(fn), 'points')],
+  });
+  const fyChangeHeader = trend ? `${trend.from.label} to ${trend.to.label}` : 'Change';
+  const incomeSummary: SbaTable = {
+    id: 'table-income-summary',
+    title: 'Table 5. Income statement summary',
+    columns: ['Line item', ...periodHeaders, fyChangeHeader],
+    numeric: [...numericPeriodColumns, periods.length + 1],
+    rows: [
+      incomeLine('Net revenue', (p) => books[p.key].revenue),
+      incomeLine('Cost of goods sold', (p) => books[p.key].cogs),
+      incomeLine('Gross profit', (p) => books[p.key].grossProfit, 'subtotal'),
+      marginLine('Gross margin', (p) => books[p.key].grossProfit),
+      incomeLine('Payroll', (p) => books[p.key].payroll),
+      incomeLine('Rent', (p) => books[p.key].rent),
+      incomeLine('Other operating expenses', otherOpex),
+      incomeLine('Reported EBITDA', ebitdaFor, 'subtotal'),
+      marginLine('EBITDA margin', ebitdaFor),
+      incomeLine('Interest expense', (p) => books[p.key].interest),
+      incomeLine('Depreciation and amortization', (p) => books[p.key].depreciationAmortization),
+      incomeLine('Net income', netIncomeFor, 'total'),
+    ],
+  };
+
+  const periodEnd = (p: SbaPeriod) => p.months[p.months.length - 1];
+  const balanceAt = (p: SbaPeriod) => {
+    const row = bookMonths[periodEnd(p)];
+    return row && (row.totalAssets || row.totalLiabilities || row.equity) ? row : null;
+  };
+  const bsCompare = !!balanceAt(fyPrior) && !!balanceAt(fyLatest) && !!balanceAt(ttm);
+  const netWorkingCapital = (b: SbaBookMonth) => round2(b.currentAssets - b.currentLiabilities);
+  const currentRatioOf = (b: SbaBookMonth) => (b.currentLiabilities > 0 ? b.currentAssets / b.currentLiabilities : null);
+  const debtToEbitda = (p: SbaPeriod, b: SbaBookMonth) => (books[p.key].complete && ebitdaFor(p) > 0 ? b.debt / ebitdaFor(p) : null);
+  const times = (value: number | null) => (value === null ? NONE : `${value.toFixed(2)}x`);
+  const balanceLine = (label: string, fn: (b: SbaBookMonth) => number, tone?: SbaTableRow['tone']): SbaTableRow => ({
+    tone,
+    cells: [
+      label,
+      ...each((p) => {
+        const b = balanceAt(p);
+        return b ? money(fn(b)) : OPEN;
+      }),
+      bsCompare ? signedMoney(fn(balanceAt(ttm)!) - fn(balanceAt(fyPrior)!)) : NONE,
+    ],
+  });
+  const balanceSummary: SbaTable = {
+    id: 'table-balance-summary',
+    title: 'Table 6. Balance sheet summary at period end',
+    columns: ['Line item', ...periods.map((p) => monthLabel(periodEnd(p))), `${monthLabel(periodEnd(fyPrior))} to ${monthLabel(ttmEnd)}`],
+    numeric: [...numericPeriodColumns, periods.length + 1],
+    rows: [
+      balanceLine('Cash', (b) => b.cash),
+      balanceLine('Accounts receivable', (b) => b.receivables),
+      balanceLine('Inventory', (b) => b.inventory),
+      balanceLine('Total current assets', (b) => b.currentAssets, 'subtotal'),
+      balanceLine('Total assets', (b) => b.totalAssets, 'total'),
+      balanceLine('Accounts payable', (b) => b.payables),
+      balanceLine('Total current liabilities', (b) => b.currentLiabilities, 'subtotal'),
+      balanceLine('Lines of credit and long-term debt', (b) => b.debt),
+      balanceLine('Total liabilities', (b) => b.totalLiabilities, 'subtotal'),
+      balanceLine('Total equity', (b) => b.equity, 'total'),
+      balanceLine('Net working capital', netWorkingCapital),
+      {
+        cells: [
+          'Current ratio',
+          ...each((p) => {
+            const b = balanceAt(p);
+            return b ? times(currentRatioOf(b)) : OPEN;
+          }),
+          NONE,
+        ],
+      },
+      {
+        cells: [
+          'Debt to reported EBITDA',
+          ...each((p) => {
+            const b = balanceAt(p);
+            return b ? times(debtToEbitda(p, b)) : OPEN;
+          }),
+          NONE,
+        ],
+      },
+    ],
+  };
+
+  const financialDiscussion: SbaParagraph[] = [];
+  {
+    const latestFull = [ttm, fyLatest, fyPrior].find((p) => books[p.key].complete) ?? null;
+    if (trend) {
+      const { from, to } = trend;
+      const a = books[from.key];
+      const b = books[to.key];
+      const diff = b.revenue - a.revenue;
+      let text = `Net revenue ${diff >= 0 ? 'grew' : 'declined'} from ${money(a.revenue)} in ${from.label} to ${money(b.revenue)} ${inPeriod(to)}, ${
+        diff >= 0 ? 'an increase' : 'a decrease'
+      } of ${money(Math.abs(diff))}${a.revenue ? ` (${pct(ratio(Math.abs(diff), a.revenue))})` : ''}.`;
+      if (to.kind === 'FY' && books[ttm.key].complete) {
+        const t = books[ttm.key];
+        const runDiff = t.revenue - b.revenue;
+        text += ` Revenue for the twelve months ended ${longMonth(ttmEnd)} was ${money(t.revenue)}, ${money(Math.abs(runDiff))} ${runDiff >= 0 ? 'above' : 'below'} ${fyLatest.label}, ${
+          (runDiff >= 0) === (diff >= 0) ? `so the ${diff >= 0 ? 'growth' : 'decline'} has continued into the current year` : `reversing the ${diff >= 0 ? 'growth' : 'decline'} of the prior year`
+        }.`;
+      }
+      financialDiscussion.push({ heading: 'Revenue trend', text });
+
+      const costLines: Array<[string, (p: SbaPeriod) => number]> = [
+        ['cost of goods sold', (p) => books[p.key].cogs],
+        ['payroll', (p) => books[p.key].payroll],
+        ['rent', (p) => books[p.key].rent],
+        ['other operating expenses', otherOpex],
+      ];
+      const share = (fn: (p: SbaPeriod) => number, p: SbaPeriod) => ratio(fn(p), books[p.key].revenue) ?? 0;
+      const moves = costLines
+        .map(([label, fn]) => ({ label, from: share(fn, from), to: share(fn, to) }))
+        .sort((x, y) => Math.abs(y.to - y.from) - Math.abs(x.to - x.from));
+      const describe = (m: (typeof moves)[number]) =>
+        `${m.label} ${marginChange(m.from, m.to) === 'held' ? `held at ${pct(m.to)}` : `${m.to > m.from ? 'rose' : 'fell'} from ${pct(m.from)} to ${pct(m.to)}`} of revenue`;
+      const ebitdaMove = marginChange(share(ebitdaFor, from), share(ebitdaFor, to));
+      let costText = `From ${from.label} to ${to.kind === 'TTM' ? 'the TTM' : to.label}, ${describe(moves[0])}, the largest change in the cost structure`;
+      const rest = moves.slice(1).filter((m) => marginChange(m.from, m.to) !== 'held');
+      costText += rest.length ? `; ${joinAnd(rest.map(describe))}.` : ', while the other cost lines held steady.';
+      costText +=
+        ebitdaMove === 'held'
+          ? ` The EBITDA margin held at ${pct(share(ebitdaFor, to))}.`
+          : ` Together these moved the EBITDA margin ${ebitdaMove} from ${pct(share(ebitdaFor, from))} to ${pct(share(ebitdaFor, to))}.`;
+      financialDiscussion.push({ heading: 'Cost structure', text: costText });
+    }
+    if (latestFull) {
+      const p = latestFull;
+      const label = p.kind === 'TTM' ? 'the TTM' : p.label;
+      const below = [
+        Math.abs(books[p.key].interest) >= 0.5 ? `interest expense of ${money(books[p.key].interest)}` : null,
+        Math.abs(books[p.key].depreciationAmortization) >= 0.5 ? `depreciation and amortization of ${money(books[p.key].depreciationAmortization)}` : null,
+        Math.abs(earn(p)?.incomeTaxes ?? 0) >= 0.5 ? `income taxes of ${money(earn(p)!.incomeTaxes)}` : null,
+      ].filter((part): part is string => !!part);
+      let text = `Net income for ${label} was ${money(netIncomeFor(p))}${below.length ? ` after ${joinAnd(below)}` : ''}.`;
+      const compareFrom = trend && trend.from !== p ? trend.from : null;
+      if (compareFrom) {
+        const diff = netIncomeFor(p) - netIncomeFor(compareFrom);
+        text += ` That is ${money(Math.abs(diff))} ${diff >= 0 ? 'more' : 'less'} than the ${money(netIncomeFor(compareFrom))} earned in ${compareFrom.label}.`;
+      }
+      financialDiscussion.push({ heading: 'Net income', text });
+    }
+    const end = balanceAt(ttm);
+    const start = balanceAt(fyPrior);
+    if (end) {
+      const ratioNow = currentRatioOf(end);
+      let text = `At ${longMonth(ttmEnd)} the company held ${money(end.cash)} of cash, and net working capital was ${money(netWorkingCapital(end))}`;
+      text += ratioNow !== null ? `, a ${ratioNow.toFixed(2)}x current ratio.` : '.';
+      if (start) {
+        const cashDiff = end.cash - start.cash;
+        const nwcDiff = netWorkingCapital(end) - netWorkingCapital(start);
+        text += ` Since ${longMonth(periodEnd(fyPrior))}, cash has ${cashDiff >= 0 ? 'increased' : 'decreased'} ${money(Math.abs(cashDiff))} and net working capital has ${
+          nwcDiff >= 0 ? 'increased' : 'decreased'
+        } ${money(Math.abs(nwcDiff))}.`;
+        const arDiff = end.receivables - start.receivables;
+        const invDiff = end.inventory - start.inventory;
+        const apDiff = end.payables - start.payables;
+        const drivers = [
+          Math.abs(arDiff) >= 0.5 ? `receivables ${arDiff >= 0 ? 'up' : 'down'} ${money(Math.abs(arDiff))}` : null,
+          Math.abs(invDiff) >= 0.5 ? `inventory ${invDiff >= 0 ? 'up' : 'down'} ${money(Math.abs(invDiff))}` : null,
+          Math.abs(apDiff) >= 0.5 ? `payables ${apDiff >= 0 ? 'up' : 'down'} ${money(Math.abs(apDiff))}` : null,
+        ].filter((part): part is string => !!part);
+        if (drivers.length) text += ` The operating accounts moved with ${joinAnd(drivers)}.`;
+      }
+      financialDiscussion.push({ heading: 'Liquidity and working capital', text });
+
+      const leverage = debtToEbitda(ttm, end);
+      let leverageText =
+        end.debt >= 0.5
+          ? `Lines of credit and long-term debt total ${money(end.debt)}${leverage !== null ? `, ${leverage.toFixed(2)} times TTM reported EBITDA` : ''}.`
+          : 'The balance sheet carries no lines of credit or long-term debt.';
+      leverageText +=
+        end.equity < 0
+          ? ` Total liabilities of ${money(end.totalLiabilities)} exceed total assets of ${money(end.totalAssets)}, leaving negative equity of ${money(end.equity)}.`
+          : ` Total assets of ${money(end.totalAssets)} are funded by ${money(end.totalLiabilities)} of liabilities and ${money(end.equity)} of equity.`;
+      if (start) {
+        const eqDiff = end.equity - start.equity;
+        leverageText += ` Equity has ${eqDiff >= 0 ? 'increased' : 'decreased'} ${money(Math.abs(eqDiff))} since ${longMonth(periodEnd(fyPrior))}.`;
+      }
+      leverageText += ' Debt to be refinanced or assumed in the transaction should be confirmed against the sources and uses.';
+      financialDiscussion.push({ heading: 'Leverage and equity', text: leverageText });
+    }
+  }
+
+  // ---------- 7. Quality indicators ----------
+  const quality = input.quality;
+  type Flag = { id: string; title: string; triggered: boolean; severity: 'high' | 'medium' | 'low' };
+  const BS_ASSESSMENT: Record<BalanceSheetStatus, string> = { healthy: 'Healthy', moderate_risk: 'Moderate risk', high_risk: 'High risk' };
+  const assess = (flags: Flag[], id: string) => {
+    const flag = flags.find((f) => f.id === id);
+    if (!flag) return NONE;
+    return BS_ASSESSMENT[!flag.triggered ? 'healthy' : flag.severity === 'high' ? 'high_risk' : 'moderate_risk'];
+  };
+  const signed = (value: number, digits: number, unit: string) => `${value >= 0 ? '+' : '−'}${Math.abs(value).toFixed(digits)}${unit}`;
+  const qualityColumns = ['Measure', 'Result', 'Benchmark', 'Assessment'];
+  const qualityTable = (id: string, title: string, rows: string[][]): SbaTable => ({
+    id,
+    title,
+    columns: qualityColumns,
+    numeric: [1],
+    nowrap: [2, 3],
+    rows: rows.map((cells) => ({ cells })),
+  });
+  const noQuality = [['Quality page results', NONE, NONE, NONE]];
+  const bench = quality?.benchmarks;
+  const rq = quality?.revenue;
+  const latestVolatility = rq?.volatilitySeries.filter((r) => r.hasData).at(-1)?.value ?? null;
+  const revenueQuality = qualityTable(
+    'table-revenue-quality',
+    'Table 7. Revenue quality',
+    rq && bench
+      ? [
+          ['Revenue growth vs prior 12 months', pct(rq.revenueGrowth), NONE, NONE],
+          ['Top Revenue Bucket % (proxy)', rq.topBucketSharePct === null ? NONE : pct(rq.topBucketSharePct), NONE, NONE],
+          ['Revenue-to-Cash Gap (avg 12M)', signed(rq.avgGap12, 1, '%'), `Within ±${bench.dso.gapWarn}%`, assess(rq.flags, 'cash-gap')],
+          ['Days sales outstanding', `${rq.currentDso.toFixed(1)} days`, `${bench.dso.min}–${bench.dso.max} days`, BS_ASSESSMENT[rq.currentDso > bench.dso.max ? 'moderate_risk' : 'healthy']],
+          ['DSO Trend (12M)', signed(rq.dsoTrend12, 1, ' days'), `Under +${bench.dso.trendWarn} days`, assess(rq.flags, 'dso-spike')],
+          ['AR vs Revenue Growth Spread', signed(rq.arRevenueSpread, 1, ' pts'), `Under +${bench.dso.spreadWarn} pts`, assess(rq.flags, 'ar-vs-revenue')],
+          [
+            'Revenue volatility (12M coefficient of variation)',
+            latestVolatility === null ? NONE : latestVolatility.toFixed(3),
+            `Under ${bench.dso.volatilityWarn.toFixed(2)}`,
+            assess(rq.flags, 'revenue-volatility'),
+          ],
+        ]
+      : noQuality,
+  );
+  const cq = quality?.customer;
+  const customerQuality = qualityTable(
+    'table-customer-quality',
+    'Table 8. Customer quality',
+    cq && bench
+      ? cq.hasData
+        ? [
+            ['Top 1 Customer % (TTM)', pct(cq.top1Pct), `${bench.customerQuality.top1Warn}% or less`, assess(cq.flags, 'top1')],
+            ['Top 5 Customers % (TTM)', pct(cq.top5Pct), `${bench.customerQuality.top5Warn}% or less`, assess(cq.flags, 'top5')],
+            ['Customer HHI (TTM)', Math.round(cq.hhi).toLocaleString('en-US'), `${bench.customerQuality.hhiWarn.toLocaleString('en-US')} or less`, assess(cq.flags, 'hhi')],
+            ['Active Customers (TTM)', cq.customerCount.toLocaleString('en-US'), NONE, NONE],
+            ['Customer revenue (TTM)', money(cq.totalTtmRevenue), NONE, NONE],
+          ]
+        : [['Customer-level revenue', NONE, NONE, 'Not available']]
+      : noQuality,
+  );
+  const wq = quality?.workingCapital;
+  const wcLatest = quality?.workingCapitalLatest;
+  const workingCapitalQuality = qualityTable(
+    'table-working-capital-quality',
+    'Table 9. Working capital',
+    wq && bench
+      ? [
+          ['Current Operating WC', money(wq.currentWc), NONE, NONE],
+          ['WC as % of Revenue (avg 12M)', pct(wq.avgWcIntensity12), `${bench.workingCapital.wcIntensityWarn}% or less`, assess(wq.flags, 'wc-intensity')],
+          ['DSO / DIO / DPO (latest month)', wcLatest ? `${wcLatest.dso.toFixed(1)} / ${wcLatest.dio.toFixed(1)} / ${wcLatest.dpo.toFixed(1)} days` : NONE, NONE, NONE],
+          ['Current CCC', `${wq.currentCcc.toFixed(1)} days`, `${bench.workingCapital.cccWarn} days or less`, assess(wq.flags, 'ccc-level')],
+          ['CCC Trend (12M)', signed(wq.cccTrend12, 1, ' days'), `Under +${bench.workingCapital.cccTrendWarn} days`, assess(wq.flags, 'ccc-deterioration')],
+        ]
+      : noQuality,
+  );
+  const fq = quality?.cashFlow;
+  const cashFlowQuality = qualityTable(
+    'table-cash-flow-quality',
+    'Table 10. Cash flow quality',
+    fq && bench
+      ? [
+          ['Operating cash flow (TTM)', money(fq.ttmOperatingCashFlow), NONE, NONE],
+          ['Cash Conversion % (TTM)', pct(fq.cashConversionPct), `${bench.cashFlow.cashConversionWarn}% or more`, assess(fq.flags, 'cash-conversion-weak')],
+          ['Reported CapEx (TTM)', money(fq.ttmReportedCapex), NONE, NONE],
+          ['Maintenance CapEx Estimate', money(fq.maintenanceCapexEstimate), NONE, NONE],
+          ['CapEx Gap (TTM)', money(fq.capexGap), money(0), assess(fq.flags, 'capex-gap')],
+          ['Free cash flow (TTM)', money(fq.fcfTtm), NONE, NONE],
+          ['FCF Durability %', pct(fq.fcfDurabilityPct), `${bench.cashFlow.fcfDurabilityWarn}% or more`, assess(fq.flags, 'fcf-weakness')],
+          ['Operating cash flow change vs prior TTM', signedMoney(fq.ocfTrend), 'Not declining', assess(fq.flags, 'ocf-deterioration')],
+        ]
+      : noQuality,
+  );
+  const bq = quality?.balanceSheet;
+  const balanceSheetQuality = qualityTable(
+    'table-balance-sheet-quality',
+    'Table 11. Balance sheet quality',
+    bq ? bq.checks.map((c) => [c.label, c.currentText, c.targetText.replace('>=', '≥').replace('<=', '≤'), BS_ASSESSMENT[c.status]]) : noQuality,
+  );
+
+  const qualityDiscussion: SbaParagraph[] = [];
+  if (quality && bench) {
+    const flagged = (flags: Flag[]) => flags.filter((f) => f.triggered);
+    if (rq) {
+      const growth = `TTM revenue ${rq.revenueGrowth >= 0 ? 'grew' : 'declined'} ${pct(Math.abs(rq.revenueGrowth))} against the twelve months before`;
+      let text =
+        rq.currentDso === 0 && rq.arGrowth === 0
+          ? `${growth}. The company carries no trade receivables, so sales convert to cash at the point of sale.`
+          : `${growth} while receivables ${rq.arGrowth >= 0 ? 'grew' : 'declined'} ${pct(Math.abs(rq.arGrowth))}, a spread of ${signed(rq.arRevenueSpread, 1, ' points')}.` +
+            ` Days sales outstanding is ${rq.currentDso.toFixed(1)} days against the ${bench.sectorLabel.toLowerCase()} sector range of ${bench.dso.min} to ${bench.dso.max} days.`;
+      const hits = flagged(rq.flags);
+      text += hits.length
+        ? ` ${capitalize(joinAnd(hits.map((f) => f.title.toLowerCase())))} ${hits.length === 1 ? 'is' : 'are'} flagged against the sector benchmarks.`
+        : ' No revenue quality measure is outside the sector benchmarks.';
+      qualityDiscussion.push({ heading: 'Revenue quality', text });
+    }
+    if (cq) {
+      let text: string;
+      if (!cq.hasData) {
+        text = 'Customer-level revenue is not available for the review period, so customer concentration is not measured.';
+      } else {
+        text = `The largest customer accounts for ${pct(cq.top1Pct)} of TTM customer revenue and the top five for ${pct(cq.top5Pct)}, across ${cq.customerCount.toLocaleString('en-US')} active customers.`;
+        const hits = flagged(cq.flags);
+        text += hits.length
+          ? ` Concentration is above the sector warning level on ${joinAnd(hits.map((f) => (f.id === 'hhi' ? 'the HHI' : f.id === 'top1' ? 'the top customer' : 'the top five customers')))}, so the loss of a major customer would affect earnings materially.`
+          : ' Concentration is within sector norms, so no single customer is material to earnings.';
+      }
+      qualityDiscussion.push({ heading: 'Customer quality', text });
+    }
+    if (wq) {
+      let text = `Operating working capital is ${money(wq.currentWc)}, averaging ${pct(wq.avgWcIntensity12)} of monthly revenue over the last twelve months.`;
+      text += ` The cash conversion cycle is ${wq.currentCcc.toFixed(1)} days, ${
+        Math.abs(wq.cccTrend12) < 0.05 ? 'unchanged from' : `${wq.cccTrend12 > 0 ? 'longer' : 'shorter'} by ${Math.abs(wq.cccTrend12).toFixed(1)} days than`
+      } a year earlier.`;
+      if (wcLatest) {
+        const parts: Array<[string, number]> = [
+          ['receivables', wcLatest.dso],
+          ['inventory', wcLatest.dio],
+        ];
+        const [driver, days] = parts.sort((x, y) => y[1] - x[1])[0];
+        if (days > 0) text += ` ${driver === 'inventory' ? 'Inventory' : 'Receivable'} days of ${days.toFixed(1)} are the largest part of the cycle.`;
+      }
+      text += ` ${wq.cccInterpretation}`;
+      qualityDiscussion.push({ heading: 'Working capital', text });
+    }
+    if (fq) {
+      let text = `TTM operating cash flow of ${money(fq.ttmOperatingCashFlow)} is ${pct(fq.cashConversionPct)} of EBITDA${
+        fq.cashConversionPct >= bench.cashFlow.cashConversionWarn ? ', meeting' : ', below'
+      } the ${bench.cashFlow.cashConversionWarn}% target.`;
+      text += ` After estimated maintenance capital spending of ${money(fq.maintenanceCapexEstimate)}, free cash flow durability is ${pct(fq.fcfDurabilityPct)} of EBITDA.`;
+      if (fq.capexGap > 0) text += ` Reported capital spending trails the maintenance estimate by ${money(fq.capexGap)}, which a buyer may need to fund after closing.`;
+      qualityDiscussion.push({ heading: 'Cash flow quality', text });
+    }
+    if (bq) qualityDiscussion.push({ heading: 'Balance sheet quality', text: balanceSheetSummary(bq, money) });
+  }
+
+  // ---------- 8. Cash Proof ----------
   const revCell = (p: SbaPeriod, fn: (r: RevenueRoll) => string) => {
     const r = revenue[p.key];
     return isUnavailable(r) ? OPEN : fn(r);
@@ -1147,7 +1572,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
   };
   const receiptsBridge: SbaTable = {
     id: 'table-4',
-    title: 'Table 4. Cash Proof receipts-to-revenue bridge',
+    title: 'Table 12. Cash Proof receipts-to-revenue bridge',
     columns: ['Line item', ...periodHeaders, 'Source / disposition'],
     numeric: numericPeriodColumns,
     rows: [
@@ -1237,7 +1662,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
   })();
   const disbursementsBridge: SbaTable = {
     id: 'table-5',
-    title: 'Table 5. Cash Proof disbursements-to-expenses bridge',
+    title: 'Table 13. Cash Proof disbursements-to-expenses bridge',
     columns: ['Line item', ...periodHeaders, 'Source / disposition'],
     numeric: numericPeriodColumns,
     rows: [
@@ -1358,14 +1783,14 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
   }
   const coverage: SbaTable = {
     id: 'table-6',
-    title: 'Table 6. Coverage and material exceptions',
+    title: 'Table 14. Coverage and material exceptions',
     newPage: true,
     columns: ['Period / ID', 'Source', 'Coverage or exception', 'Amount', 'Status / next action'],
     numeric: [3],
     rows: coverageRows,
   };
 
-  // ---------- 6. Post-close earnings sustainability ----------
+  // ---------- 9. Post-close earnings sustainability ----------
   const ttmBooks = books[ttm.key];
   const quarterOf = (months: string[]) => {
     let best: { months: string[]; revenue: number; cogs: number } | null = null;
@@ -1389,7 +1814,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
   const nonRecurringTtm = sum(nonRecurring.map((r) => r.amounts[ttm.key]));
   const sustainability: SbaTable = {
     id: 'table-7',
-    title: 'Table 7. Post-close earnings risks',
+    title: 'Table 15. Post-close earnings risks',
     columns: ['Driver', 'Available evidence', 'Post-close support needed', 'Effect / status'],
     numeric: [],
     rows: [
@@ -1837,8 +2262,21 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
         tables: [normalization],
         discussion: { title: 'Discussion of Table 3', paragraphs: normalizationDiscussion },
       },
-      { id: 'sba-5', title: '5. Cash Proof', tables: [receiptsBridge, disbursementsBridge, coverage] },
-      { id: 'sba-6', title: '6. Post-close earnings sustainability', tables: [sustainability] },
+      { id: 'sba-background', title: '5. Company background and market position', narrative: backgroundNarrative, tables: [competitors] },
+      {
+        id: 'sba-financials',
+        title: '6. Financial executive summary',
+        tables: [incomeSummary, balanceSummary],
+        discussion: { title: 'Discussion of Tables 5 and 6', paragraphs: financialDiscussion },
+      },
+      {
+        id: 'sba-quality',
+        title: '7. Quality of earnings indicators',
+        tables: [revenueQuality, customerQuality, workingCapitalQuality, cashFlowQuality, balanceSheetQuality],
+        discussion: { title: 'Discussion of Tables 7 to 11', paragraphs: qualityDiscussion },
+      },
+      { id: 'sba-5', title: '8. Cash Proof', tables: [receiptsBridge, disbursementsBridge, coverage] },
+      { id: 'sba-6', title: '9. Post-close earnings sustainability', tables: [sustainability] },
       { id: 'sba-ab', title: 'Exhibits A and B. Source register and financial controls', tables: [sourceRegister, historicalControls] },
       { id: 'sba-cd', title: 'Exhibits C and D. Adjustments and statement coverage', tables: [adjustmentRegister, statementTotals, statementActivity, tieOuts] },
       { id: 'sba-ef', title: 'Exhibits E and F. Receipts and disbursements', tables: [receiptsControls, expenseControls] },

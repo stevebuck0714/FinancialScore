@@ -6,6 +6,15 @@ import { loadEbitdaAdjustments } from '@/lib/sde/ebitda-adjustments';
 import { SDE_BUCKETS, SDE_LINE_ITEMS } from '@/lib/sde/adjustment-line-items';
 import { accountsByLineFromApi, buildQoeAdjustmentSummary } from '@/lib/sde/qoe-adjustment-summary';
 import { buildSdeValuationPreviewModel } from '@/lib/sde-valuation-preview-model';
+import { buildBalanceSheetQuality, equityOf } from '@/lib/sde/balance-sheet-quality';
+import { formatCompetitorNaics, stripBusinessContextMarkdown } from '@/lib/business-overview/narrative';
+import { readDerivedApiCache } from '@/lib/derived-api-cache';
+import {
+  completedConcentrationMonthKeys,
+  customerConcentrationCacheParams,
+  type CustomerConcentrationCachePayload,
+} from '@/lib/operations/customer-concentration-cache';
+import { resolveCompanyIndustrySectorCategory } from '@/lib/industry-sector-resolver';
 import { estMonthKey, formatEstDate } from '@/lib/time/eastern';
 import type { MonthlyDataRow } from '@/app/types';
 import {
@@ -13,9 +22,11 @@ import {
   sbaReportPeriods,
   shiftYearMonth,
   type SbaBookMonth,
+  type SbaMarketContext,
   type SbaPeriod,
   type SbaPeriodEarnings,
   type SbaQoeReport,
+  type SbaQualityInput,
 } from './sba-report';
 
 const MONTH_RE = /^\d{4}-\d{2}$/;
@@ -106,8 +117,97 @@ async function periodEarnings(
   };
 }
 
+const text = (value: unknown) => String(value ?? '').trim();
+
+/** Business Overview research, read the same way as /api/company-market-context. */
+async function loadMarketContext(companyId: string): Promise<SbaMarketContext | null> {
+  const found = await prisma.$queryRaw<
+    Array<{ companyBackgroundHistory: string | null; marketPositionCompetitiveLandscape: string | null; competitorTable: unknown }>
+  >`
+    SELECT "companyBackgroundHistory", "marketPositionCompetitiveLandscape", "competitorTable"
+    FROM "CompanyMarketContext"
+    WHERE "companyId" = ${companyId}
+    LIMIT 1
+  `.catch(() => []);
+  const row = found[0];
+  if (!row) return null;
+  const competitors = (Array.isArray(row.competitorTable) ? row.competitorTable : [])
+    .map((item) => {
+      const c = item && typeof item === 'object' ? (item as Record<string, unknown>) : {};
+      return {
+        name: text(c.name),
+        naics: formatCompetitorNaics(text(c.sector || c.industry), text(c.scope)),
+        location: text(c.location),
+        type: text(c.competitorType),
+        revenue: text(c.revenueEstimate),
+        employees: text(c.employeeEstimate),
+        years: text(c.yearsInBusiness),
+        threat: text(c.threatLevel),
+      };
+    })
+    .filter((c) => c.name);
+  // Research citations point at a source list the report does not reproduce.
+  const clean = (value: string | null) =>
+    stripBusinessContextMarkdown(value || '')
+      .replace(/\s*\[(?:\d+|user query)\]/gi, '')
+      .replace(/[ \t]+([.,;:])/g, '$1');
+  return { background: clean(row.companyBackgroundHistory), marketPosition: clean(row.marketPositionCompetitiveLandscape), competitors };
+}
+
+/**
+ * Customer-level monthly revenue saved by the Customer Quality page (the customer concentration cache), limited
+ * to months through the TTM end. Empty until that page has been opened for the company in the last 30 days.
+ */
+async function loadCustomerQualityRecords(companyId: string, sectorCategory: string, ttmEndMonth: string) {
+  const params = customerConcentrationCacheParams(companyId, sectorCategory, completedConcentrationMonthKeys(new Date()));
+  const cached = await readDerivedApiCache<CustomerConcentrationCachePayload>(params).catch(() => null);
+  const rows = Array.isArray(cached?.customerMonthly) ? cached.customerMonthly : [];
+  return rows
+    .map((row) => {
+      const monthKey = text(row?.monthKey);
+      return {
+        ...row,
+        snapshotDate: row?.snapshotDate || (monthKey ? `${monthKey}-01T00:00:00.000Z` : null),
+        customerName: text(row?.customerName || row?.name),
+        revenue: Number(row?.revenue || 0),
+      };
+    })
+    .filter((row) => row.snapshotDate && row.customerName && Number.isFinite(row.revenue) && row.revenue > 0)
+    .filter((row) => !MONTH_RE.test(text(row.monthKey)) || text(row.monthKey) <= ttmEndMonth);
+}
+
+function qualityInput(
+  rows: Awaited<ReturnType<typeof loadMonthlyRows>>,
+  ttmEndMonth: string,
+  sectorCategory: string,
+  customerQualityRecords: unknown[],
+): SbaQualityInput | null {
+  const monthly = Array.from({ length: 36 }, (_, i) => shiftYearMonth(ttmEndMonth, i - 35))
+    .filter((m) => rows.has(m))
+    .map((m) => ({ ...rows.get(m)!, month: `${m}-01` }) as unknown as MonthlyDataRow);
+  const model = buildSdeValuationPreviewModel({
+    monthly,
+    sdeManualInputs: {},
+    sdeMultiplier: 1,
+    industrySectorCategory: null,
+    companyIndustrySectorCategory: sectorCategory || null,
+    customerQualityRecords,
+  });
+  if (!model) return null;
+  const wcLatest = model.workingCapitalSeries.at(-1);
+  return {
+    benchmarks: model.sdeSectorBenchmarks,
+    revenue: model.revenueQualityInsights,
+    customer: model.customerQualityInsights,
+    workingCapital: model.workingCapitalInsights,
+    workingCapitalLatest: wcLatest ? { dso: wcLatest.dso, dio: wcLatest.dio, dpo: wcLatest.dpo } : null,
+    cashFlow: model.cashFlowQualityInsights,
+    balanceSheet: buildBalanceSheetQuality(monthly),
+  };
+}
+
 export async function loadSbaQoeReport(companyId: string): Promise<SbaQoeReport> {
-  const [company, tracker, cashProof, settings, profile] = await Promise.all([
+  const [company, tracker, cashProof, settings, profile, marketContext] = await Promise.all([
     prisma.company.findUnique({
       where: { id: companyId },
       select: {
@@ -118,6 +218,7 @@ export async function loadSbaQoeReport(companyId: string): Promise<SbaQoeReport>
         addressCity: true,
         addressState: true,
         addressZip: true,
+        industrySectorCategory: true,
       },
     }),
     prisma.qoeEngagementTracker.findUnique({
@@ -131,6 +232,7 @@ export async function loadSbaQoeReport(companyId: string): Promise<SbaQoeReport>
       .then((found) => found[0] ?? null)
       .catch(() => null),
     prisma.companyProfile.findUnique({ where: { companyId }, select: { disclosures: true } }),
+    loadMarketContext(companyId),
   ]);
   if (!company) throw new Error('Company not found');
 
@@ -142,7 +244,12 @@ export async function loadSbaQoeReport(companyId: string): Promise<SbaQoeReport>
     shiftYearMonth(estMonthKey(), -1);
   const { columns, ytd } = sbaReportPeriods(ttmEndMonth, fiscalYearEndMonth);
 
-  const rows = await loadMonthlyRows(companyId, shiftYearMonth(columns[0].months[0], -1), ttmEndMonth);
+  const historyStart = [shiftYearMonth(columns[0].months[0], -1), shiftYearMonth(ttmEndMonth, -35)].sort()[0];
+  const sectorCategory = resolveCompanyIndustrySectorCategory(company);
+  const [rows, customerQualityRecords] = await Promise.all([
+    loadMonthlyRows(companyId, historyStart, ttmEndMonth),
+    loadCustomerQualityRecords(companyId, sectorCategory, ttmEndMonth),
+  ]);
   const bookMonths: Record<string, SbaBookMonth> = {};
   for (const [month, row] of rows) {
     bookMonths[month] = {
@@ -157,6 +264,13 @@ export async function loadSbaQoeReport(companyId: string): Promise<SbaQoeReport>
       inventory: row.inventory,
       receivables: row.ar + row.retainageReceivables,
       payables: row.ap,
+      cash: row.cash,
+      currentAssets: row.tca || row.cash + row.ar + row.retainageReceivables + row.contractAssets + row.inventory + row.otherCA,
+      totalAssets: row.totalAssets,
+      currentLiabilities: Math.abs(row.tcl || row.ap + row.loc + row.contractLiabilities + row.otherCL),
+      debt: row.loc + row.ltd,
+      totalLiabilities: row.totalLiab,
+      equity: equityOf(row),
     };
   }
 
@@ -218,5 +332,7 @@ export async function loadSbaQoeReport(companyId: string): Promise<SbaQoeReport>
     bookMonths,
     earnings,
     cashProof,
+    marketContext,
+    quality: qualityInput(rows, ttmEndMonth, sectorCategory, customerQualityRecords),
   });
 }

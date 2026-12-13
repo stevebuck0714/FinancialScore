@@ -5,6 +5,7 @@ import { formatEstDateLabel } from '@/lib/time/eastern';
 import {
   SBA_QOE_REPORT_TITLE,
   type SbaQoeReport as SbaQoeReportModel,
+  type SbaNarrative,
   type SbaSection,
   type SbaTable,
   type SbaTransmittalLetter,
@@ -85,6 +86,74 @@ function ReportTable({ table, newPage }: { table: SbaTable; newPage: boolean }) 
   );
 }
 
+const narrativeText: CSSProperties = { fontSize: '14px', lineHeight: 1.5, color: '#1e293b', margin: '0 0 8px' };
+
+function NarrativeView({ narrative }: { narrative: SbaNarrative }) {
+  const items: ReactNode[] = [];
+  narrative.segments.forEach((segment, index) => {
+    const key = `${segment.type}-${index}`;
+    if (segment.type === 'bullet' || segment.type === 'numbered') {
+      const previous = narrative.segments[index - 1];
+      if (previous?.type === segment.type) return;
+      const run = [];
+      for (let i = index; narrative.segments[i]?.type === segment.type; i += 1) run.push(narrative.segments[i]);
+      const List = segment.type === 'bullet' ? 'ul' : 'ol';
+      items.push(
+        <List key={key} style={{ ...narrativeText, paddingLeft: '22px' }}>
+          {run.map((item, i) => (
+            <li key={i} style={{ margin: '0 0 4px' }}>
+              {'text' in item ? item.text : ''}
+            </li>
+          ))}
+        </List>,
+      );
+    } else if (segment.type === 'heading') {
+      items.push(
+        <p key={key} style={{ ...narrativeText, fontWeight: 700, color: '#0f172a', margin: '10px 0 6px' }}>
+          {segment.text}
+        </p>,
+      );
+    } else if (segment.type === 'label') {
+      items.push(
+        <p key={key} style={narrativeText}>
+          <strong>{segment.label}:</strong> {segment.text}
+        </p>,
+      );
+    } else if (segment.type === 'table') {
+      const columnCount = Math.max(...segment.rows.map((row) => row.length));
+      items.push(
+        <table key={key} style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', margin: '0 0 10px' }}>
+          <tbody>
+            {segment.rows.map((row, r) => (
+              <tr key={r}>
+                {Array.from({ length: columnCount }, (_, c) => (
+                  <td key={c} style={{ padding: '5px 7px', border: '1px solid #cbd5e1', fontWeight: r === 0 ? 700 : 400, background: r === 0 ? '#eef2f7' : '#fff' }}>
+                    {row[c] || ''}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>,
+      );
+    } else {
+      items.push(
+        <p key={key} style={narrativeText}>
+          {segment.text}
+        </p>,
+      );
+    }
+  });
+  return (
+    <div style={{ margin: '0 0 12px' }}>
+      <h3 data-word-heading="2" style={{ fontSize: '15px', fontWeight: 700, color: '#1e3a5f', margin: '0 0 8px' }}>
+        {narrative.heading}
+      </h3>
+      {items}
+    </div>
+  );
+}
+
 function SectionView({ section, selections, showTitle }: { section: SbaSection; selections: Record<string, boolean>; showTitle: boolean }) {
   const tables = section.tables.filter((table) => selections[table.id] !== false);
   return (
@@ -94,6 +163,7 @@ function SectionView({ section, selections, showTitle }: { section: SbaSection; 
           {section.title}
         </h2>
       )}
+      {tables.length > 0 && section.narrative?.map((narrative) => <NarrativeView key={narrative.heading} narrative={narrative} />)}
       {tables.length ? tables.map((table, index) => <ReportTable key={table.id} table={table} newPage={!!table.newPage && index > 0} />) : <p style={{ fontSize: '13px', color: '#64748b' }}>No reports selected.</p>}
       {tables.length > 0 && section.discussion && section.discussion.paragraphs.length > 0 && (
         <div style={{ marginTop: '4px' }}>
@@ -165,9 +235,9 @@ function LetterView({ letter }: { letter: SbaTransmittalLetter }) {
         )}
         <LetterP>
           {cashProof?.status === 'LOCKED'
-            ? `The cash proof was completed and locked${cashProof.lockedAt ? ` on ${formatEstDateLabel(cashProof.lockedAt, { year: 'numeric', month: 'long', day: 'numeric' })}` : ''}. Its results are presented in Section 5 of this report.`
+            ? `The cash proof was completed and locked${cashProof.lockedAt ? ` on ${formatEstDateLabel(cashProof.lockedAt, { year: 'numeric', month: 'long', day: 'numeric' })}` : ''}. Its results are presented in Section 8 of this report.`
             : cashProof
-              ? 'The cash proof is in progress; its current results are presented in Section 5 of this report.'
+              ? 'The cash proof is in progress; its current results are presented in Section 8 of this report.'
               : 'A cash proof has not been started for this engagement.'}
         </LetterP>
         {letter.openItems.length ? (

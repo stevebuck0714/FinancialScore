@@ -19,7 +19,7 @@ export type BalanceSheetCheck = {
 
 const num = (value: unknown) => Number(value) || 0;
 
-function equityOf(m: Partial<MonthlyDataRow> | Record<string, unknown>): number {
+export function equityOf(m: Partial<MonthlyDataRow> | Record<string, unknown>): number {
   const row = m as Record<string, unknown>;
   const fromDetail =
     num(row.ownersCapital) +
