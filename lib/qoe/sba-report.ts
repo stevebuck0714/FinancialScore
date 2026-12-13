@@ -2667,6 +2667,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
         title: '2. Engagement Summary',
         tables: [
           { id: 'engagement', title: 'Engagement', hideTitle: true, columns: ['Engagement item', 'Detail'], numeric: [], rows: engagementRows },
+          { id: 'glossary', title: 'Glossary of terms', columns: ['Other terms', 'Definition'], numeric: [], nowrap: [0], rows: GLOSSARY.map(([term, definition]) => ({ cells: [term, definition] })) },
           {
             id: 'disclosures',
             title: 'Company disclosures',
@@ -2678,7 +2679,6 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
               return { cells: [item.label, value.status === 'YES' ? 'Yes' : 'None', value.notes.trim() || NONE] };
             }),
           },
-          { id: 'glossary', title: 'Glossary of terms', columns: ['Other terms', 'Definition'], numeric: [], nowrap: [0], rows: GLOSSARY.map(([term, definition]) => ({ cells: [term, definition] })) },
         ],
       },
       {
