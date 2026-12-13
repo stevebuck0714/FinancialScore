@@ -260,7 +260,7 @@ function LetterView({ letter }: { letter: SbaTransmittalLetter }) {
         {letter.ttm ? (
           <LetterP style={{ fontWeight: 700 }}>
             For the {letter.ttm.label} period, reported EBITDA was {letter.ttm.ebitda}. Net supported adjustments total{' '}
-            {letter.ttm.adjustments}, resulting in supported normalized EBITDA of {letter.ttm.normalized} (Table 2).
+            {letter.ttm.adjustments}, resulting in supported normalized EBITDA of {letter.ttm.normalized} (Table 3).
           </LetterP>
         ) : (
           <LetterP style={{ fontWeight: 700 }}>

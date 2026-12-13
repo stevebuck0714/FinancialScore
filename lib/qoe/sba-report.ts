@@ -81,7 +81,7 @@ export type SbaQoeCover = {
   engagementPartner: string;
 };
 
-/** Transmittal letter content. Earnings figures are the Table 2 TTM amounts, preformatted. */
+/** Transmittal letter content. Earnings figures are the Table 3 TTM amounts, preformatted. */
 export type SbaTransmittalLetter = {
   date: string;
   addressee: string;
@@ -774,7 +774,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     cp.transactionExceptions.filter((e) => e.status === 'OPEN' && (e.date ? p.months.includes(e.date.slice(0, 7)) : e.month ? p.months.includes(e.month) : false));
   const creditSummary: SbaTable = {
     id: 'table-1',
-    title: 'Table 2. Earnings and Cash Proof at a glance',
+    title: 'Table 3. Earnings and Cash Proof at a glance',
     columns: ['Line item', ...periodHeaders, 'Source / disposition'],
     numeric: numericPeriodColumns,
     rows: [
@@ -790,7 +790,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
         cells: [
           'Reported EBITDA',
           ...each((p) => ifBooks(p, () => money(earnings[p.key]?.ebitda ?? books[p.key].ebitda))),
-          joinIssues('See Table 3.', bookIssues()),
+          joinIssues('See Table 4.', bookIssues()),
         ],
       },
       {
@@ -1053,7 +1053,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
   }
   const sourceReconciliation: SbaTable = {
     id: 'table-2',
-    title: 'Table 1. Four-source financial reconciliation',
+    title: 'Table 2. Four-source financial reconciliation',
     columns: ['Period / line', 'Internal books', 'External financials', 'Filed return', 'IRS transcript', 'Difference / source'],
     numeric: [1, 3],
     rows: reconciliationRows,
@@ -1105,7 +1105,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
   };
   const normalization: SbaTable = {
     id: 'table-3',
-    title: 'Table 3. Reported-to-normalized EBITDA',
+    title: 'Table 4. Reported-to-normalized EBITDA',
     columns: ['Line item', ...periodHeaders, 'Source / disposition'],
     numeric: numericPeriodColumns,
     rows: [
@@ -1208,7 +1208,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
   ];
   const competitors: SbaTable = {
     id: 'table-competitors',
-    title: 'Table 4. Competitive landscape',
+    title: 'Table 1. Competitive landscape',
     columns: ['Competitor', 'NAICS', 'Location', 'Type', 'Revenue', 'Employees', 'Years', 'Threat'],
     numeric: [],
     nowrap: [1],
@@ -1780,7 +1780,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
         ),
       ],
     },
-    { heading: 'Definitions', segments: [para('Section 1 includes a glossary of terms that applies to this engagement.')] },
+    { heading: 'Definitions', segments: [para('Section 2 includes a glossary of terms that applies to this engagement.')] },
     {
       heading: 'Not an Audit',
       segments: [
@@ -1809,7 +1809,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
           `Our analysis began with the receipt of financial and operating information about the Company, including the general ledger from ${accountingSystemLabel(input.company.accountingSystem)}, bank statements, tax returns and the other documents summarized in Exhibits A and H.`,
         ),
         para(
-          "We reviewed this information together with information in the public domain, including the Company's website and the industry sources summarized in Section 5. We also held discussions with the Company's owner and management. These sources, together with the analyses described later in this report, form the basis of our comments on the Company and its industry.",
+          "We reviewed this information together with information in the public domain, including the Company's website and the industry sources summarized in Section 1. We also held discussions with the Company's owner and management. These sources, together with the analyses described later in this report, form the basis of our comments on the Company and its industry.",
         ),
         para(
           'We then analyzed this information, calculated adjusted EBITDA and performed the quality of earnings analysis using generally accepted approaches and methods, and tested the books against bank activity through the Cash Proof.',
@@ -1826,8 +1826,8 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     `Amounts are presented as of the dates and for the periods stated. We have no obligation to update the report for events or information that come to our attention after ${monthDayYear(input.reportDate)}.`,
     'Normalization adjustments reflect our understanding of the Company\'s operations and the supporting evidence available at the report date. Adjustments shown as pending are conditional on receipt of their supporting documentation.',
     'We assumed that the Company complies with applicable federal, state and local laws and regulations, including tax and environmental requirements, unless stated otherwise in this report.',
-    'We assumed that the Company has no undisclosed liabilities, litigation or contingencies other than those listed in the Company Disclosures in Section 1.',
-    'Industry, market and competitor information in Section 5 was obtained from public sources believed to be reliable but was not independently verified.',
+    'We assumed that the Company has no undisclosed liabilities, litigation or contingencies other than those listed in the Company Disclosures in Section 2.',
+    'Industry, market and competitor information in Section 1 was obtained from public sources believed to be reliable but was not independently verified.',
     "This report is not a valuation of the Company or its assets and does not express an opinion on the purchase price, the loan amount or the borrower's ability to repay.",
     'Possession of this report does not carry with it the right of publication. No part of this report may be disseminated through advertising, public relations or other media without our prior written consent.',
   ];
@@ -2521,9 +2521,10 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     periods: periods.map((p) => ({ key: p.key, label: p.label })),
     sections: numberFigures([
       { id: 'sba-intro', title: 'Introduction', narrative: introduction, tables: [] },
+      { id: 'sba-background', title: '1. Company background and market position', narrative: backgroundNarrative, tables: [competitors] },
       {
         id: 'sba-1',
-        title: '1. Transmittal and engagement',
+        title: '2. Transmittal and engagement',
         tables: [
           { id: 'engagement', title: 'Engagement', columns: ['Engagement item', 'Detail'], numeric: [], rows: engagementRows },
           {
@@ -2542,19 +2543,18 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
       },
       {
         id: 'sba-3',
-        title: '2. Financial source reconciliation',
+        title: '3. Financial source reconciliation',
         tables: [sourceReconciliation],
-        discussion: { title: 'Discussion of Table 1', paragraphs: reconciliationDiscussion },
+        discussion: { title: 'Discussion of Table 2', paragraphs: reconciliationDiscussion },
       },
-      { id: 'sba-2', title: '3. Credit summary', tables: [creditSummary], discussion: { title: 'Discussion of Table 2', paragraphs: creditDiscussion } },
+      { id: 'sba-2', title: '4. Credit summary', tables: [creditSummary], discussion: { title: 'Discussion of Table 3', paragraphs: creditDiscussion } },
       {
         id: 'sba-4',
-        title: '4. Earnings normalization',
+        title: '5. Earnings normalization',
         tables: [normalization],
         figures: present([bridgeFigure]),
-        discussion: { title: 'Discussion of Table 3', paragraphs: normalizationDiscussion },
+        discussion: { title: 'Discussion of Table 4', paragraphs: normalizationDiscussion },
       },
-      { id: 'sba-background', title: '5. Company background and market position', narrative: backgroundNarrative, tables: [competitors] },
       {
         id: 'sba-financials',
         title: '6. Financial executive summary',
