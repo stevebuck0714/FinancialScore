@@ -173,13 +173,13 @@ function SectionView({ section, selections, showTitle }: { section: SbaSection; 
   const hasContent = tables.length > 0 || figures.length > 0;
   const showNarrative = section.tables.length === 0 || hasContent;
   const body = section.groups ? (
-    section.groups.map((group) => {
+    section.groups.map((group, index) => {
       const table = tables.find((t) => t.id === group.tableId);
       const groupFigures = figures.filter((f) => group.figureIds.includes(f.id));
       if (!table && !groupFigures.length) return null;
       return (
         <div key={group.tableId}>
-          {table && <ReportTable table={table} newPage={false} />}
+          {table && <ReportTable table={table} newPage={!!table.newPage && index > 0} />}
           <FigureRows figures={groupFigures} />
           {group.discussion && <DiscussionView discussion={group.discussion} />}
         </div>
