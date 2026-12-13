@@ -495,12 +495,15 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
           if (cancelled) return;
           setDownloadAllIndex(index + 1);
           const element = root.querySelector<HTMLElement>(`[data-sba-section="${section.id}"]`);
-          if (element) {
-            // The Introduction renders its own title under the logo.
-            sections.push(await elementToWordSection(element, orientationFor(section.id), { heading: section.title, hideHeading: section.id === INTRO_ID }));
-          }
+          if (!element) continue;
+          // The Introduction renders its own title under the logo.
+          const wordSection = await elementToWordSection(element, orientationFor(section.id), { heading: section.title, hideHeading: section.id === INTRO_ID });
+          sections.push(wordSection);
           if (section.id === INTRO_ID) {
-            sections.push(...(await createQoeReportFrontMatter({ ...report.cover, title: COVER_TITLE, footnote: COVER_FOOTNOTE, hideWordmark: true, afterTableOfContents: true })));
+            // Front matter is [cover, table of contents]; the cover runs on at the end of the Introduction.
+            const [coverPage, ...rest] = await createQoeReportFrontMatter({ ...report.cover, title: COVER_TITLE, footnote: COVER_FOOTNOTE, hideWordmark: true, inline: true });
+            wordSection.blocks.push(...coverPage.blocks);
+            sections.push(...rest);
           }
         }
         const title = fileTitle();

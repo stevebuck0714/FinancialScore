@@ -729,8 +729,8 @@ export type QoeReportCover = {
   footnote?: string;
   /** Leaves out the "Corelytics" wordmark above the title. */
   hideWordmark?: boolean;
-  /** Puts the cover details on the same page, below the table of contents, instead of on their own page before it. */
-  afterTableOfContents?: boolean;
+  /** Cover details run on from the content before them instead of opening a new page with a large top gap. */
+  inline?: boolean;
 };
 
 function coverValue(value: string): string {
@@ -780,7 +780,7 @@ export async function createQoeReportFrontMatter(cover: QoeReportCover): Promise
       rightTabStop: 9000,
     }),
   ];
-  const titleSpacingBefore = cover.afterTableOfContents ? 480 : cover.hideWordmark ? 1800 : 0;
+  const titleSpacingBefore = cover.inline ? 480 : cover.hideWordmark ? 1800 : 0;
   const coverBlocks = [
     ...(cover.hideWordmark
       ? []
@@ -793,7 +793,6 @@ export async function createQoeReportFrontMatter(cover: QoeReportCover): Promise
     new D.Paragraph({ spacing: { before: 280 }, children: [new D.TextRun({ text: cover.footnote || 'All amounts are in U.S. dollars. Schedules in this report are presented to the nearest thousand dollars.', italics: true, size: 18, color: '475569' })] }),
   ];
 
-  if (cover.afterTableOfContents) return [{ orientation: 'portrait', blocks: [...tocBlocks, ...coverBlocks] }];
   return [
     { orientation: 'portrait', blocks: coverBlocks },
     { orientation: 'portrait', blocks: tocBlocks },
