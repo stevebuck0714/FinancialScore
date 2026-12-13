@@ -5,6 +5,7 @@ import { INDUSTRY_SECTORS } from '../../../data/industrySectors';
 import { profilesApi, companiesApi, ApiError } from '@/lib/api-client';
 import { ACCOUNTING_SYSTEMS, COMPANY_SIZES, INDUSTRY_SECTORS as INDUSTRY_SECTOR_OPTIONS } from '../../../lib/constants/company-options';
 import { FISCAL_YEAR_END_MONTHS } from '../../../lib/company/fiscal-year-end';
+import { DISCLOSURE_ITEMS, normalizeDisclosureValue, type DisclosureStatus, type DisclosureValue } from '../../../lib/company/disclosures';
 import { US_STATES } from '../../constants';
 import CompanyCurrencySettings, { type CurrencyDraft } from '../company/CompanyCurrencySettings';
 import {
@@ -38,42 +39,6 @@ interface ProfileTabProps {
   setIndustrySectorCategory?: (sector: string) => void;
   setShowCompanyDetailsModal?: (show: boolean) => void;
   section?: 'profile' | 'company-context';
-}
-
-type DisclosureStatus = 'NONE' | 'YES';
-type DisclosureValue = string | { status?: string; notes?: string };
-
-const DISCLOSURE_ITEMS: Array<{ key: string; label: string }> = [
-  { key: 'bankruptcies', label: 'Bankruptcies' },
-  { key: 'liens', label: 'Liens or Judgements (business, equipment)' },
-  { key: 'contracts', label: 'Material Contract Covenants (e.g. on loans)' },
-  { key: 'lawsuits', label: 'Lawsuits (as plaintiff a/o defendant)' },
-  { key: 'mostFavoredNation', label: 'Most Favored Nation on contracts' },
-  { key: 'equityControl', label: 'Equity Control (who/how many needed)' },
-  { key: 'rightOfFirstRefusal', label: 'Right of First Refusal on sale' },
-  { key: 'shareholderProtections', label: 'Shareholder Protections (i.e. blocking/approvals)' },
-  { key: 'changeInControl', label: 'Change-in-Control triggers (i.e. with customers and/or suppliers)' },
-  { key: 'regulatoryApprovals', label: 'Regulatory Approvals (local/State/Federal)' },
-  { key: 'auditedFinancials', label: 'Audited Financial Statements' },
-];
-
-function normalizeDisclosureValue(raw: DisclosureValue | undefined): { status: DisclosureStatus; notes: string } {
-  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-    return {
-      status: String(raw.status || '').trim().toUpperCase() === 'YES' ? 'YES' : 'NONE',
-      notes: typeof raw.notes === 'string' ? raw.notes : '',
-    };
-  }
-
-  const value = typeof raw === 'string' ? raw.trim() : '';
-  const normalized = value.toUpperCase();
-  if (!value || normalized === 'NONE' || normalized === 'NO') {
-    return { status: 'NONE', notes: '' };
-  }
-  if (normalized === 'YES') {
-    return { status: 'YES', notes: '' };
-  }
-  return { status: 'YES', notes: value };
 }
 
 function createDefaultDisclosures(): Record<string, { status: DisclosureStatus; notes: string }> {

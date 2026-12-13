@@ -1,6 +1,7 @@
 import prisma from '@/lib/prisma';
 import { withPrismaReconnectRetry } from '@/lib/prisma-retry';
 import { loadCashProofState } from '@/lib/cash-proof/service';
+import type { DisclosureValue } from '@/lib/company/disclosures';
 import { loadEbitdaAdjustments } from '@/lib/sde/ebitda-adjustments';
 import { SDE_BUCKETS, SDE_LINE_ITEMS } from '@/lib/sde/adjustment-line-items';
 import { accountsByLineFromApi, buildQoeAdjustmentSummary } from '@/lib/sde/qoe-adjustment-summary';
@@ -106,7 +107,7 @@ async function periodEarnings(
 }
 
 export async function loadSbaQoeReport(companyId: string): Promise<SbaQoeReport> {
-  const [company, tracker, cashProof, settings] = await Promise.all([
+  const [company, tracker, cashProof, settings, profile] = await Promise.all([
     prisma.company.findUnique({
       where: { id: companyId },
       select: {
@@ -129,6 +130,7 @@ export async function loadSbaQoeReport(companyId: string): Promise<SbaQoeReport>
     `
       .then((found) => found[0] ?? null)
       .catch(() => null),
+    prisma.companyProfile.findUnique({ where: { companyId }, select: { disclosures: true } }),
   ]);
   if (!company) throw new Error('Company not found');
 
@@ -207,6 +209,10 @@ export async function loadSbaQoeReport(companyId: string): Promise<SbaQoeReport>
           })),
         }
       : null,
+    disclosures:
+      profile?.disclosures && typeof profile.disclosures === 'object' && !Array.isArray(profile.disclosures)
+        ? (profile.disclosures as Record<string, DisclosureValue>)
+        : {},
     periods: columns,
     ytd,
     bookMonths,

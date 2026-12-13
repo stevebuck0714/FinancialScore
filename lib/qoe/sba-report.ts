@@ -3,6 +3,7 @@ import { EXPENSE_ADJUSTMENT_CATEGORIES, type ExpenseAdjustmentCategory } from '@
 import { TAX_RETURN_BASIS_LABELS, TAX_RETURN_FORMS } from '@/lib/cash-proof/tax-return';
 import { TRANSACTION_EXCEPTION_TYPES } from '@/lib/cash-proof/transaction-match';
 import type { CashProofState } from '@/lib/cash-proof/service';
+import { DISCLOSURE_ITEMS, normalizeDisclosureValue, type DisclosureValue } from '@/lib/company/disclosures';
 import { SDE_BUCKETS, SDE_BUCKET_SHORT_LABELS, SDE_LINE_ITEMS, type SdeBucket } from '@/lib/sde/adjustment-line-items';
 import type { QoeSummaryBucket, QoeSummaryLine } from '@/lib/sde/qoe-adjustment-summary';
 
@@ -138,6 +139,8 @@ export type SbaQoeReportInput = {
   reportDate: string;
   company: { name: string; address: string | null; accountingSystem: string | null };
   tracker: SbaTrackerInput | null;
+  /** Company Disclosures answers from the company profile, keyed as in DISCLOSURE_ITEMS. */
+  disclosures: Record<string, DisclosureValue>;
   /** Report columns: prior fiscal year, latest fiscal year, TTM. */
   periods: SbaPeriod[];
   /** Current fiscal year to date, shown only in the historical exhibit. */
@@ -1737,6 +1740,17 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
         title: '1. Transmittal and engagement',
         tables: [
           { id: 'engagement', title: 'Engagement', columns: ['Engagement item', 'Detail'], numeric: [], rows: engagementRows },
+          {
+            id: 'disclosures',
+            title: 'Company disclosures',
+            columns: ['Disclosure', 'Status', 'Explanation'],
+            numeric: [],
+            nowrap: [1],
+            rows: DISCLOSURE_ITEMS.map((item) => {
+              const value = normalizeDisclosureValue(input.disclosures[item.key]);
+              return { cells: [item.label, value.status === 'YES' ? 'Yes' : 'None', value.notes.trim() || NONE] };
+            }),
+          },
           { id: 'glossary', title: 'Glossary of terms', columns: ['Other terms', 'Definition'], numeric: [], nowrap: [0], rows: GLOSSARY.map(([term, definition]) => ({ cells: [term, definition] })) },
         ],
       },
