@@ -949,7 +949,7 @@ export async function createValuationReportCover(cover: {
   };
 }
 
-async function buildDocument(sections: WordSection[], options: { title: string; qoeBranding?: boolean; creator?: string }): Promise<Blob> {
+async function buildDocument(sections: WordSection[], options: { title: string; qoeBranding?: boolean; creator?: string; updateFieldsOnOpen?: boolean }): Promise<Blob> {
   const D = await import('docx');
   const filled = sections.filter((s) => s.blocks.length);
   if (!filled.length) throw new Error('The report had no content to export yet.');
@@ -957,7 +957,7 @@ async function buildDocument(sections: WordSection[], options: { title: string; 
   const doc = new D.Document({
     creator: options.creator || 'Corelytics',
     title: options.title,
-    features: { updateFields: true },
+    features: { updateFields: options.updateFieldsOnOpen !== false },
     styles: {
       default: {
         document: {
@@ -1096,20 +1096,62 @@ export async function withTableOfContentsEntry(section: WordSection, heading: st
   return { ...section, blocks: [entry, ...section.blocks] };
 }
 
+/**
+ * A Word TOC field whose saved result is `placeholder`. Word shows the placeholder until the field is updated, then
+ * replaces it with the entries, so the instruction never prints. Word's on-open update runs before the charts are laid
+ * out and numbers every entry page 1, so documents using this are built with `updateFieldsOnOpen: false`.
+ */
+function tableOfContentsField(D: Docx, instruction: string, placeholder: string): Paragraph {
+  class FieldCharAttributes extends D.XmlAttributeComponent<{ type: string }> {
+    protected readonly xmlKeys = { type: 'w:fldCharType' };
+  }
+  class SpaceAttributes extends D.XmlAttributeComponent<{ space: string }> {
+    protected readonly xmlKeys = { space: 'xml:space' };
+  }
+  class FieldChar extends D.XmlComponent {
+    constructor(type: 'begin' | 'separate' | 'end') {
+      super('w:fldChar');
+      this.root.push(new FieldCharAttributes({ type }));
+    }
+  }
+  class FieldInstruction extends D.XmlComponent {
+    constructor(text: string) {
+      super('w:instrText');
+      this.root.push(new SpaceAttributes({ space: 'preserve' }));
+      this.root.push(text);
+    }
+  }
+  const fieldRun = (...children: unknown[]) => new D.Run({ children: children as never });
+  return new D.Paragraph({
+    children: [
+      fieldRun(new FieldChar('begin'), new FieldInstruction(instruction), new FieldChar('separate')),
+      new D.TextRun({ text: placeholder, italics: true, color: '64748B' }),
+      fieldRun(new FieldChar('end')),
+    ],
+  });
+}
+
 /** A page with a Word-native table of contents listing each section's Heading 1. */
-export async function createTableOfContentsSection(title: string): Promise<WordSection> {
+export async function createTableOfContentsSection(): Promise<WordSection> {
   const D = await import('docx');
   return {
     orientation: 'portrait',
     blocks: [
       new D.Paragraph({ keepNext: true, keepLines: true, spacing: { after: 260 }, children: [new D.TextRun({ text: 'Table of Contents', bold: true, size: 30, color: '0F172A' })] }),
-      new D.TableOfContents(title, { hyperlink: true, headingStyleRange: '1-1' }),
+      tableOfContentsField(
+        D,
+        'TOC \\o "1-1" \\h',
+        'To show the table of contents with page numbers, right-click this text and choose Update Field (or click here and press F9).',
+      ),
     ],
   };
 }
 
 /** Combines converted sections into one .docx and downloads it. */
-export async function exportWordSections(sections: WordSection[], options: { title: string; fileName: string; qoeBranding?: boolean; creator?: string }): Promise<void> {
+export async function exportWordSections(
+  sections: WordSection[],
+  options: { title: string; fileName: string; qoeBranding?: boolean; creator?: string; updateFieldsOnOpen?: boolean },
+): Promise<void> {
   triggerDownload(await buildDocument(sections, options), options.fileName);
 }
 

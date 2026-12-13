@@ -14830,8 +14830,13 @@ function FinancialScorePage() {
           ],
         });
         const title = `${brand.reportTitle} - ${brand.companyName || 'Company'}`;
-        const tableOfContents = await createTableOfContentsSection(brand.reportTitle);
-        await exportWordSections([cover, tableOfContents, ...valuationPrintSectionsRef.current], { title, fileName: safeWordFileName(title), creator: brand.brandName });
+        const tableOfContents = await createTableOfContentsSection();
+        await exportWordSections([cover, tableOfContents, ...valuationPrintSectionsRef.current], {
+          title,
+          fileName: safeWordFileName(title),
+          creator: brand.brandName,
+          updateFieldsOnOpen: false,
+        });
         finish();
       } catch (error) {
         if (cancelled) return;
