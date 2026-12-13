@@ -117,12 +117,17 @@ export type SbaTransmittalLetter = {
   signer: string;
 };
 
+/** One heading of the Engagement Summary with its label and value lines. */
+export type SbaEngagementGroup = { heading: string; items: Array<[string, string]> };
+
 export type SbaQoeReport = {
   reportDate: string;
   companyName: string;
   cover: SbaQoeCover;
   /** Shown with the cover details, after the table of contents, rather than in a numbered section. */
   disclosures: SbaTable;
+  /** The Engagement Summary shown before the table of contents; replaces the cover details. */
+  engagement: SbaEngagementGroup[];
   letter: SbaTransmittalLetter;
   periods: Array<{ key: string; label: string }>;
   sections: SbaSection[];
@@ -246,6 +251,7 @@ export type SbaQoeReportInput = {
 
 const OPEN = 'Open';
 const NONE = '—';
+const NOT_ENTERED = 'Not entered';
 const MONTH_ABBR = ['Jan.', 'Feb.', 'Mar.', 'Apr.', 'May', 'June', 'July', 'Aug.', 'Sept.', 'Oct.', 'Nov.', 'Dec.'];
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -829,69 +835,83 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
   const taxEntry = (p: SbaPeriod) => cp.taxReturns.find((t) => t.key === p.key) ?? null;
   const ttmEnd = ttm.months[ttm.months.length - 1];
 
-  // ---------- 2. Engagement Summary ----------
+  // ---------- Engagement Summary (before the table of contents) ----------
   const dateOnly = (value: string | null) => (value ? monthDayYear(value.slice(0, 10)) : null);
-  const engagementRows: SbaTableRow[] = [
-    ['Target and seller', [input.company.name, input.company.address].filter(Boolean).join(', ')],
-    [
-      'Buyer and transaction',
-      [
-        tracker?.engagementType,
-        tracker?.transactionType && tracker.transactionType !== tracker.engagementType ? tracker.transactionType : null,
-        `Proposed borrower: ${tracker?.proposedBorrower || 'not entered'}`,
-        `Business purchase price: ${tracker?.businessPurchasePrice || 'not entered'}`,
-        tracker?.buyerOrBrokerName ? `Buyer or broker: ${tracker.buyerOrBrokerName}` : null,
-      ]
-        .filter(Boolean)
-        .join('. ') + '.',
-    ],
-    [
-      'Engaging lender',
-      [
-        tracker?.lenderName || tracker?.preparedFor || 'Not entered',
-        tracker?.lenderAddress,
-        tracker?.loanOfficerName ? `Loan officer: ${tracker.loanOfficerName}` : null,
-        `SBA loan number: ${tracker?.sbaLoanNumber || 'not entered'}`,
-      ]
-        .filter(Boolean)
-        .join('. ') + '.',
-    ],
-    [
-      'Engagement and status',
-      [
-        `Engagement letter dated ${dateOnly(tracker?.engagementLetterDate ?? null) || 'not entered'}`,
-        `report dated ${monthDayYear(input.reportDate)}`,
-        tracker?.reportDueDate ? `report due ${dateOnly(tracker.reportDueDate)}` : null,
-        `complete seller documents received: ${tracker?.sellerDocumentsComplete ? 'yes' : 'no'}`,
-      ]
-        .filter(Boolean)
-        .join('; ') + '.',
-    ],
-    [
-      'Responsible professional',
-      [
-        `Engagement partner: ${tracker?.engagementPartner || tracker?.teamLeadName || 'not entered'}`,
-        tracker?.accountManagerName ? `Account manager: ${tracker.accountManagerName}` : null,
-        tracker?.corelyticsAccountant ? `Accountant: ${tracker.corelyticsAccountant}` : null,
-      ]
-        .filter(Boolean)
-        .join('. ') + '.',
-    ],
-    [
-      'Reporting periods',
-      `${periods.map((p) => `${p.label} (${monthLabel(p.months[0])} – ${monthLabel(p.months[p.months.length - 1])})`).join('; ')}.${
-        cp.engagement ? ` Cash Proof review period ${monthLabel(cp.engagement.periodStartMonth)} – ${monthLabel(cp.engagement.periodEndMonth)}.` : ''
-      }`,
-    ],
-    [
-      'Scope and intended use',
-      `${tracker?.modulesEngaged || 'Quality of Earnings and Cash Proof'} for ${tracker?.lenderName || tracker?.preparedFor || 'the lender'} on this transaction${
-        tracker?.preparedUnder ? `, prepared under ${tracker.preparedUnder.toLowerCase()}` : ''
-      }. The procedures provide no audit, review, compilation or assurance.`,
-    ],
-    ['Policy reference', SBA_POLICY_REFERENCE],
-    ['Presentation', 'Amounts are U.S. dollars to the cent. "Open" marks an amount the available records cannot yet support.'],
-  ].map(([label, detail]) => ({ cells: [label, detail] }));
+  const entered = (value: string | null | undefined) => value?.trim() || NOT_ENTERED;
+  const optional = (label: string, value: string | null | undefined): Array<[string, string]> => (value?.trim() ? [[label, value.trim()]] : []);
+  const engagementGroups: SbaEngagementGroup[] = [
+    {
+      heading: 'Target and seller',
+      items: [
+        ['Business', input.company.name],
+        ['Address', entered(input.company.address)],
+      ],
+    },
+    {
+      heading: 'Buyer and transaction',
+      items: [
+        ['Engagement type', entered(tracker?.engagementType)],
+        ...optional(
+          'Transaction type',
+          tracker?.transactionType && !(tracker.engagementType || '').toLowerCase().includes(tracker.transactionType.trim().toLowerCase()) ? tracker.transactionType : null,
+        ),
+        ['Proposed borrower', entered(tracker?.proposedBorrower)],
+        ['Business purchase price', entered(tracker?.businessPurchasePrice)],
+        ...optional('Buyer or broker', tracker?.buyerOrBrokerName),
+      ],
+    },
+    {
+      heading: 'Engaging lender',
+      items: [
+        ['Lender', entered(tracker?.lenderName || tracker?.preparedFor)],
+        ['Address', entered(tracker?.lenderAddress)],
+        ...optional('Loan officer', tracker?.loanOfficerName),
+        ['SBA loan number', entered(tracker?.sbaLoanNumber)],
+      ],
+    },
+    {
+      heading: 'Engagement and status',
+      items: [
+        ['Engagement letter date', entered(dateOnly(tracker?.engagementLetterDate ?? null))],
+        ['Report date', monthDayYear(input.reportDate)],
+        ...optional('Report due', dateOnly(tracker?.reportDueDate ?? null)),
+        ['Complete seller documents received', tracker?.sellerDocumentsComplete ? 'Yes' : 'No'],
+      ],
+    },
+    {
+      heading: 'Responsible professionals',
+      items: [
+        ['Engagement partner', entered(tracker?.engagementPartner || tracker?.teamLeadName)],
+        ...optional('Account manager', tracker?.accountManagerName),
+        ...optional('Accountant', tracker?.corelyticsAccountant),
+      ],
+    },
+    {
+      heading: 'Reporting periods',
+      items: [
+        ...periods.map((p): [string, string] => {
+          const range = `${monthLabel(p.months[0])} – ${monthLabel(p.months[p.months.length - 1])}`;
+          const { covered } = books[p.key];
+          if (covered.length === p.months.length) return [p.label, range];
+          if (!covered.length) return [p.label, `${range}. No financial activity recorded in this period.`];
+          const span = covered.length === 1 ? monthLabel(covered[0]) : `${monthLabel(covered[0])} – ${monthLabel(covered[covered.length - 1])}`;
+          return [p.label, `${range}. Financial activity recorded for ${covered.length} of ${p.months.length} months (${span}).`];
+        }),
+        ...optional('Cash Proof review period', cp.engagement ? `${monthLabel(cp.engagement.periodStartMonth)} – ${monthLabel(cp.engagement.periodEndMonth)}` : null),
+      ],
+    },
+    {
+      heading: 'Scope and intended use',
+      items: [
+        ['Services', tracker?.modulesEngaged || 'Quality of Earnings and Cash Proof'],
+        ['Prepared for', `${tracker?.lenderName || tracker?.preparedFor || 'The lender'}, for use on this transaction`],
+        ...optional('Prepared under', tracker?.preparedUnder),
+        ['Assurance', 'None. The procedures provide no audit, review, compilation or assurance.'],
+      ],
+    },
+    { heading: 'Policy reference', items: [['SBA policy', SBA_POLICY_REFERENCE]] },
+    { heading: 'Presentation', items: [['Amounts', 'U.S. dollars to the cent']] },
+  ];
 
   // ---------- 2. Credit summary ----------
   const cashProofStatus = (p: SbaPeriod) => {
@@ -3126,6 +3146,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
         return { cells: [item.label, value.status === 'YES' ? 'Yes' : 'None', value.notes.trim() || NONE] };
       }),
     },
+    engagement: engagementGroups,
     letter,
     periods: periods.map((p) => ({ key: p.key, label: p.label })),
     sections: numberFigures([
@@ -3133,9 +3154,8 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
       { id: 'sba-background', title: '1. Company background and market position', narrative: backgroundNarrative, tables: competitors },
       {
         id: 'sba-1',
-        title: '2. Engagement Summary',
+        title: '2. Glossary and company disclosures',
         tables: [
-          { id: 'engagement', title: 'Engagement', hideTitle: true, columns: ['Engagement item', 'Detail'], numeric: [], rows: engagementRows },
           { id: 'glossary', title: 'Glossary of terms', columns: ['Other terms', 'Definition'], numeric: [], nowrap: [0], rows: GLOSSARY.map(([term, definition]) => ({ cells: [term, definition] })) },
           {
             id: 'disclosures',

@@ -6,6 +6,7 @@ import {
   SBA_QOE_REPORT_TITLE,
   type SbaQoeReport as SbaQoeReportModel,
   type SbaDiscussion,
+  type SbaEngagementGroup,
   type SbaFigure,
   type SbaNarrative,
   type SbaSection,
@@ -32,8 +33,7 @@ const INTRO_ID = 'sba-intro';
 const PORTRAIT_SECTIONS = new Set([LETTER_ID, INTRO_ID, 'sba-1', 'sba-mda', 'sba-quality']);
 const orientationFor = (sectionId: string): WordPageOrientation => (PORTRAIT_SECTIONS.has(sectionId) ? 'portrait' : 'landscape');
 const OPEN_CELL = /^(Open|Pending|Not provided|Not tracked)\b/;
-const COVER_TITLE = 'SBA QoE and Cash Proof Engagement Summary';
-const COVER_FOOTNOTE = 'All amounts are in U.S. dollars to the cent. "Open" marks an amount the available records cannot yet support.';
+const ENGAGEMENT_ID = 'sba-engagement';
 
 const buttonStyle: CSSProperties = { padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff', color: '#334155', fontSize: '12px', fontWeight: 700, cursor: 'pointer' };
 const downloadButtonStyle: CSSProperties = { ...buttonStyle, border: '1px solid #1f70c1', background: '#eff6ff', color: '#1f70c1' };
@@ -92,6 +92,41 @@ function ReportTable({ table, newPage }: { table: SbaTable; newPage: boolean }) 
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/** One line per fact under each heading; empty fields read "Not entered" in amber. */
+function EngagementSummaryTable({ groups }: { groups: SbaEngagementGroup[] }) {
+  const labelStyle: CSSProperties = { padding: '7px 12px', width: '34%', fontSize: '13px', fontWeight: 700, color: '#334155', borderBottom: '1px solid #e2e8f0', verticalAlign: 'top' };
+  const valueStyle: CSSProperties = { padding: '7px 12px', fontSize: '13px', color: '#1e293b', borderBottom: '1px solid #e2e8f0', verticalAlign: 'top' };
+  return (
+    <table style={{ width: '100%', borderCollapse: 'collapse', border: '1px solid #cbd5e1' }}>
+      <tbody>
+        {groups.map((group) => [
+          <tr key={group.heading}>
+            <td colSpan={2} style={{ padding: '8px 12px', background: '#1e3a5f', color: '#ffffff', fontSize: '14px', fontWeight: 700 }}>
+              {group.heading}
+            </td>
+          </tr>,
+          ...group.items.map(([label, value]) => (
+            <tr key={`${group.heading}-${label}`}>
+              <td style={labelStyle}>{label}</td>
+              <td style={{ ...valueStyle, color: value === 'Not entered' ? '#b45309' : valueStyle.color }}>{value}</td>
+            </tr>
+          )),
+        ])}
+      </tbody>
+    </table>
+  );
+}
+
+/** The combined engagement and cover details, shown before the table of contents. */
+function EngagementSummaryView({ groups }: { groups: SbaEngagementGroup[] }) {
+  return (
+    <div style={{ fontFamily: 'Arial, sans-serif', color: '#1e293b', background: '#fff', padding: '8px 12px' }}>
+      <div style={{ color: '#0f172a', fontSize: '20px', fontWeight: 800, margin: '24px 0 14px' }}>Engagement Summary</div>
+      <EngagementSummaryTable groups={groups} />
     </div>
   );
 }
@@ -486,10 +521,11 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
           const wordSection = await elementToWordSection(element, orientationFor(section.id), { heading: section.title, hideHeading: section.id === INTRO_ID });
           sections.push(wordSection);
           if (section.id === INTRO_ID) {
-            // Front matter is [cover, table of contents]; the cover runs on at the end of the Introduction.
-            const [coverPage, ...rest] = await createQoeReportFrontMatter({ ...report.cover, title: COVER_TITLE, footnote: COVER_FOOTNOTE, hideWordmark: true, inline: true, tocSectionsOnly: true });
-            wordSection.blocks.push(...coverPage.blocks);
-            sections.push(...rest.map((tocSection) => ({ ...tocSection, hideHeader: true })));
+            // The Engagement Summary runs on at the end of the Introduction, then the table of contents.
+            const engagementElement = root.querySelector<HTMLElement>(`[data-sba-section="${ENGAGEMENT_ID}"]`);
+            if (engagementElement) wordSection.blocks.push(...(await elementToWordSection(engagementElement, 'portrait')).blocks);
+            const [, ...tocSections] = await createQoeReportFrontMatter({ ...report.cover, hideWordmark: true, inline: true, tocSectionsOnly: true });
+            sections.push(...tocSections.map((tocSection) => ({ ...tocSection, hideHeader: true })));
           }
         }
         const title = fileTitle();
@@ -512,21 +548,6 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [downloadAllIndex === null, report]);
 
-  const cover = report?.cover;
-  const coverRows: Array<[string, string]> = cover
-    ? [
-        ['Report date', cover.reportDate],
-        ['Engagement letter date', cover.engagementLetterDate || '—'],
-        ['SBA loan number', cover.sbaLoanNumber || '—'],
-        ['Complete seller documents received', cover.sellerDocumentsReceived],
-        ['Periods under review', cover.periodsUnderReview || '—'],
-        ['Transaction type', cover.transactionType || '—'],
-        ['Business purchase price', cover.businessPurchasePrice || '—'],
-        ['Prepared under', cover.preparedUnder || '—'],
-        ['Modules engaged', cover.modulesEngaged],
-        ['Engagement partner', cover.engagementPartner || '—'],
-      ]
-    : [];
   const cards: SbaSection[] = report ? [{ id: LETTER_ID, title: LETTER_TITLE, tables: [] }, ...report.sections] : [];
   const previewSection = preview ? cards.find((s) => s.id === preview.sectionId) ?? null : null;
 
@@ -542,7 +563,7 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
         </div>
 
         <div style={{ padding: '52px 12%', background: '#ffffff', borderBottom: '1px solid #cbd5e1' }}>
-          <div style={{ color: '#0f172a', fontSize: '28px', fontWeight: 800, marginBottom: '34px' }}>{COVER_TITLE}</div>
+          <div style={{ color: '#0f172a', fontSize: '28px', fontWeight: 800, marginBottom: '34px' }}>Engagement Summary</div>
           {loading ? (
             <div style={{ fontSize: '14px', color: '#64748b' }}>Building the report…</div>
           ) : loadError ? (
@@ -550,23 +571,8 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
               The report could not be built: {loadError}
             </div>
           ) : (
-            <>
-              <div style={{ display: 'grid', gap: '8px', fontSize: '15px', color: '#1e293b', marginBottom: '28px' }}>
-                <div><strong>Prepared for:</strong> {cover?.preparedFor || '—'}</div>
-                <div><strong>Subject business:</strong> {cover?.subjectBusiness || companyName || '—'}</div>
-                <div><strong>Proposed borrower:</strong> {cover?.proposedBorrower || '—'}</div>
-              </div>
-              <div style={{ border: '1px solid #cbd5e1', borderRadius: '8px', overflow: 'hidden' }}>
-                {coverRows.map(([label, value], index) => (
-                  <div key={label} style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, .8fr) minmax(0, 1.2fr)', borderBottom: index === coverRows.length - 1 ? 0 : '1px solid #e2e8f0' }}>
-                    <div style={{ padding: '10px 12px', background: '#eff6ff', color: '#1e3a5f', fontSize: '13px', fontWeight: 700 }}>{label}</div>
-                    <div style={{ padding: '10px 12px', color: '#1e293b', fontSize: '13px' }}>{value}</div>
-                  </div>
-                ))}
-              </div>
-            </>
+            report && <EngagementSummaryTable groups={report.engagement} />
           )}
-          <div style={{ marginTop: '22px', color: '#475569', fontSize: '12px', fontStyle: 'italic' }}>{COVER_FOOTNOTE}</div>
         </div>
 
         <div style={{ padding: '18px 22px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc', color: '#334155', fontSize: '13px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
@@ -706,6 +712,9 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
 
       {downloadAllIndex !== null && report && (
         <div ref={fullReportRef} aria-hidden="true" style={{ position: 'fixed', left: '-100000px', top: 0, width: '1400px', background: '#ffffff' }}>
+          <div data-sba-section={ENGAGEMENT_ID}>
+            <EngagementSummaryView groups={report.engagement} />
+          </div>
           <div data-sba-section={LETTER_ID}>
             <LetterView letter={report.letter} />
           </div>
