@@ -39,6 +39,8 @@ type Ctx = {
   inCell?: boolean;
   /** Full QoE report: section header boxes are dropped and only explicit headings feed the table of contents. */
   fullReport?: boolean;
+  /** Inside a `data-word-keep="1"` element: every paragraph keeps with the next so the block stays on one page. */
+  keepTogether?: boolean;
 };
 
 type Segment =
@@ -421,6 +423,7 @@ function paragraphFromSegments(segments: Segment[], el: Element | null, ctx: Ctx
       children: runs,
       heading: level === 1 ? D.HeadingLevel.HEADING_1 : D.HeadingLevel.HEADING_2,
       alignment,
+      keepNext: ctx.keepTogether || undefined,
     });
   }
   const bottomBorder = style && !SIDES.slice(0, 3).some((s) => borderFor(style, s)) ? borderFor(style, 'Bottom') : null;
@@ -430,7 +433,7 @@ function paragraphFromSegments(segments: Segment[], el: Element | null, ctx: Ctx
   return new D.Paragraph({
     children: runs,
     alignment,
-    keepNext: titlesChart || undefined,
+    keepNext: titlesChart || ctx.keepTogether || undefined,
     spacing: {
       before: style ? twips(Math.min(px(style.marginTop), 16)) : 0,
       after: style ? twips(Math.max(4, Math.min(px(style.marginBottom) + px(style.paddingBottom), 16))) : 60,
@@ -446,8 +449,8 @@ function paragraphFromSegments(segments: Segment[], el: Element | null, ctx: Ctx
   });
 }
 
-function spacer(D: Docx): Paragraph {
-  return new D.Paragraph({ spacing: { before: 0, after: 80 }, children: [new D.TextRun({ text: '', size: 8 })] });
+function spacer(D: Docx, keepNext?: boolean): Paragraph {
+  return new D.Paragraph({ keepNext: keepNext || undefined, spacing: { before: 0, after: 80 }, children: [new D.TextRun({ text: '', size: 8 })] });
 }
 
 function pageBreak(D: Docx): Paragraph {
@@ -501,7 +504,7 @@ async function layoutTable(el: Element, rows: Element[][], style: CSSStyleDeclar
       );
     }
     const rowHeight = Math.max(...row.map((c) => c.getBoundingClientRect().height));
-    tableRows.push(new D.TableRow({ children: cells, cantSplit: rowHeight < 3 * PX_PER_INCH || undefined }));
+    tableRows.push(new D.TableRow({ children: cells, cantSplit: ctx.keepTogether || rowHeight < 3 * PX_PER_INCH || undefined }));
   }
   return [
     new D.Table({
@@ -511,7 +514,7 @@ async function layoutTable(el: Element, rows: Element[][], style: CSSStyleDeclar
       borders: noBorders(D),
       layout: D.TableLayoutType.AUTOFIT,
     }),
-    spacer(D),
+    spacer(D, ctx.keepTogether),
   ];
 }
 
@@ -547,7 +550,8 @@ async function htmlTable(table: HTMLTableElement, ctx: Ctx): Promise<Block[]> {
   const pxPerTwip = ctx.maxWidthPx / twips(ctx.maxWidthPx);
 
   const rows: TableRow[] = [];
-  for (const tr of htmlRows) {
+  for (const [rowIndex, tr] of htmlRows.entries()) {
+    const rowCtx: Ctx = rowIndex === htmlRows.length - 1 ? { ...ctx, keepTogether: false } : ctx;
     const trStyle = window.getComputedStyle(tr);
     const section = tr.parentElement;
     const sectionStyle = section && section !== table ? window.getComputedStyle(section) : null;
@@ -560,7 +564,7 @@ async function htmlTable(table: HTMLTableElement, ctx: Ctx): Promise<Block[]> {
       const widthTwips = columnWidths.slice(colIndex, colIndex + span).reduce((a, b) => a + b, 0);
       colIndex += span;
       const fill = backgroundHex(tdStyle) || backgroundHex(trStyle) || (sectionStyle ? backgroundHex(sectionStyle) : null);
-      const cellCtx: Ctx = { ...ctx, maxWidthPx: Math.max(40, widthTwips * pxPerTwip - 12), align: undefined, inCell: true, box: undefined };
+      const cellCtx: Ctx = { ...rowCtx, maxWidthPx: Math.max(40, widthTwips * pxPerTwip - 12), align: undefined, inCell: true, box: undefined };
       const pad = (side: string) => twips(Math.min(px(tdStyle.getPropertyValue(`padding-${side}`)), 8));
       cells.push(
         new D.TableCell({
@@ -620,7 +624,8 @@ function isSectionReportHeader(el: Element): boolean {
   return el.children.length >= 2 && !!last && /^\s*Prepared for:/.test(last.textContent || '') && /Generated:/.test(last.textContent || '');
 }
 
-async function walkElement(el: Element, ctx: Ctx): Promise<Block[]> {
+async function walkElement(el: Element, parentCtx: Ctx): Promise<Block[]> {
+  const ctx: Ctx = el.getAttribute('data-word-keep') === '1' ? { ...parentCtx, keepTogether: true } : parentCtx;
   const { D } = ctx;
   if (!isVisible(el)) return [];
   if (ctx.fullReport && isSectionReportHeader(el)) return [];

@@ -26,7 +26,7 @@ export function SbaQoeFigure({ figure }: { figure: SbaFigure }) {
   const hasRight = figure.series.some((s) => s.axis === 'right');
   const manyPoints = figure.points.length > 14;
   return (
-    <div style={{ marginBottom: '18px', breakInside: 'avoid' }}>
+    <div data-word-keep="1" style={{ marginBottom: '18px', breakInside: 'avoid' }}>
       <h3 data-word-heading="2" style={{ fontSize: '15px', fontWeight: 700, color: '#1e3a5f', margin: '0 0 6px' }}>
         {figure.title}
       </h3>

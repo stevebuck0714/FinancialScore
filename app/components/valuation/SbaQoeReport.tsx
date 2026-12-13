@@ -40,7 +40,7 @@ type PreviewMode = 'view' | 'print' | 'download';
 
 function ReportTable({ table, newPage }: { table: SbaTable; newPage: boolean }) {
   return (
-    <div className={newPage ? 'valuation-section-print-page' : undefined} style={{ marginBottom: '18px' }}>
+    <div data-word-keep="1" className={newPage ? 'valuation-section-print-page' : undefined} style={{ marginBottom: '18px', breakInside: 'avoid' }}>
       {!table.hideTitle && (
         <h3 data-word-heading="2" style={{ fontSize: '15px', fontWeight: 700, color: '#1e3a5f', margin: '0 0 6px' }}>
           {table.title}
@@ -191,7 +191,7 @@ function SectionView({ section, selections, showTitle }: { section: SbaSection; 
       ))}
       {figureRows.map((row) =>
         row.length === 2 ? (
-          <div key={row[0].id} style={{ display: 'grid', gridTemplateColumns: 'repeat(2, max-content)', gap: '24px' }}>
+          <div key={row[0].id} data-word-keep="1" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, max-content)', gap: '24px', breakInside: 'avoid' }}>
             {row.map((figure) => (
               <SbaQoeFigure key={figure.id} figure={figure} />
             ))}
