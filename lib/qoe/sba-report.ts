@@ -32,7 +32,38 @@ export type SbaParagraph = { heading: string; text: string };
 export type SbaDiscussion = { title: string; paragraphs: SbaParagraph[] };
 /** Stored narrative text, shown above a section's tables. */
 export type SbaNarrative = { heading: string; segments: BusinessOverviewNarrativeSegment[] };
-export type SbaSection = { id: string; title: string; narrative?: SbaNarrative[]; tables: SbaTable[]; discussion?: SbaDiscussion };
+export type SbaFigureFormat = 'money' | 'percent' | 'days' | 'ratio';
+export type SbaFigureSeries = {
+  key: string;
+  label: string;
+  type: 'bar' | 'line';
+  color: string;
+  axis: 'left' | 'right';
+  /** Bars sharing a stack id are stacked. */
+  stack?: string;
+  /** Layout-only series (the invisible base of a waterfall). */
+  hidden?: boolean;
+};
+export type SbaFigure = {
+  id: string;
+  title: string;
+  /** Half-width figures sit two to a row. */
+  half?: boolean;
+  points: Array<Record<string, string | number | null>>;
+  series: SbaFigureSeries[];
+  leftFormat: SbaFigureFormat;
+  rightFormat?: SbaFigureFormat;
+};
+export type SbaSection = {
+  id: string;
+  title: string;
+  /** Text shown above the tables. Sections without tables show only this. */
+  narrative?: SbaNarrative[];
+  tables: SbaTable[];
+  /** Charts shown after the tables; numbered Figure 1, 2, … across the report. */
+  figures?: SbaFigure[];
+  discussion?: SbaDiscussion;
+};
 /** Same fields as the existing QoE Report cover, so both reports open the same way. */
 export type SbaQoeCover = {
   reportDate: string;
@@ -126,7 +157,9 @@ export type SbaQualityInput = {
   customer: SdeValuationPreviewModel['customerQualityInsights'];
   workingCapital: SdeValuationPreviewModel['workingCapitalInsights'];
   workingCapitalLatest: { dso: number; dio: number; dpo: number } | null;
+  workingCapitalSeries: SdeValuationPreviewModel['workingCapitalSeries'];
   cashFlow: SdeValuationPreviewModel['cashFlowQualityInsights'];
+  cashFlowSeries: SdeValuationPreviewModel['cashFlowQualitySeries'];
   balanceSheet: ReturnType<typeof buildBalanceSheetQuality>;
 };
 
@@ -1548,6 +1581,263 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     if (bq) qualityDiscussion.push({ heading: 'Balance sheet quality', text: balanceSheetSummary(bq, money) });
   }
 
+  // ---------- Figures ----------
+  const NAVY = '#1e3a5f';
+  const BLUE = '#1f70c1';
+  const SKY = '#63a8e8';
+  const GREEN = '#059669';
+  const RED = '#dc2626';
+  const AMBER = '#d97706';
+  const SLATE = '#94a3b8';
+  const axisMonth = (month: string) => {
+    const [y, m] = month.slice(0, 7).split('-').map(Number);
+    return `${MONTH_ABBR[m - 1].replace('.', '')} '${String(y).slice(2)}`;
+  };
+  const r2 = (n: number) => round2(n);
+
+  const bridgeFigure: SbaFigure | null = (() => {
+    const e = earn(ttm);
+    if (!books[ttm.key].complete || !e) return null;
+    const points: SbaFigure['points'] = [{ label: 'Reported EBITDA', base: 0, total: r2(e.ebitda), up: null, down: null }];
+    let running = e.ebitda;
+    for (const r of register) {
+      const v = r.amounts[ttm.key];
+      if (Math.abs(v) < 0.5) continue;
+      points.push(
+        v >= 0
+          ? { label: `${r.id} ${r.label}`, base: r2(running), total: null, up: r2(v), down: null }
+          : { label: `${r.id} ${r.label}`, base: r2(running + v), total: null, up: null, down: r2(-v) },
+      );
+      running += v;
+    }
+    points.push({ label: 'Normalized EBITDA', base: 0, total: r2(running), up: null, down: null });
+    return {
+      id: 'figure-ebitda-bridge',
+      title: `Reported-to-normalized EBITDA, ${ttm.label}`,
+      points,
+      series: [
+        { key: 'base', label: '', type: 'bar', color: 'transparent', axis: 'left', stack: 'w', hidden: true },
+        { key: 'total', label: 'EBITDA', type: 'bar', color: NAVY, axis: 'left', stack: 'w' },
+        { key: 'up', label: 'Increase', type: 'bar', color: GREEN, axis: 'left', stack: 'w' },
+        { key: 'down', label: 'Decrease', type: 'bar', color: RED, axis: 'left', stack: 'w' },
+      ],
+      leftFormat: 'money',
+    };
+  })();
+
+  const monthlyTrendFigure: SbaFigure | null = (() => {
+    const months = Array.from({ length: 36 }, (_, i) => shiftYearMonth(ttmEnd, i - 35)).filter((m) => isActiveMonth(bookMonths[m]));
+    if (months.length < 2) return null;
+    return {
+      id: 'figure-monthly-trend',
+      title: 'Monthly revenue and EBITDA',
+      half: true,
+      points: months.map((m) => {
+        const b = bookMonths[m];
+        return { label: axisMonth(m), revenue: r2(b.revenue), ebitda: r2(b.revenue - b.cogs - b.expense + b.interest + b.depreciationAmortization) };
+      }),
+      series: [
+        { key: 'revenue', label: 'Revenue', type: 'bar', color: SKY, axis: 'left' },
+        { key: 'ebitda', label: 'EBITDA', type: 'line', color: NAVY, axis: 'left' },
+      ],
+      leftFormat: 'money',
+    };
+  })();
+
+  const costMixFigure: SbaFigure | null = (() => {
+    const shown = periods.filter((p) => books[p.key].complete && books[p.key].revenue > 0);
+    if (!shown.length) return null;
+    const share = (p: SbaPeriod, value: number) => r2(ratio(value, books[p.key].revenue) ?? 0);
+    return {
+      id: 'figure-cost-structure',
+      title: 'Cost structure as a percentage of revenue',
+      half: true,
+      points: shown.map((p) => ({
+        label: p.label,
+        cogs: share(p, books[p.key].cogs),
+        payroll: share(p, books[p.key].payroll),
+        rent: share(p, books[p.key].rent),
+        other: share(p, otherOpex(p)),
+        ebitda: share(p, ebitdaFor(p)),
+      })),
+      series: [
+        { key: 'cogs', label: 'Cost of goods sold', type: 'bar', color: NAVY, axis: 'left', stack: 'c' },
+        { key: 'payroll', label: 'Payroll', type: 'bar', color: BLUE, axis: 'left', stack: 'c' },
+        { key: 'rent', label: 'Rent', type: 'bar', color: SKY, axis: 'left', stack: 'c' },
+        { key: 'other', label: 'Other operating expenses', type: 'bar', color: SLATE, axis: 'left', stack: 'c' },
+        { key: 'ebitda', label: 'EBITDA margin', type: 'bar', color: GREEN, axis: 'left', stack: 'c' },
+      ],
+      leftFormat: 'percent',
+    };
+  })();
+
+  const last12 = <T extends { month: string }>(rows: T[] | undefined) => (rows ?? []).slice(-12);
+  const workingCapitalFigure: SbaFigure | null = (() => {
+    const rows = last12(quality?.workingCapitalSeries);
+    if (rows.length < 2) return null;
+    return {
+      id: 'figure-working-capital',
+      title: 'Operating working capital and cash conversion cycle',
+      half: true,
+      points: rows.map((r) => ({ label: axisMonth(r.month), wc: r2(r.operatingWc), ccc: Math.round(r.ccc * 10) / 10 })),
+      series: [
+        { key: 'wc', label: 'Operating working capital', type: 'bar', color: SKY, axis: 'left' },
+        { key: 'ccc', label: 'Cash conversion cycle (days)', type: 'line', color: NAVY, axis: 'right' },
+      ],
+      leftFormat: 'money',
+      rightFormat: 'days',
+    };
+  })();
+  const cashFlowFigure: SbaFigure | null = (() => {
+    const rows = last12(quality?.cashFlowSeries);
+    if (rows.length < 2) return null;
+    return {
+      id: 'figure-cash-flow',
+      title: 'Operating cash flow and EBITDA',
+      half: true,
+      points: rows.map((r) => ({ label: axisMonth(r.month), ocf: r2(r.operatingCashFlow), ebitda: r2(r.ebitda) })),
+      series: [
+        { key: 'ocf', label: 'Operating cash flow', type: 'bar', color: SKY, axis: 'left' },
+        { key: 'ebitda', label: 'EBITDA', type: 'line', color: NAVY, axis: 'left' },
+      ],
+      leftFormat: 'money',
+    };
+  })();
+  const balanceFigure: SbaFigure | null = (() => {
+    const checks = quality?.balanceSheet.checks;
+    const current = last12(checks?.find((c) => c.id === 'current-ratio')?.series);
+    const equity = new Map((checks?.find((c) => c.id === 'equity-ratio')?.series ?? []).map((r) => [r.month, r.value]));
+    if (current.length < 2) return null;
+    return {
+      id: 'figure-balance-sheet',
+      title: 'Current ratio and equity to assets',
+      half: true,
+      points: current.map((r) => ({ label: axisMonth(r.month), currentRatio: Math.round(r.value * 100) / 100, equity: r2(equity.get(r.month) ?? 0) })),
+      series: [
+        { key: 'equity', label: 'Equity / assets', type: 'bar', color: SKY, axis: 'right' },
+        { key: 'currentRatio', label: 'Current ratio', type: 'line', color: NAVY, axis: 'left' },
+      ],
+      leftFormat: 'ratio',
+      rightFormat: 'percent',
+    };
+  })();
+  const customerFigure: SbaFigure | null = (() => {
+    const cqs = quality?.customer;
+    if (!cqs?.hasData) return null;
+    const top5 = new Map(cqs.top5Series.map((r) => [r.month, r.value]));
+    const rows = last12(cqs.top1Series);
+    if (rows.length < 2) return null;
+    return {
+      id: 'figure-customer-concentration',
+      title: 'Customer concentration (trailing twelve months)',
+      half: true,
+      points: rows.map((r) => ({ label: axisMonth(r.month), top1: r2(r.value), top5: r2(top5.get(r.month) ?? 0) })),
+      series: [
+        { key: 'top5', label: 'Top 5 customers', type: 'bar', color: SKY, axis: 'left' },
+        { key: 'top1', label: 'Top customer', type: 'line', color: AMBER, axis: 'left' },
+      ],
+      leftFormat: 'percent',
+    };
+  })();
+  const present = (figures: Array<SbaFigure | null>) => figures.filter((f): f is SbaFigure => !!f);
+
+  // ---------- Introduction ----------
+  const lenderName = tracker?.lenderName || tracker?.preparedFor || 'the lender';
+  const asOf = (() => {
+    const [y, m] = ttmEnd.split('-').map(Number);
+    return monthDayYear(`${ttmEnd}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`);
+  })();
+  const para = (text: string): BusinessOverviewNarrativeSegment => ({ type: 'paragraph', text });
+  const transactionText = tracker?.transactionType || tracker?.engagementType;
+  const introduction: SbaNarrative[] = [
+    {
+      heading: 'Purpose',
+      segments: [
+        para(
+          `The purpose of our quality of earnings engagement is to provide an objective view of the degree to which the earnings of ${input.company.name} are cash or non-cash, recurring or non-recurring, and predictable, and to provide an adjusted earnings metric, earnings before interest, taxes, depreciation and amortization (EBITDA), based on our findings as of ${asOf}.`,
+        ),
+        para(
+          `A quality of earnings report gives ${lenderName} and the other intended users a clear picture of historical earnings and trends by adjusting reported income and EBITDA for non-recurring and non-operating revenue and expense items. The analysis assists the intended users in determining the sustainability and accuracy of the Company's earnings. The engagement also includes a Cash Proof, which tests reported revenue and expenses against bank deposits and disbursements for the review period.`,
+        ),
+        para(
+          'This report provides a narrative explanation of the evidence, procedures and calculations used to arrive at the adjusted earnings metric, together with our observations. Sufficient information is provided to permit the intended users to understand the data, reasoning and analyses underlying the adjusted earnings metric.',
+        ),
+        ...(tracker?.preparedUnder ? [para(`The engagement was performed under ${tracker.preparedUnder}.`)] : []),
+      ],
+    },
+    {
+      heading: 'Intended Users of the Report and Distribution',
+      segments: [
+        para(
+          `This report was prepared for ${lenderName} for the sole purpose of assisting in its evaluation of ${
+            transactionText ? `the proposed ${transactionText.toLowerCase()}` : 'the proposed financing'
+          } involving ${input.company.name}${tracker?.proposedBorrower ? `, with ${tracker.proposedBorrower} as the proposed borrower` : ''}${
+            tracker?.sbaLoanNumber ? ` (SBA loan number ${tracker.sbaLoanNumber})` : ''
+          }.`,
+        ),
+        para(
+          `Distribution of this report is restricted to ${lenderName}, the proposed borrower and the U.S. Small Business Administration. Any other use of this report is unauthorized, and the information it contains should not be relied upon for any other purpose.`,
+        ),
+      ],
+    },
+    { heading: 'Definitions', segments: [para('Section 1 includes a glossary of terms that applies to this engagement.')] },
+    {
+      heading: 'Not an Audit',
+      segments: [
+        para(
+          "A quality of earnings report is different from an audit. The purpose of an audit is to determine whether a company's financial statements present its financial performance and position fairly and in accordance with the applicable accounting standards. The purpose of this engagement is to identify the strengths and weaknesses in the Company's earnings that are likely to be of interest to the lender, the buyer and the seller regarding the ongoing earning power of the business as a going concern. Our procedures provide no audit, review, compilation or other form of assurance.",
+        ),
+      ],
+    },
+    {
+      heading: 'Assumptions and Limiting Conditions',
+      segments: [
+        para(
+          `The analyses and observations in this report are subject to the assumptions and limiting conditions in Exhibit I, the engagement letter${
+            tracker?.engagementLetterDate ? ` dated ${dateOnly(tracker.engagementLetterDate)}` : ''
+          } and those stated elsewhere in this report.`,
+        ),
+      ],
+    },
+    {
+      heading: 'Quality of Earnings Procedure',
+      segments: [
+        para(
+          `We have an established understanding with ${lenderName} to perform a quality of earnings and Cash Proof engagement and to produce this report. Where the available records could not support an amount, the amount is marked "Open" and the limitation is described in the related section.`,
+        ),
+        para(
+          `Our analysis began with the receipt of financial and operating information about the Company, including the general ledger from ${accountingSystemLabel(input.company.accountingSystem)}, bank statements, tax returns and the other documents summarized in Exhibits A and H.`,
+        ),
+        para(
+          "We reviewed this information together with information in the public domain, including the Company's website and the industry sources summarized in Section 5. We also held discussions with the Company's owner and management. These sources, together with the analyses described later in this report, form the basis of our comments on the Company and its industry.",
+        ),
+        para(
+          'We then analyzed this information, calculated adjusted EBITDA and performed the quality of earnings analysis using generally accepted approaches and methods, and tested the books against bank activity through the Cash Proof.',
+        ),
+      ],
+    },
+  ];
+
+  // ---------- Exhibit I ----------
+  const limitingConditions = [
+    "Financial statements, general ledger detail, bank statements, tax returns and other information provided by the Company's management were accepted as accurate and complete without independent verification, except to the extent tested in the Cash Proof (Section 8).",
+    "This report is not an audit, review or compilation, and we express no opinion or other form of assurance on the Company's financial statements.",
+    'The report is valid only for the purpose and intended users stated in the Introduction and may not be used for any other purpose or by any other party without our written consent.',
+    `Amounts are presented as of the dates and for the periods stated. We have no obligation to update the report for events or information that come to our attention after ${monthDayYear(input.reportDate)}.`,
+    'Normalization adjustments reflect our understanding of the Company\'s operations and the supporting evidence available at the report date. Adjustments shown as pending are conditional on receipt of their supporting documentation.',
+    'We assumed that the Company complies with applicable federal, state and local laws and regulations, including tax and environmental requirements, unless stated otherwise in this report.',
+    'We assumed that the Company has no undisclosed liabilities, litigation or contingencies other than those listed in the Company Disclosures in Section 1.',
+    'Industry, market and competitor information in Section 5 was obtained from public sources believed to be reliable but was not independently verified.',
+    "This report is not a valuation of the Company or its assets and does not express an opinion on the purchase price, the loan amount or the borrower's ability to repay.",
+    'Possession of this report does not carry with it the right of publication. No part of this report may be disseminated through advertising, public relations or other media without our prior written consent.',
+  ];
+  const limitingNarrative: SbaNarrative[] = [
+    {
+      heading: 'Assumptions and limiting conditions',
+      segments: limitingConditions.map((text, i): BusinessOverviewNarrativeSegment => ({ type: 'numbered', marker: String(i + 1), text })),
+    },
+  ];
+
   // ---------- 8. Cash Proof ----------
   const revCell = (p: SbaPeriod, fn: (r: RevenueRoll) => string) => {
     const r = revenue[p.key];
@@ -2229,7 +2519,8 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     },
     letter,
     periods: periods.map((p) => ({ key: p.key, label: p.label })),
-    sections: [
+    sections: numberFigures([
+      { id: 'sba-intro', title: 'Introduction', narrative: introduction, tables: [] },
       {
         id: 'sba-1',
         title: '1. Transmittal and engagement',
@@ -2260,6 +2551,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
         id: 'sba-4',
         title: '4. Earnings normalization',
         tables: [normalization],
+        figures: present([bridgeFigure]),
         discussion: { title: 'Discussion of Table 3', paragraphs: normalizationDiscussion },
       },
       { id: 'sba-background', title: '5. Company background and market position', narrative: backgroundNarrative, tables: [competitors] },
@@ -2267,12 +2559,14 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
         id: 'sba-financials',
         title: '6. Financial executive summary',
         tables: [incomeSummary, balanceSummary],
+        figures: present([monthlyTrendFigure, costMixFigure]),
         discussion: { title: 'Discussion of Tables 5 and 6', paragraphs: financialDiscussion },
       },
       {
         id: 'sba-quality',
         title: '7. Quality of earnings indicators',
         tables: [revenueQuality, customerQuality, workingCapitalQuality, cashFlowQuality, balanceSheetQuality],
+        figures: present([workingCapitalFigure, cashFlowFigure, balanceFigure, customerFigure]),
         discussion: { title: 'Discussion of Tables 7 to 11', paragraphs: qualityDiscussion },
       },
       { id: 'sba-5', title: '8. Cash Proof', tables: [receiptsBridge, disbursementsBridge, coverage] },
@@ -2282,8 +2576,16 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
       { id: 'sba-ef', title: 'Exhibits E and F. Receipts and disbursements', tables: [receiptsControls, expenseControls] },
       { id: 'sba-g', title: 'Exhibit G. Exceptions and procedures', tables: [exceptionSummary, matching, exceptionLog] },
       { id: 'sba-h', title: 'Exhibit H. Operating evidence', tables: [operatingEvidence] },
-    ],
+      { id: 'sba-i', title: 'Exhibit I. Assumptions and limiting conditions', narrative: limitingNarrative, tables: [] },
+    ]),
   };
+}
+
+function numberFigures(sections: SbaSection[]): SbaSection[] {
+  let n = 0;
+  return sections.map((section) =>
+    section.figures ? { ...section, figures: section.figures.map((figure) => ({ ...figure, title: `Figure ${(n += 1)}. ${figure.title}` })) } : section,
+  );
 }
 
 function monthDayYear(ymd: string): string {

@@ -28,6 +28,10 @@ async function main() {
         else console.log(`${s.type === 'bullet' ? '• ' : s.type === 'numbered' ? `${s.marker}. ` : s.type === 'heading' ? '## ' : ''}${s.text}`);
       }
     }
+    for (const figure of section.figures ?? []) {
+      console.log(`\n-- ${figure.title}${figure.half ? ' (half width)' : ''}`);
+      for (const point of figure.points) console.log(JSON.stringify(point));
+    }
     if (section.discussion) {
       console.log(`\n-- ${section.discussion.title}`);
       for (const p of section.discussion.paragraphs) console.log(`${p.heading}. ${p.text}\n`);

@@ -201,7 +201,9 @@ function qualityInput(
     customer: model.customerQualityInsights,
     workingCapital: model.workingCapitalInsights,
     workingCapitalLatest: wcLatest ? { dso: wcLatest.dso, dio: wcLatest.dio, dpo: wcLatest.dpo } : null,
+    workingCapitalSeries: model.workingCapitalSeries,
     cashFlow: model.cashFlowQualityInsights,
+    cashFlowSeries: model.cashFlowQualitySeries,
     balanceSheet: buildBalanceSheetQuality(monthly),
   };
 }

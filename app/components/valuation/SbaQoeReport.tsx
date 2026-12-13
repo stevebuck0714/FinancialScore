@@ -5,6 +5,7 @@ import { formatEstDateLabel } from '@/lib/time/eastern';
 import {
   SBA_QOE_REPORT_TITLE,
   type SbaQoeReport as SbaQoeReportModel,
+  type SbaFigure,
   type SbaNarrative,
   type SbaSection,
   type SbaTable,
@@ -19,10 +20,11 @@ import {
   type WordPageOrientation,
   type WordSection,
 } from '@/lib/valuation/exportValuationWord';
+import { SbaQoeFigure } from './SbaQoeFigure';
 
 const LETTER_ID = 'sba-letter';
 const LETTER_TITLE = 'Transmittal Letter';
-const PORTRAIT_SECTIONS = new Set([LETTER_ID, 'sba-1']);
+const PORTRAIT_SECTIONS = new Set([LETTER_ID, 'sba-intro', 'sba-1']);
 const orientationFor = (sectionId: string): WordPageOrientation => (PORTRAIT_SECTIONS.has(sectionId) ? 'portrait' : 'landscape');
 const OPEN_CELL = /^(Open|Pending|Not provided|Not tracked)\b/;
 const COVER_FOOTNOTE = 'All amounts are in U.S. dollars to the cent. "Open" marks an amount the available records cannot yet support.';
@@ -156,6 +158,15 @@ function NarrativeView({ narrative }: { narrative: SbaNarrative }) {
 
 function SectionView({ section, selections, showTitle }: { section: SbaSection; selections: Record<string, boolean>; showTitle: boolean }) {
   const tables = section.tables.filter((table) => selections[table.id] !== false);
+  const figures = (section.figures ?? []).filter((figure) => selections[figure.id] !== false);
+  const hasContent = tables.length > 0 || figures.length > 0;
+  const showNarrative = section.tables.length === 0 || hasContent;
+  const figureRows: SbaFigure[][] = [];
+  for (const figure of figures) {
+    const last = figureRows[figureRows.length - 1];
+    if (figure.half && last?.length === 1 && last[0].half) last.push(figure);
+    else figureRows.push([figure]);
+  }
   return (
     <div style={{ fontFamily: 'Arial, sans-serif', color: '#1e293b', background: '#fff', padding: '8px 12px' }}>
       {showTitle && (
@@ -163,9 +174,23 @@ function SectionView({ section, selections, showTitle }: { section: SbaSection; 
           {section.title}
         </h2>
       )}
-      {tables.length > 0 && section.narrative?.map((narrative) => <NarrativeView key={narrative.heading} narrative={narrative} />)}
-      {tables.length ? tables.map((table, index) => <ReportTable key={table.id} table={table} newPage={!!table.newPage && index > 0} />) : <p style={{ fontSize: '13px', color: '#64748b' }}>No reports selected.</p>}
-      {tables.length > 0 && section.discussion && section.discussion.paragraphs.length > 0 && (
+      {showNarrative && section.narrative?.map((narrative) => <NarrativeView key={narrative.heading} narrative={narrative} />)}
+      {tables.map((table, index) => (
+        <ReportTable key={table.id} table={table} newPage={!!table.newPage && index > 0} />
+      ))}
+      {figureRows.map((row) =>
+        row.length === 2 ? (
+          <div key={row[0].id} style={{ display: 'grid', gridTemplateColumns: 'repeat(2, max-content)', gap: '24px' }}>
+            {row.map((figure) => (
+              <SbaQoeFigure key={figure.id} figure={figure} />
+            ))}
+          </div>
+        ) : (
+          <SbaQoeFigure key={row[0].id} figure={row[0]} />
+        ),
+      )}
+      {!showNarrative && !hasContent && <p style={{ fontSize: '13px', color: '#64748b' }}>No reports selected.</p>}
+      {hasContent && section.discussion && section.discussion.paragraphs.length > 0 && (
         <div style={{ marginTop: '4px' }}>
           <h3 data-word-heading="2" style={{ fontSize: '15px', fontWeight: 700, color: '#1e3a5f', margin: '0 0 8px' }}>
             {section.discussion.title}
@@ -504,7 +529,7 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                 <div style={{ fontSize: '16px', fontWeight: 800, color: '#1e293b' }}>{section.title}</div>
                 <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                  {section.tables.length > 1 && (
+                  {section.tables.length + (section.figures?.length ?? 0) > 1 && (
                     <button onClick={() => setExpanded((prev) => ({ ...prev, [section.id]: !prev[section.id] }))} style={buttonStyle}>
                       {expanded[section.id] ? 'Collapse' : 'Expand'}
                     </button>
@@ -525,7 +550,7 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
                 <div style={{ marginTop: '10px', display: 'grid', gap: '10px' }}>
                   <div style={{ fontSize: '13px', color: '#64748b' }}>Select Reports</div>
                   <div style={{ display: 'grid', gap: '8px' }}>
-                    {section.tables.map((table, index) => (
+                    {[...section.tables, ...(section.figures ?? [])].map((table, index) => (
                       <label key={table.id} style={{ display: 'grid', gridTemplateColumns: '26px 1fr', gap: '10px', alignItems: 'start', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '8px 10px' }}>
                         <input
                           type="checkbox"
