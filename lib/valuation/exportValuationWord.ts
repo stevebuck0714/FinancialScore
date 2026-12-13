@@ -682,7 +682,7 @@ async function walkElement(el: Element, parentCtx: Ctx): Promise<Block[]> {
       const paragraph = await labelValueParagraph(el, rows[0][0], rows[0][1], innerCtx);
       blocks = paragraph ? [paragraph] : [];
     } else if (rows && rows.some((r) => r.length > 1)) {
-      blocks = children.some(containsChart)
+      blocks = children.some(containsChart) && el.getAttribute('data-word-columns') !== '1'
         ? (await Promise.all(children.map((child) => walkElement(child, innerCtx)))).flat()
         : await layoutTable(el, rows, style, { ...innerCtx, box: undefined });
     } else {

@@ -24,17 +24,19 @@ function axisFormatter(format: SbaFigureFormat) {
 export function SbaQoeFigure({ figure }: { figure: SbaFigure }) {
   const size = figure.half ? HALF : FULL;
   const hasRight = figure.series.some((s) => s.axis === 'right');
-  const manyPoints = figure.points.length > 14;
+  const manyPoints = figure.points.length > (figure.half ? 6 : 14);
   return (
     <div data-word-keep="1" style={{ marginBottom: '18px', breakInside: 'avoid' }}>
       <h3 data-word-heading="2" style={{ fontSize: '15px', fontWeight: 700, color: '#1e3a5f', margin: '0 0 6px' }}>
         {figure.title}
       </h3>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 14px', fontSize: '12px', color: '#334155', margin: '0 0 4px', maxWidth: `${size.width}px` }}>
+      {/* Inline spans, not flex: the Word export turns a two-item flex row into a label and a right-tabbed value. */}
+      <div style={{ fontSize: '12px', color: '#334155', margin: '0 0 4px', maxWidth: `${size.width}px`, lineHeight: 1.6 }}>
         {figure.series
           .filter((s) => !s.hidden)
-          .map((s) => (
+          .map((s, index) => (
             <span key={s.key} style={{ whiteSpace: 'nowrap' }}>
+              {index > 0 && <span style={{ whiteSpace: 'pre' }}>{'    '}</span>}
               <span style={{ color: s.color, fontWeight: 700 }}>{s.type === 'line' ? '—' : '■'}</span> {s.label}
             </span>
           ))}

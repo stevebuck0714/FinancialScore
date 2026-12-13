@@ -191,7 +191,7 @@ function SectionView({ section, selections, showTitle }: { section: SbaSection; 
       ))}
       {figureRows.map((row) =>
         row.length === 2 ? (
-          <div key={row[0].id} data-word-keep="1" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, max-content)', gap: '24px', breakInside: 'avoid' }}>
+          <div key={row[0].id} data-word-keep="1" data-word-columns="1" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, max-content)', gap: '24px', breakInside: 'avoid' }}>
             {row.map((figure) => (
               <SbaQoeFigure key={figure.id} figure={figure} />
             ))}
