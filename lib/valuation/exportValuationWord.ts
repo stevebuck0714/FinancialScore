@@ -718,6 +718,8 @@ export type QoeReportCover = {
   footnote?: string;
   /** Leaves out the "Corelytics" wordmark above the title. */
   hideWordmark?: boolean;
+  /** Puts the cover details on the same page, below the table of contents, instead of on their own page before it. */
+  afterTableOfContents?: boolean;
 };
 
 function coverValue(value: string): string {
@@ -759,32 +761,31 @@ export async function createQoeReportFrontMatter(cover: QoeReportCover): Promise
     ],
   });
 
+  const tocBlocks = [
+    new D.Paragraph({ keepNext: true, keepLines: true, spacing: { after: 260 }, children: [new D.TextRun({ text: 'Table of Contents', bold: true, size: 30, color: '0F172A' })] }),
+    new D.TableOfContents('Quality of Earnings Report', {
+      hyperlink: true,
+      headingStyleRange: '1-2',
+      rightTabStop: 9000,
+    }),
+  ];
+  const titleSpacingBefore = cover.afterTableOfContents ? 480 : cover.hideWordmark ? 1800 : 0;
+  const coverBlocks = [
+    ...(cover.hideWordmark
+      ? []
+      : [new D.Paragraph({ alignment: D.AlignmentType.LEFT, spacing: { before: 1800, after: 160 }, children: [new D.TextRun({ text: 'Corelytics', bold: true, size: 53, color: '1F70C1' })] })]),
+    new D.Paragraph({ alignment: D.AlignmentType.LEFT, keepNext: true, spacing: { before: titleSpacingBefore, after: 440 }, children: [new D.TextRun({ text: cover.title || 'Quality of Earnings Report with Cash Proof', bold: true, size: 28, color: '0F172A' })] }),
+    new D.Paragraph({ keepNext: true, spacing: { after: 100 }, children: [new D.TextRun({ text: 'Prepared for: ', bold: true, size: 20 }), new D.TextRun({ text: coverValue(cover.preparedFor), size: 20 })] }),
+    new D.Paragraph({ keepNext: true, spacing: { after: 100 }, children: [new D.TextRun({ text: 'Subject business: ', bold: true, size: 20 }), new D.TextRun({ text: coverValue(cover.subjectBusiness), size: 20 })] }),
+    new D.Paragraph({ keepNext: true, spacing: { after: 340 }, children: [new D.TextRun({ text: 'Proposed borrower: ', bold: true, size: 20 }), new D.TextRun({ text: coverValue(cover.proposedBorrower), size: 20 })] }),
+    table,
+    new D.Paragraph({ spacing: { before: 280 }, children: [new D.TextRun({ text: cover.footnote || 'All amounts are in U.S. dollars. Schedules in this report are presented to the nearest thousand dollars.', italics: true, size: 18, color: '475569' })] }),
+  ];
+
+  if (cover.afterTableOfContents) return [{ orientation: 'portrait', blocks: [...tocBlocks, ...coverBlocks] }];
   return [
-    {
-      orientation: 'portrait',
-      blocks: [
-        ...(cover.hideWordmark
-          ? []
-          : [new D.Paragraph({ alignment: D.AlignmentType.LEFT, spacing: { before: 1800, after: 160 }, children: [new D.TextRun({ text: 'Corelytics', bold: true, size: 53, color: '1F70C1' })] })]),
-        new D.Paragraph({ alignment: D.AlignmentType.LEFT, spacing: { before: cover.hideWordmark ? 1800 : 0, after: 440 }, children: [new D.TextRun({ text: cover.title || 'Quality of Earnings Report with Cash Proof', bold: true, size: 28, color: '0F172A' })] }),
-        new D.Paragraph({ spacing: { after: 100 }, children: [new D.TextRun({ text: 'Prepared for: ', bold: true, size: 20 }), new D.TextRun({ text: coverValue(cover.preparedFor), size: 20 })] }),
-        new D.Paragraph({ spacing: { after: 100 }, children: [new D.TextRun({ text: 'Subject business: ', bold: true, size: 20 }), new D.TextRun({ text: coverValue(cover.subjectBusiness), size: 20 })] }),
-        new D.Paragraph({ spacing: { after: 340 }, children: [new D.TextRun({ text: 'Proposed borrower: ', bold: true, size: 20 }), new D.TextRun({ text: coverValue(cover.proposedBorrower), size: 20 })] }),
-        table,
-        new D.Paragraph({ spacing: { before: 280 }, children: [new D.TextRun({ text: cover.footnote || 'All amounts are in U.S. dollars. Schedules in this report are presented to the nearest thousand dollars.', italics: true, size: 18, color: '475569' })] }),
-      ],
-    },
-    {
-      orientation: 'portrait',
-      blocks: [
-        new D.Paragraph({ keepNext: true, keepLines: true, spacing: { after: 260 }, children: [new D.TextRun({ text: 'Table of Contents', bold: true, size: 30, color: '0F172A' })] }),
-        new D.TableOfContents('Quality of Earnings Report', {
-          hyperlink: true,
-          headingStyleRange: '1-2',
-          rightTabStop: 9000,
-        }),
-      ],
-    },
+    { orientation: 'portrait', blocks: coverBlocks },
+    { orientation: 'portrait', blocks: tocBlocks },
   ];
 }
 

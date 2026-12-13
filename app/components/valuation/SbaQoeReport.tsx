@@ -442,7 +442,7 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
             sections.push(await elementToWordSection(element, orientationFor(section.id), { heading: section.title, hideHeading: section.id === INTRO_ID }));
           }
           if (section.id === INTRO_ID) {
-            sections.push(...(await createQoeReportFrontMatter({ ...report.cover, title: COVER_TITLE, footnote: COVER_FOOTNOTE, hideWordmark: true })));
+            sections.push(...(await createQoeReportFrontMatter({ ...report.cover, title: COVER_TITLE, footnote: COVER_FOOTNOTE, hideWordmark: true, afterTableOfContents: true })));
           }
         }
         const title = fileTitle();
