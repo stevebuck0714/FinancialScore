@@ -24,6 +24,8 @@ export type SbaTable = {
   numeric: number[];
   /** Text columns that must stay on one line. Numeric columns never wrap. */
   nowrap?: number[];
+  /** Fixed column widths (e.g. `'30%'`), one per column; otherwise columns size to their content. */
+  widths?: string[];
   /** Starts the table on a new page in print and Word. */
   newPage?: boolean;
   /** The title labels the table's checkbox only; the section heading already names it. */
@@ -252,6 +254,7 @@ export type SbaQoeReportInput = {
 const OPEN = 'Open';
 const NONE = '—';
 const NOT_ENTERED = 'Not entered';
+const DISCLOSURE_WIDTHS = ['32%', '8%', '60%'];
 const MONTH_ABBR = ['Jan.', 'Feb.', 'Mar.', 'Apr.', 'May', 'June', 'July', 'Aug.', 'Sept.', 'Oct.', 'Nov.', 'Dec.'];
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -3141,6 +3144,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
       columns: ['Disclosure', 'Status', 'Explanation'],
       numeric: [],
       nowrap: [1],
+      widths: DISCLOSURE_WIDTHS,
       rows: DISCLOSURE_ITEMS.map((item) => {
         const value = normalizeDisclosureValue(input.disclosures[item.key]);
         return { cells: [item.label, value.status === 'YES' ? 'Yes' : 'None', value.notes.trim() || NONE] };
@@ -3163,6 +3167,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
             columns: ['Disclosure', 'Status', 'Explanation'],
             numeric: [],
             nowrap: [1],
+            widths: DISCLOSURE_WIDTHS,
             rows: DISCLOSURE_ITEMS.map((item) => {
               const value = normalizeDisclosureValue(input.disclosures[item.key]);
               return { cells: [item.label, value.status === 'YES' ? 'Yes' : 'None', value.notes.trim() || NONE] };

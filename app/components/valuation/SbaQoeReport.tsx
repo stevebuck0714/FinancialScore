@@ -50,7 +50,14 @@ function ReportTable({ table, newPage }: { table: SbaTable; newPage: boolean }) 
           {table.title}
         </h3>
       )}
-      <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: table.widths ? 'fixed' : 'auto' }}>
+        {table.widths && (
+          <colgroup>
+            {table.widths.map((width, index) => (
+              <col key={index} style={{ width }} />
+            ))}
+          </colgroup>
+        )}
         <thead>
           <tr>
             {table.columns.map((column, index) => (
