@@ -2268,6 +2268,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
   const receiptsBridge: SbaTable = {
     id: 'table-4',
     title: 'Table 12. Cash Proof receipts-to-revenue bridge',
+    newPage: true,
     columns: ['Line item', ...periodHeaders, 'Source / disposition'],
     numeric: numericPeriodColumns,
     rows: [
@@ -2358,6 +2359,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
   const disbursementsBridge: SbaTable = {
     id: 'table-5',
     title: 'Table 13. Cash Proof disbursements-to-expenses bridge',
+    newPage: true,
     columns: ['Line item', ...periodHeaders, 'Source / disposition'],
     numeric: numericPeriodColumns,
     rows: [
