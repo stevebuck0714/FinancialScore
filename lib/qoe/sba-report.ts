@@ -232,6 +232,8 @@ export type SbaQoeReportInput = {
   cashProof: CashProofState;
   marketContext: SbaMarketContext | null;
   quality: SbaQualityInput | null;
+  /** Industry benchmark five-year values keyed by metric name (e.g. "Current Ratio", "Days' Inventory"). */
+  industryBenchmarks: Record<string, number>;
 };
 
 const OPEN = 'Open';
@@ -981,7 +983,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
         status === 'Reconciled'
           ? 'The proof of cash for the TTM reconciles to the books.'
           : status === 'Explained'
-            ? 'The proof of cash for the TTM reconciles to the books, with the remaining differences explained in Section 8.'
+            ? 'The proof of cash for the TTM reconciles to the books, with the remaining differences explained in Section 9.'
             : 'The proof of cash for the TTM is in progress.';
       const sampled = samplesIn(ttm);
       const tied = sampled.filter((s) => s.status === 'TIED' || s.status === 'CLEARED').length;
@@ -1092,7 +1094,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     }
     if (books[ttm.key].complete) {
       const b = books[ttm.key];
-      let text = `Tax returns cover fiscal years only, so TTM revenue of ${money(b.revenue)} is tested against bank deposits in the Cash Proof in Section 8.`;
+      let text = `Tax returns cover fiscal years only, so TTM revenue of ${money(b.revenue)} is tested against bank deposits in the Cash Proof in Section 9.`;
       const latestFy = [...fiscal].reverse().find((p) => books[p.key].complete);
       const pretaxParts = [latestFy && `${money(books[latestFy.key].pretax)} for ${latestFy.label}`, `${money(b.pretax)} for the TTM`].filter(Boolean);
       text += ` The books report pretax income of ${joinAnd(pretaxParts as string[])}`;
@@ -1562,6 +1564,243 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
       if (end.equity < 0) balanceFindings.push(`Equity is negative at ${money(end.equity)}.`);
     }
   }
+  // ---------- 3. Management discussion and analysis ----------
+  const mdaNarrative: SbaNarrative[] = [];
+  {
+    const text = (value: string): BusinessOverviewNarrativeSegment => ({ type: 'paragraph', text: value });
+    const item = (value: string): BusinessOverviewNarrativeSegment => ({ type: 'bullet', text: value });
+    const bench = input.industryBenchmarks;
+    const full = periods.filter((p) => books[p.key].complete);
+    const missing = periods.filter((p) => !books[p.key].complete);
+    const name = (p: SbaPeriod) => (p.kind === 'TTM' ? `the twelve months ended ${longMonth(ttmEnd)}` : p.label);
+    const short = (p: SbaPeriod) => (p.kind === 'TTM' ? 'the TTM' : p.label);
+    const share = (value: number, p: SbaPeriod) => ratio(value, books[p.key].revenue) ?? 0;
+    const growth = (from: number, to: number) => ratio(to - from, from);
+    const costs = (p: SbaPeriod) => books[p.key].revenue - netIncomeFor(p);
+    const grows = (value: number | null, up = 'grew', down = 'declined') => (value === null ? 'changed' : `${value >= 0 ? up : down} ${pct(Math.abs(value))}`);
+    const strengths: string[] = [];
+    const concerns: string[] = [];
+
+    // Overview
+    const overview: BusinessOverviewNarrativeSegment[] = [
+      text(`This discussion covers the three periods presented in this report: ${joinAnd(periods.map((p) => p.label))}. It explains how results, financial position and cash flow changed across those periods.`),
+    ];
+    if (full.length) {
+      const list = (fn: (p: SbaPeriod) => number) => joinAnd(full.map((p) => `${money(fn(p))} ${p.kind === 'TTM' ? 'for the TTM' : `in ${p.label}`}`));
+      overview.push(
+        text(
+          `Net revenue was ${list((p) => books[p.key].revenue)}. Reported EBITDA was ${list(ebitdaFor)}, and net income was ${list(netIncomeFor)}.`,
+        ),
+      );
+    }
+    if (missing.length) {
+      overview.push(
+        text(
+          `The books for ${joinAnd(missing.map((p) => p.label))} are incomplete, so ${missing.length === 1 ? 'that period is' : 'those periods are'} not compared for results of operations; ${
+            missing.length === 1 ? 'its' : 'their'
+          } period-end balance sheet is used where available.`,
+        ),
+      );
+      concerns.push(`Books for ${joinAnd(missing.map((p) => p.label))} are incomplete, which limits the trend analysis to ${full.length} period${full.length === 1 ? '' : 's'}.`);
+    }
+    mdaNarrative.push({ heading: 'Overview', segments: overview });
+
+    // Results of operations
+    const results: BusinessOverviewNarrativeSegment[] = [];
+    for (let i = 1; i < full.length; i += 1) {
+      const a = full[i - 1];
+      const b = full[i];
+      const revenueGrowth = growth(books[a.key].revenue, books[b.key].revenue);
+      const costGrowth = growth(costs(a), costs(b));
+      const netFrom = share(netIncomeFor(a), a);
+      const netTo = share(netIncomeFor(b), b);
+      let sentence = `From ${a.label} to ${short(b)}, net revenue ${grows(revenueGrowth)} while total costs and expenses ${grows(costGrowth)}`;
+      if (revenueGrowth !== null && costGrowth !== null) {
+        sentence +=
+          costGrowth < revenueGrowth
+            ? ', so costs grew more slowly than revenue'
+            : costGrowth > revenueGrowth + 5
+              ? ', so costs outpaced revenue'
+              : ', broadly in line with revenue';
+      }
+      sentence += ` and the net margin ${marginChange(netFrom, netTo) === 'held' ? `held at ${pct(netTo)}` : `${netTo > netFrom ? 'improved' : 'narrowed'} from ${pct(netFrom)} to ${pct(netTo)}`}.`;
+      results.push(text(sentence));
+      if (revenueGrowth !== null && revenueGrowth >= 5) strengths.push(`Net revenue grew ${pct(revenueGrowth)} from ${a.label} to ${short(b)}.`);
+      if (revenueGrowth !== null && revenueGrowth < 0) concerns.push(`Net revenue declined ${pct(Math.abs(revenueGrowth))} from ${a.label} to ${short(b)}.`);
+      if (revenueGrowth !== null && costGrowth !== null && costGrowth > revenueGrowth + 5) {
+        concerns.push(`Total costs and expenses grew ${pct(costGrowth)} against revenue growth of ${pct(revenueGrowth)} from ${a.label} to ${short(b)}.`);
+      }
+      const gmFrom = share(books[a.key].grossProfit, a);
+      const gmTo = share(books[b.key].grossProfit, b);
+      if (gmTo - gmFrom <= -1) concerns.push(`Gross margin narrowed ${(gmFrom - gmTo).toFixed(1)} points to ${pct(gmTo)} from ${a.label} to ${short(b)}.`);
+      const emFrom = share(ebitdaFor(a), a);
+      const emTo = share(ebitdaFor(b), b);
+      if (emTo - emFrom >= 1) strengths.push(`The EBITDA margin widened from ${pct(emFrom)} to ${pct(emTo)} from ${a.label} to ${short(b)}.`);
+    }
+    if (full.length) {
+      const margins = (label: string, fn: (p: SbaPeriod) => number, benchKey: string) => {
+        const values = joinAnd(full.map((p) => `${pct(share(fn(p), p))} ${p.kind === 'TTM' ? 'for the TTM' : `in ${p.label}`}`));
+        const industry = bench[benchKey];
+        return `${label} was ${values}${industry !== undefined ? `, against an industry benchmark of ${pct(industry)}` : ''}.`;
+      };
+      results.push(text(`${margins('Gross margin', (p) => books[p.key].grossProfit, 'Gross Profit')} ${margins('The EBITDA margin', ebitdaFor, 'EBITDA/Revenue')}`));
+    } else {
+      results.push(text('No period has complete books, so results of operations cannot be compared.'));
+    }
+    mdaNarrative.push({ heading: 'Results of operations', segments: results });
+
+    // Financial ratios
+    const latestPeriod = periods[periods.length - 1];
+    type RatioRow = { label: string; key?: string; digits: number; unit: 'x' | 'days' | '%'; higherIsBetter?: boolean; value: (p: SbaPeriod, b: SbaBookMonth) => number | null };
+    const days = (part: number, flow: number, p: SbaPeriod) => (books[p.key].complete && flow > 0 ? (part / flow) * 365 : null);
+    const ratioRows: RatioRow[] = [
+      { label: 'Current ratio', key: 'Current Ratio', digits: 2, unit: 'x', higherIsBetter: true, value: (_p, b) => currentRatioOf(b) },
+      {
+        label: 'Quick ratio',
+        key: 'Quick Ratio',
+        digits: 2,
+        unit: 'x',
+        higherIsBetter: true,
+        value: (_p, b) => (b.currentLiabilities > 0 ? (b.currentAssets - b.inventory) / b.currentLiabilities : null),
+      },
+      { label: 'Total liabilities to equity', digits: 2, unit: 'x', value: (_p, b) => (b.equity > 0 ? b.totalLiabilities / b.equity : null) },
+      { label: "Days' receivables", key: "Days' Receivables", digits: 0, unit: 'days', higherIsBetter: false, value: (p, b) => days(b.receivables, books[p.key].revenue, p) },
+      { label: "Days' inventory", key: "Days' Inventory", digits: 0, unit: 'days', higherIsBetter: false, value: (p, b) => days(b.inventory, books[p.key].cogs, p) },
+      { label: "Days' payables", key: "Days' Payables", digits: 0, unit: 'days', value: (p, b) => days(b.payables, books[p.key].cogs, p) },
+      {
+        label: 'Interest coverage (EBIT / interest)',
+        key: 'Interest Coverage',
+        digits: 1,
+        unit: 'x',
+        higherIsBetter: true,
+        value: (p) => (books[p.key].complete && books[p.key].interest > 0 ? (netIncomeFor(p) + books[p.key].interest) / books[p.key].interest : null),
+      },
+      { label: 'Return on assets', digits: 1, unit: '%', value: (p, b) => (books[p.key].complete && b.totalAssets > 0 ? (netIncomeFor(p) / b.totalAssets) * 100 : null) },
+      { label: 'Return on equity', digits: 1, unit: '%', value: (p, b) => (books[p.key].complete && b.equity > 0 ? (netIncomeFor(p) / b.equity) * 100 : null) },
+    ];
+    const show = (row: RatioRow, value: number | null | undefined) =>
+      value === null || value === undefined ? NONE : row.unit === '%' ? pct(value, row.digits) : `${value.toFixed(row.digits)}${row.unit === 'x' ? 'x' : ' days'}`;
+    const grid: string[][] = [
+      ['Ratio', ...periods.map((p) => `${monthLabel(periodEnd(p))}`), 'Industry benchmark'],
+      ...ratioRows.map((row) => [
+        row.label,
+        ...periods.map((p) => {
+          const b = balanceAt(p);
+          return b ? show(row, row.value(p, b)) : NONE;
+        }),
+        row.key && bench[row.key] !== undefined ? show(row, bench[row.key]) : NONE,
+      ]),
+    ];
+    const ratioComments: string[] = [];
+    const endBalance = balanceAt(latestPeriod);
+    if (endBalance) {
+      for (const row of ratioRows) {
+        if (!row.key || row.higherIsBetter === undefined || bench[row.key] === undefined || bench[row.key] === 0) continue;
+        const actual = row.value(latestPeriod, endBalance);
+        if (actual === null || actual === 0) continue;
+        const diff = (actual / bench[row.key] - 1) * 100;
+        if (Math.abs(diff) < 20) continue;
+        const favorable = row.higherIsBetter ? diff > 0 : diff < 0;
+        ratioComments.push(
+          `${capitalize(row.label.replace(/ \(.*\)$/, ''))} of ${show(row, actual)} is ${Math.abs(diff).toFixed(0)}% ${diff > 0 ? 'above' : 'below'} the industry benchmark of ${show(row, bench[row.key])}, ${
+            favorable ? 'a favorable result' : 'which warrants attention'
+          }.`,
+        );
+        (favorable ? strengths : concerns).push(
+          `${capitalize(row.label.replace(/ \(.*\)$/, ''))} of ${show(row, actual)} is ${diff > 0 ? 'above' : 'below'} the industry benchmark of ${show(row, bench[row.key])}.`,
+        );
+      }
+    }
+    mdaNarrative.push({
+      heading: 'Financial ratios',
+      segments: [
+        text(
+          `The ratios below are measured at each period end${Object.keys(bench).length ? ' and compared with industry benchmarks for companies of similar asset size in the same industry' : ''}. Activity ratios use the full period's revenue or cost of goods sold, so they are not shown for periods with incomplete books.`,
+        ),
+        { type: 'table', rows: grid },
+        ...(ratioComments.length
+          ? [text(ratioComments.join(' '))]
+          : Object.keys(bench).length
+            ? [text('The latest ratios are within 20% of the industry benchmarks.')]
+            : []),
+      ],
+    });
+
+    // Liquidity and working capital
+    const liquidity: BusinessOverviewNarrativeSegment[] = [];
+    const ends = periods.map((p) => ({ p, b: balanceAt(p) })).filter((e): e is { p: SbaPeriod; b: SbaBookMonth } => !!e.b);
+    if (ends.length) {
+      liquidity.push(
+        text(
+          `Net working capital was ${joinAnd(ends.map(({ p, b }) => `${money(netWorkingCapital(b))} at ${longMonth(periodEnd(p))}`))}, and cash was ${joinAnd(
+            ends.map(({ b }) => money(b.cash)),
+          )} at the same dates.`,
+        ),
+      );
+      const first = ends[0];
+      const last = ends[ends.length - 1];
+      if (first !== last) {
+        const moved = (label: string, from: number, to: number) =>
+          Math.abs(to - from) >= 0.5 ? `${label} ${to >= from ? 'rose' : 'fell'} from ${money(from)} to ${money(to)}` : null;
+        const parts = [
+          moved('inventory', first.b.inventory, last.b.inventory),
+          moved('receivables', first.b.receivables, last.b.receivables),
+          moved('payables', first.b.payables, last.b.payables),
+        ].filter((part): part is string => !!part);
+        if (parts.length) liquidity.push(text(`Between ${longMonth(periodEnd(first.p))} and ${longMonth(periodEnd(last.p))}, ${joinAnd(parts)}.`));
+      }
+      const gap = last.b.totalAssets - last.b.totalLiabilities - last.b.equity;
+      if (last.b.totalAssets > 0 && Math.abs(gap) / last.b.totalAssets >= 0.01) {
+        liquidity.push(
+          text(
+            `At ${longMonth(periodEnd(last.p))}, total assets differ from liabilities plus equity by ${money(Math.abs(gap))}, so balance sheet ratios should be read with care until the balance sheet is reconciled.`,
+          ),
+        );
+        concerns.push(`The balance sheet at ${longMonth(periodEnd(last.p))} does not balance by ${money(Math.abs(gap))}.`);
+      }
+      if (last.b.debt < 0.5) strengths.push('The balance sheet carries no lines of credit or long-term debt.');
+    } else {
+      liquidity.push(text('No period-end balance sheet is available.'));
+    }
+    mdaNarrative.push({ heading: 'Liquidity and working capital', segments: liquidity });
+
+    // Cash flow
+    const cashFlow: BusinessOverviewNarrativeSegment[] = [];
+    const series = new Map((input.quality?.cashFlowSeries ?? []).map((row) => [row.month.slice(0, 7), row]));
+    for (const p of full) {
+      const rows = p.months.map((m) => series.get(m));
+      if (rows.some((row) => !row)) continue;
+      const sum = (fn: (row: NonNullable<(typeof rows)[number]>) => number) => rows.reduce((total, row) => total + fn(row!), 0);
+      const ocf = sum((row) => row.operatingCashFlow);
+      const capex = sum((row) => Math.max(0, row.capex));
+      const fcf = sum((row) => row.freeCashFlow);
+      const ebitda = ebitdaFor(p);
+      let sentence = `In ${name(p)}, operations ${ocf >= 0 ? 'generated' : 'used'} ${money(Math.abs(ocf))} of cash${ebitda > 0 ? ` (${pct(ratio(ocf, ebitda))} of reported EBITDA)` : ''}. Capital spending was ${money(capex)}, leaving free cash flow of ${money(fcf)}.`;
+      const start = bookMonths[shiftYearMonth(p.months[0], -1)];
+      const end = balanceAt(p);
+      if (start && end) {
+        const cashDiff = end.cash - start.cash;
+        sentence += ` Cash ${cashDiff >= 0 ? 'increased' : 'decreased'} ${money(Math.abs(cashDiff))} over the period.`;
+      }
+      cashFlow.push(text(sentence));
+      if (ocf < 0) concerns.push(`Operations used ${money(Math.abs(ocf))} of cash in ${name(p)}.`);
+    }
+    const ocfAll = full.length > 0 && cashFlow.length === full.length;
+    if (!cashFlow.length) cashFlow.push(text('Monthly cash flow is not available for a period with complete books.'));
+    else if (ocfAll && !concerns.some((c) => c.startsWith('Operations used'))) strengths.push(`Operations generated positive cash flow in every period with complete books.`);
+    cashFlow.push(text('Operating cash flow is net income plus depreciation and amortization, adjusted for changes in receivables, inventory and payables, as in Table 10.'));
+    mdaNarrative.push({ heading: 'Cash flow', segments: cashFlow });
+
+    mdaNarrative.push({
+      heading: 'Key strengths',
+      segments: strengths.length ? strengths.map(item) : [text('No measure stands out as a strength across the periods presented.')],
+    });
+    mdaNarrative.push({
+      heading: 'Areas requiring attention',
+      segments: concerns.length ? concerns.map(item) : [text('No measure stands out as a concern across the periods presented.')],
+    });
+  }
+
   const discussionOf = (table: SbaTable) => `Discussion of ${table.title.replace(/^Table \d+\.\s*/, '')}`;
   const financialHeadings = new Set(['Revenue trend', 'Cost structure', 'Net income']);
 
@@ -1966,7 +2205,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
 
   // ---------- Exhibit I ----------
   const limitingConditions = [
-    "Financial statements, general ledger detail, bank statements, tax returns and other information provided by the Company's management were accepted as accurate and complete without independent verification, except to the extent tested in the Cash Proof (Section 8).",
+    "Financial statements, general ledger detail, bank statements, tax returns and other information provided by the Company's management were accepted as accurate and complete without independent verification, except to the extent tested in the Cash Proof (Section 9).",
     "This report is not an audit, review or compilation, and we express no opinion or other form of assurance on the Company's financial statements.",
     'The report is valid only for the purpose and intended users stated in the Introduction and may not be used for any other purpose or by any other party without our written consent.',
     `Amounts are presented as of the dates and for the periods stated. We have no obligation to update the report for events or information that come to our attention after ${monthDayYear(input.reportDate)}.`,
@@ -2698,16 +2937,17 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
           },
         ],
       },
+      { id: 'sba-mda', title: '3. Management discussion and analysis', narrative: mdaNarrative, tables: [] },
       {
         id: 'sba-3',
-        title: '3. Financial source reconciliation',
+        title: '4. Financial source reconciliation',
         tables: [sourceReconciliation],
         discussion: { title: discussionOf(sourceReconciliation), paragraphs: reconciliationDiscussion },
       },
-      { id: 'sba-2', title: '4. Credit summary', tables: [creditSummary], discussion: { title: discussionOf(creditSummary), paragraphs: creditDiscussion } },
+      { id: 'sba-2', title: '5. Credit summary', tables: [creditSummary], discussion: { title: discussionOf(creditSummary), paragraphs: creditDiscussion } },
       {
         id: 'sba-4',
-        title: '5. Earnings normalization',
+        title: '6. Earnings normalization',
         tables: [normalization],
         figures: present([bridgeFigure]),
         discussion: { title: discussionOf(normalization), paragraphs: normalizationDiscussion },
@@ -2715,7 +2955,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
       },
       {
         id: 'sba-financials',
-        title: '6. Financial executive summary',
+        title: '7. Financial executive summary',
         tables: [incomeSummary, balanceSummary],
         figures: present([monthlyTrendFigure, costMixFigure]),
         groups: [
@@ -2741,7 +2981,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
       },
       {
         id: 'sba-quality',
-        title: '7. Quality of earnings indicators',
+        title: '8. Quality of earnings indicators',
         tables: qualityGroups.map((group) => group.table),
         figures: present(qualityGroups.map((group) => group.figure)),
         groups: qualityGroups.map(({ table, figure, heading }) => {
@@ -2753,8 +2993,8 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
           };
         }),
       },
-      { id: 'sba-5', title: '8. Cash Proof', tables: [receiptsBridge, disbursementsBridge, coverage] },
-      { id: 'sba-6', title: '9. Post-close earnings sustainability', tables: [sustainability] },
+      { id: 'sba-5', title: '9. Cash Proof', tables: [receiptsBridge, disbursementsBridge, coverage] },
+      { id: 'sba-6', title: '10. Post-close earnings sustainability', tables: [sustainability] },
       { id: 'sba-ab', title: 'Exhibits A and B. Source register and financial controls', tables: [sourceRegister, historicalControls] },
       { id: 'sba-cd', title: 'Exhibits C and D. Adjustments and statement coverage', tables: [adjustmentRegister, statementTotals, statementActivity, tieOuts] },
       { id: 'sba-ef', title: 'Exhibits E and F. Receipts and disbursements', tables: [receiptsControls, expenseControls] },

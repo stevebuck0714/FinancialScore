@@ -26,7 +26,7 @@ import { SbaQoeFigure } from './SbaQoeFigure';
 const LETTER_ID = 'sba-letter';
 const LETTER_TITLE = 'Transmittal Letter';
 const INTRO_ID = 'sba-intro';
-const PORTRAIT_SECTIONS = new Set([LETTER_ID, INTRO_ID, 'sba-1']);
+const PORTRAIT_SECTIONS = new Set([LETTER_ID, INTRO_ID, 'sba-1', 'sba-mda']);
 const orientationFor = (sectionId: string): WordPageOrientation => (PORTRAIT_SECTIONS.has(sectionId) ? 'portrait' : 'landscape');
 const OPEN_CELL = /^(Open|Pending|Not provided|Not tracked)\b/;
 const COVER_TITLE = 'SBA QoE and Cash Proof Engagement Summary';
@@ -357,9 +357,9 @@ function LetterView({ letter }: { letter: SbaTransmittalLetter }) {
         )}
         <LetterP>
           {cashProof?.status === 'LOCKED'
-            ? `The cash proof was completed and locked${cashProof.lockedAt ? ` on ${formatEstDateLabel(cashProof.lockedAt, { year: 'numeric', month: 'long', day: 'numeric' })}` : ''}. Its results are presented in Section 8 of this report.`
+            ? `The cash proof was completed and locked${cashProof.lockedAt ? ` on ${formatEstDateLabel(cashProof.lockedAt, { year: 'numeric', month: 'long', day: 'numeric' })}` : ''}. Its results are presented in Section 9 of this report.`
             : cashProof
-              ? 'The cash proof is in progress; its current results are presented in Section 8 of this report.'
+              ? 'The cash proof is in progress; its current results are presented in Section 9 of this report.'
               : 'A cash proof has not been started for this engagement.'}
         </LetterP>
         {letter.openItems.length ? (

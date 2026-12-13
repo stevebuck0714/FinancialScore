@@ -17,6 +17,7 @@ import {
 import { resolveCompanyIndustrySectorCategory } from '@/lib/industry-sector-resolver';
 import { estMonthKey, formatEstDate } from '@/lib/time/eastern';
 import type { MonthlyDataRow } from '@/app/types';
+import { getAssetSizeCategory } from '@/app/utils/financial';
 import {
   buildSbaQoeReport,
   sbaReportPeriods,
@@ -230,6 +231,7 @@ export async function loadSbaQoeReport(companyId: string): Promise<SbaQoeReport>
         addressCity: true,
         addressState: true,
         addressZip: true,
+        industrySector: true,
         industrySectorCategory: true,
       },
     }),
@@ -262,6 +264,7 @@ export async function loadSbaQoeReport(companyId: string): Promise<SbaQoeReport>
     loadMonthlyRows(companyId, historyStart, ttmEndMonth),
     loadCustomerQualityRecords(companyId, sectorCategory, ttmEndMonth),
   ]);
+  const industryBenchmarks = await loadIndustryBenchmarks(company.industrySector, rows.get(ttmEndMonth)?.totalAssets ?? 0);
   const bookMonths: Record<string, SbaBookMonth> = {};
   for (const [month, row] of rows) {
     bookMonths[month] = {
@@ -346,5 +349,20 @@ export async function loadSbaQoeReport(companyId: string): Promise<SbaQoeReport>
     cashProof,
     marketContext: withoutSubjectBrand(marketContext, company.name),
     quality: qualityInput(rows, ttmEndMonth, sectorCategory, customerQualityRecords),
+    industryBenchmarks,
   });
+}
+
+/** Industry benchmark values by metric name for the company's industry and asset size, as on the MD&A page. */
+async function loadIndustryBenchmarks(industrySector: number | string | null, totalAssets: number): Promise<Record<string, number>> {
+  if (!industrySector) return {};
+  const found = await prisma.industryBenchmark
+    .findMany({ where: { industryId: String(industrySector) }, select: { assetSizeCategory: true, metricName: true, fiveYearValue: true } })
+    .catch(() => []);
+  const band = getAssetSizeCategory(totalAssets);
+  const inBand = found.filter((b) => b.assetSizeCategory === band);
+  const chosen = inBand.length ? inBand : found.filter((b) => b.assetSizeCategory === 'All Asset Sizes');
+  const out: Record<string, number> = {};
+  for (const b of chosen) if (b.fiveYearValue !== null && Number.isFinite(Number(b.fiveYearValue))) out[b.metricName] = Number(b.fiveYearValue);
+  return out;
 }
