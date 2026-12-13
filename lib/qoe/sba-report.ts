@@ -44,7 +44,7 @@ export type SbaQoeCover = {
   engagementPartner: string;
 };
 
-/** Transmittal letter content. Earnings figures are the Table 1 TTM amounts, preformatted. */
+/** Transmittal letter content. Earnings figures are the Table 2 TTM amounts, preformatted. */
 export type SbaTransmittalLetter = {
   date: string;
   addressee: string;
@@ -700,7 +700,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     cp.transactionExceptions.filter((e) => e.status === 'OPEN' && (e.date ? p.months.includes(e.date.slice(0, 7)) : e.month ? p.months.includes(e.month) : false));
   const creditSummary: SbaTable = {
     id: 'table-1',
-    title: 'Table 1. Earnings and Cash Proof at a glance',
+    title: 'Table 2. Earnings and Cash Proof at a glance',
     columns: ['Line item', ...periodHeaders, 'Source / disposition'],
     numeric: numericPeriodColumns,
     rows: [
@@ -979,7 +979,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
   }
   const sourceReconciliation: SbaTable = {
     id: 'table-2',
-    title: 'Table 2. Four-source financial reconciliation',
+    title: 'Table 1. Four-source financial reconciliation',
     columns: ['Period / line', 'Internal books', 'External financials', 'Filed return', 'IRS transcript', 'Difference / source'],
     numeric: [1, 3],
     rows: reconciliationRows,
@@ -1824,13 +1824,13 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
           { id: 'glossary', title: 'Glossary of terms', columns: ['Other terms', 'Definition'], numeric: [], nowrap: [0], rows: GLOSSARY.map(([term, definition]) => ({ cells: [term, definition] })) },
         ],
       },
-      { id: 'sba-2', title: '2. Credit summary', tables: [creditSummary], discussion: { title: 'Discussion of Table 1', paragraphs: creditDiscussion } },
       {
         id: 'sba-3',
-        title: '3. Financial source reconciliation',
+        title: '2. Financial source reconciliation',
         tables: [sourceReconciliation],
-        discussion: { title: 'Discussion of Table 2', paragraphs: reconciliationDiscussion },
+        discussion: { title: 'Discussion of Table 1', paragraphs: reconciliationDiscussion },
       },
+      { id: 'sba-2', title: '3. Credit summary', tables: [creditSummary], discussion: { title: 'Discussion of Table 2', paragraphs: creditDiscussion } },
       {
         id: 'sba-4',
         title: '4. Earnings normalization',
