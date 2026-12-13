@@ -161,9 +161,39 @@ function NarrativeView({ narrative }: { narrative: SbaNarrative }) {
   );
 }
 
-// The Word exporter converts CSS pixels to half-points at 1.5×; 56px comes out at 42pt.
+const LOGO_SRC = '/corelytics-logo-wordmark.png';
+// Artwork bounds inside the source PNG, which has wide transparent margins.
+const LOGO_CROP = { x: 240, y: 208, width: 1700, height: 320 };
+const LOGO_WIDTH = 300;
+const LOGO_HEIGHT = Math.round((LOGO_WIDTH * LOGO_CROP.height) / LOGO_CROP.width);
+const LOGO_PIXEL_RATIO = 3;
+
+// A canvas rather than <img>: the Word exporter only rasterizes canvas and SVG elements.
 function CorelyticsLogo() {
-  return <div style={{ color: '#1f70c1', fontSize: '56px', fontWeight: 800, textAlign: 'center', margin: '8px 0 28px' }}>Corelytics</div>;
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const image = new Image();
+    image.onload = () => {
+      const context = canvasRef.current?.getContext('2d');
+      if (!context) return;
+      context.clearRect(0, 0, context.canvas.width, context.canvas.height);
+      context.drawImage(image, LOGO_CROP.x, LOGO_CROP.y, LOGO_CROP.width, LOGO_CROP.height, 0, 0, context.canvas.width, context.canvas.height);
+    };
+    image.src = LOGO_SRC;
+  }, []);
+  return (
+    <div style={{ margin: '8px 0 28px' }}>
+      <canvas
+        ref={canvasRef}
+        data-word-natural-size=""
+        role="img"
+        aria-label="Corelytics"
+        width={LOGO_WIDTH * LOGO_PIXEL_RATIO}
+        height={LOGO_HEIGHT * LOGO_PIXEL_RATIO}
+        style={{ display: 'block', width: `${LOGO_WIDTH}px`, height: `${LOGO_HEIGHT}px` }}
+      />
+    </div>
+  );
 }
 
 function SectionView({ section, selections, showTitle }: { section: SbaSection; selections: Record<string, boolean>; showTitle: boolean }) {

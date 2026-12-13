@@ -103,6 +103,11 @@ function isChartElement(el: Element): boolean {
   return rect.width >= 80 && rect.height >= 40;
 }
 
+/** Images such as logos marked `data-word-natural-size` keep their on-screen size and are left-aligned instead of filling the page width. */
+function isNaturalSize(el: Element): boolean {
+  return el.hasAttribute('data-word-natural-size');
+}
+
 function containsChart(el: Element): boolean {
   if (isChartElement(el)) return true;
   return Array.from(el.querySelectorAll('svg, canvas')).some((c) => !c.parentElement?.closest('svg') && isChartElement(c));
@@ -251,7 +256,8 @@ function chartSize(rect: { width: number; height: number }, ctx: Ctx): { width: 
 async function chartRun(el: SVGSVGElement | HTMLCanvasElement, ctx: Ctx): Promise<ParagraphChild | null> {
   const rect = el.getBoundingClientRect();
   if (rect.width < 1 || rect.height < 1) return null;
-  let size = chartSize(rect, ctx);
+  const scale = Math.min(1, ctx.maxWidthPx / rect.width);
+  let size = isNaturalSize(el) ? { width: Math.round(rect.width * scale), height: Math.round(rect.height * scale) } : chartSize(rect, ctx);
   let dataUrl: string;
   if (el instanceof HTMLCanvasElement) {
     dataUrl = el.toDataURL('image/png');
@@ -641,7 +647,12 @@ async function walkElement(el: Element, parentCtx: Ctx): Promise<Block[]> {
     const run = await chartRun(el as SVGSVGElement | HTMLCanvasElement, ctx);
     if (run) {
       out.push(
-        new D.Paragraph({ alignment: D.AlignmentType.CENTER, spacing: { before: 60, after: 120 }, ...boxFormatting(ctx), children: [run] })
+        new D.Paragraph({
+          alignment: isNaturalSize(el) ? D.AlignmentType.LEFT : D.AlignmentType.CENTER,
+          spacing: { before: 60, after: 120 },
+          ...boxFormatting(ctx),
+          children: [run],
+        })
       );
     }
     return out;
