@@ -1574,10 +1574,10 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
   };
   const signed = (value: number, digits: number, unit: string) => `${value >= 0 ? '+' : '−'}${Math.abs(value).toFixed(digits)}${unit}`;
   const qualityColumns = ['Measure', 'Result', 'Benchmark', 'Assessment'];
-  const qualityTable = (id: string, title: string, rows: string[][], newPage?: boolean): SbaTable => ({
+  const qualityTable = (id: string, title: string, rows: string[][]): SbaTable => ({
     id,
     title,
-    newPage,
+    newPage: true,
     columns: qualityColumns,
     numeric: [1],
     nowrap: [2, 3],
@@ -1622,7 +1622,6 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
           ]
         : [['Customer-level revenue', NONE, NONE, 'Not available']]
       : noQuality,
-    true,
   );
   const wq = quality?.workingCapital;
   const wcLatest = quality?.workingCapitalLatest;
