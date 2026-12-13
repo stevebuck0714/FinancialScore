@@ -5,6 +5,7 @@ import { formatEstDateLabel } from '@/lib/time/eastern';
 import {
   SBA_QOE_REPORT_TITLE,
   type SbaQoeReport as SbaQoeReportModel,
+  type SbaDiscussion,
   type SbaFigure,
   type SbaNarrative,
   type SbaSection,
@@ -171,12 +172,28 @@ function SectionView({ section, selections, showTitle }: { section: SbaSection; 
   const figures = (section.figures ?? []).filter((figure) => selections[figure.id] !== false);
   const hasContent = tables.length > 0 || figures.length > 0;
   const showNarrative = section.tables.length === 0 || hasContent;
-  const figureRows: SbaFigure[][] = [];
-  for (const figure of figures) {
-    const last = figureRows[figureRows.length - 1];
-    if (figure.half && last?.length === 1 && last[0].half) last.push(figure);
-    else figureRows.push([figure]);
-  }
+  const body = section.groups ? (
+    section.groups.map((group) => {
+      const table = tables.find((t) => t.id === group.tableId);
+      const groupFigures = figures.filter((f) => group.figureIds.includes(f.id));
+      if (!table && !groupFigures.length) return null;
+      return (
+        <div key={group.tableId}>
+          {table && <ReportTable table={table} newPage={false} />}
+          <FigureRows figures={groupFigures} />
+          {group.discussion && <DiscussionView discussion={group.discussion} />}
+        </div>
+      );
+    })
+  ) : (
+    <>
+      {tables.map((table, index) => (
+        <ReportTable key={table.id} table={table} newPage={!!table.newPage && index > 0} />
+      ))}
+      <FigureRows figures={figures} />
+      {hasContent && section.discussion && <DiscussionView discussion={section.discussion} />}
+    </>
+  );
   return (
     <div style={{ fontFamily: 'Arial, sans-serif', color: '#1e293b', background: '#fff', padding: '8px 12px' }}>
       {isIntro && <CorelyticsLogo />}
@@ -186,33 +203,44 @@ function SectionView({ section, selections, showTitle }: { section: SbaSection; 
         </h2>
       )}
       {showNarrative && section.narrative?.map((narrative) => <NarrativeView key={narrative.heading} narrative={narrative} />)}
-      {tables.map((table, index) => (
-        <ReportTable key={table.id} table={table} newPage={!!table.newPage && index > 0} />
-      ))}
-      {figureRows.map((row) =>
-        row.length === 2 ? (
-          <div key={row[0].id} data-word-keep="1" data-word-columns="1" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, max-content)', gap: '24px', breakInside: 'avoid' }}>
-            {row.map((figure) => (
-              <SbaQoeFigure key={figure.id} figure={figure} />
-            ))}
-          </div>
-        ) : (
-          <SbaQoeFigure key={row[0].id} figure={row[0]} />
-        ),
-      )}
+      {body}
       {!showNarrative && !hasContent && <p style={{ fontSize: '13px', color: '#64748b' }}>No reports selected.</p>}
-      {hasContent && section.discussion && section.discussion.paragraphs.length > 0 && (
-        <div style={{ marginTop: '4px' }}>
-          <h3 data-word-heading="2" style={{ fontSize: '15px', fontWeight: 700, color: '#1e3a5f', margin: '0 0 8px' }}>
-            {section.discussion.title}
-          </h3>
-          {section.discussion.paragraphs.map((paragraph) => (
-            <p key={paragraph.heading} style={{ fontSize: '14px', lineHeight: 1.5, color: '#1e293b', margin: '0 0 10px' }}>
-              <strong>{paragraph.heading}.</strong> {paragraph.text}
-            </p>
-          ))}
-        </div>
-      )}
+    </div>
+  );
+}
+
+function FigureRows({ figures }: { figures: SbaFigure[] }) {
+  const rows: SbaFigure[][] = [];
+  for (const figure of figures) {
+    const last = rows[rows.length - 1];
+    if (figure.half && last?.length === 1 && last[0].half) last.push(figure);
+    else rows.push([figure]);
+  }
+  return rows.map((row) =>
+    row.length === 2 ? (
+      <div key={row[0].id} data-word-keep="1" data-word-columns="1" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, max-content)', gap: '24px', breakInside: 'avoid' }}>
+        {row.map((figure) => (
+          <SbaQoeFigure key={figure.id} figure={figure} />
+        ))}
+      </div>
+    ) : (
+      <SbaQoeFigure key={row[0].id} figure={row[0]} />
+    ),
+  );
+}
+
+function DiscussionView({ discussion }: { discussion: SbaDiscussion }) {
+  if (!discussion.paragraphs.length) return null;
+  return (
+    <div style={{ marginTop: '4px' }}>
+      <h3 data-word-heading="2" style={{ fontSize: '15px', fontWeight: 700, color: '#1e3a5f', margin: '0 0 8px' }}>
+        {discussion.title}
+      </h3>
+      {discussion.paragraphs.map((paragraph, index) => (
+        <p key={index} style={{ fontSize: '14px', lineHeight: 1.5, color: '#1e293b', margin: '0 0 10px' }}>
+          {paragraph.heading && <strong>{paragraph.heading}.</strong>} {paragraph.text}
+        </p>
+      ))}
     </div>
   );
 }

@@ -65,7 +65,10 @@ export type SbaSection = {
   /** Charts shown after the tables; numbered Figure 1, 2, … across the report. */
   figures?: SbaFigure[];
   discussion?: SbaDiscussion;
+  /** Shows each table with its own figures and discussion, in this order, instead of all tables then all figures. */
+  groups?: SbaGroup[];
 };
+export type SbaGroup = { tableId: string; figureIds: string[]; discussion?: SbaDiscussion };
 /** Same fields as the existing QoE Report cover, so both reports open the same way. */
 export type SbaQoeCover = {
   reportDate: string;
@@ -1680,7 +1683,6 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     return {
       id: 'figure-working-capital',
       title: 'Operating working capital and cash conversion cycle',
-      half: true,
       points: rows.map((r) => ({ label: axisMonth(r.month), wc: r2(r.operatingWc), ccc: Math.round(r.ccc * 10) / 10 })),
       series: [
         { key: 'wc', label: 'Operating working capital', type: 'bar', color: SKY, axis: 'left' },
@@ -1696,7 +1698,6 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     return {
       id: 'figure-cash-flow',
       title: 'Operating cash flow and EBITDA',
-      half: true,
       points: rows.map((r) => ({ label: axisMonth(r.month), ocf: r2(r.operatingCashFlow), ebitda: r2(r.ebitda) })),
       series: [
         { key: 'ocf', label: 'Operating cash flow', type: 'bar', color: SKY, axis: 'left' },
@@ -1713,7 +1714,6 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     return {
       id: 'figure-balance-sheet',
       title: 'Current ratio and equity to assets',
-      half: true,
       points: current.map((r) => ({ label: axisMonth(r.month), currentRatio: Math.round(r.value * 100) / 100, equity: r2(equity.get(r.month) ?? 0) })),
       series: [
         { key: 'equity', label: 'Equity / assets', type: 'bar', color: SKY, axis: 'right' },
@@ -1732,7 +1732,6 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     return {
       id: 'figure-customer-concentration',
       title: 'Customer concentration (trailing twelve months)',
-      half: true,
       points: rows.map((r) => ({ label: axisMonth(r.month), top1: r2(r.value), top5: r2(top5.get(r.month) ?? 0) })),
       series: [
         { key: 'top5', label: 'Top 5 customers', type: 'bar', color: SKY, axis: 'left' },
@@ -1742,6 +1741,13 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     };
   })();
   const present = (figures: Array<SbaFigure | null>) => figures.filter((f): f is SbaFigure => !!f);
+  const qualityGroups: Array<{ table: SbaTable; figure: SbaFigure | null; heading: string }> = [
+    { table: revenueQuality, figure: null, heading: 'Revenue quality' },
+    { table: customerQuality, figure: customerFigure, heading: 'Customer quality' },
+    { table: workingCapitalQuality, figure: workingCapitalFigure, heading: 'Working capital' },
+    { table: cashFlowQuality, figure: cashFlowFigure, heading: 'Cash flow quality' },
+    { table: balanceSheetQuality, figure: balanceFigure, heading: 'Balance sheet quality' },
+  ];
 
   // ---------- Introduction ----------
   const lenderName = tracker?.lenderName || tracker?.preparedFor || 'the lender';
@@ -2567,9 +2573,16 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
       {
         id: 'sba-quality',
         title: '7. Quality of earnings indicators',
-        tables: [revenueQuality, customerQuality, workingCapitalQuality, cashFlowQuality, balanceSheetQuality],
-        figures: present([workingCapitalFigure, cashFlowFigure, balanceFigure, customerFigure]),
-        discussion: { title: 'Discussion of Tables 7 to 11', paragraphs: qualityDiscussion },
+        tables: qualityGroups.map((group) => group.table),
+        figures: present(qualityGroups.map((group) => group.figure)),
+        groups: qualityGroups.map(({ table, figure, heading }) => {
+          const paragraphs = qualityDiscussion.filter((p) => p.heading === heading).map((p) => ({ ...p, heading: '' }));
+          return {
+            tableId: table.id,
+            figureIds: figure ? [figure.id] : [],
+            discussion: paragraphs.length ? { title: `Discussion of ${table.title.split('.')[0]}`, paragraphs } : undefined,
+          };
+        }),
       },
       { id: 'sba-5', title: '8. Cash Proof', tables: [receiptsBridge, disbursementsBridge, coverage] },
       { id: 'sba-6', title: '9. Post-close earnings sustainability', tables: [sustainability] },
