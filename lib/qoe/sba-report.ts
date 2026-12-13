@@ -891,33 +891,37 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
   }
 
   // ---------- 3. Financial source reconciliation ----------
-  const cpaStatus = docStatus(/cpa-prepared/i);
   const irsStatus = docStatus(/irs transcripts/i);
   const fiscal = periods.filter((p) => p.kind === 'FY');
+  const EXTERNAL_SOURCE = 'CPA-prepared financial statements';
+  const TRANSCRIPT_SOURCE = 'IRS tax return transcript';
+  const returnForm = (p: SbaPeriod) => {
+    const form = taxEntry(p)?.entry.form;
+    return form ? TAX_RETURN_FORMS[form].label : 'Federal income tax return';
+  };
+  const returnDifference = (p: SbaPeriod) => {
+    const taxRevenue = taxEntry(p)?.taxRevenue ?? null;
+    return p.kind === 'FY' && books[p.key].complete && taxRevenue !== null ? round2(books[p.key].revenue - taxRevenue) : null;
+  };
   const reconciliationRows: SbaTableRow[] = [];
   for (const p of periods) {
     const b = books[p.key];
-    const t = p.kind === 'FY' ? taxEntry(p) : null;
-    const taxRevenue = t?.taxRevenue ?? null;
-    let disposition: string;
-    if (p.kind !== 'FY') disposition = joinIssues('Returns cover fiscal years only.', [bookIssue(p, b)]);
-    else if (!b.complete) disposition = bookIssue(p, b)!;
-    else if (taxRevenue === null) disposition = 'No income tax return entered in the Cash Proof.';
-    else {
-      const difference = round2(b.revenue - taxRevenue);
-      disposition =
-        Math.abs(difference) < 0.005
-          ? 'Books agree with the return.'
-          : `Books ${difference < 0 ? 'lower' : 'higher'} by ${money(Math.abs(difference))} (${pct(ratio(Math.abs(difference), taxRevenue), 2)} of return).`;
-    }
+    const taxRevenue = p.kind === 'FY' ? (taxEntry(p)?.taxRevenue ?? null) : null;
+    const difference = returnDifference(p);
     reconciliationRows.push({
       cells: [
         `${p.label} revenue`,
         ifBooks(p, () => money(b.revenue)),
-        cpaStatus,
-        p.kind !== 'FY' ? 'No TTM filing' : taxRevenue === null ? 'Not provided' : money(taxRevenue),
-        p.kind !== 'FY' ? 'Fiscal years only' : irsStatus,
-        disposition,
+        p.kind === 'FY' ? EXTERNAL_SOURCE : NONE,
+        p.kind !== 'FY' ? NONE : taxRevenue === null ? returnForm(p) : money(taxRevenue),
+        p.kind === 'FY' ? TRANSCRIPT_SOURCE : NONE,
+        p.kind !== 'FY'
+          ? 'General ledger. Tax returns and outside statements cover fiscal years only.'
+          : difference === null
+            ? `General ledger; ${returnForm(p)} gross receipts.`
+            : Math.abs(difference) < 0.005
+              ? 'Books agree with the return.'
+              : `Books ${difference < 0 ? 'lower' : 'higher'} by ${money(Math.abs(difference))} (${pct(ratio(Math.abs(difference), taxRevenue!), 2)} of return).`,
       ],
     });
   }
@@ -927,10 +931,10 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
       cells: [
         `${p.label} COGS / operating expenses`,
         ifBooks(p, () => `${money(b.cogs)} / ${money(b.operatingExpense)}`),
-        cpaStatus,
-        p.kind !== 'FY' ? 'No TTM filing' : taxEntry(p)?.taxRevenue != null ? 'Receipts only' : 'Not provided',
-        p.kind !== 'FY' ? 'Fiscal years only' : irsStatus,
-        joinIssues('Operating expenses exclude interest and depreciation. Only gross receipts are read from the return.', [bookIssue(p, b)]),
+        p.kind === 'FY' ? EXTERNAL_SOURCE : NONE,
+        p.kind === 'FY' ? returnForm(p) : NONE,
+        p.kind === 'FY' ? TRANSCRIPT_SOURCE : NONE,
+        'General ledger. Operating expenses exclude interest and depreciation.',
       ],
     });
   }
@@ -940,20 +944,58 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
       cells: [
         `${p.label} interest / D&A / pretax income`,
         ifBooks(p, () => `${money(b.interest)} / ${money(b.depreciationAmortization)} / ${money(b.pretax)}`),
-        cpaStatus,
-        p.kind !== 'FY' ? 'No TTM filing' : taxEntry(p)?.taxRevenue != null ? 'Receipts only' : 'Not provided',
-        p.kind !== 'FY' ? 'Fiscal years only' : irsStatus,
-        joinIssues('Monthly income statement from the general ledger.', [bookIssue(p, b)]),
+        p.kind === 'FY' ? EXTERNAL_SOURCE : NONE,
+        p.kind === 'FY' ? returnForm(p) : NONE,
+        p.kind === 'FY' ? TRANSCRIPT_SOURCE : NONE,
+        'General ledger monthly income statements.',
       ],
     });
   }
   const sourceReconciliation: SbaTable = {
     id: 'table-2',
     title: 'Table 2. Four-source financial reconciliation',
-    columns: ['Period / line', 'Internal books', 'External financials', 'Filed return', 'IRS transcript', 'Difference / disposition'],
+    columns: ['Period / line', 'Internal books', 'External financials', 'Filed return', 'IRS transcript', 'Difference / source'],
     numeric: [1, 3],
     rows: reconciliationRows,
   };
+
+  const reconciliationDiscussion: SbaParagraph[] = [];
+  {
+    const compared = fiscal.filter((p) => returnDifference(p) !== null);
+    if (compared.length) {
+      const latest = compared[compared.length - 1];
+      const difference = returnDifference(latest)!;
+      const taxRevenue = taxEntry(latest)!.taxRevenue!;
+      const share = ratio(Math.abs(difference), taxRevenue) ?? 0;
+      const agreement = Math.abs(difference) < 0.005 ? 'agrees with' : share < 1 ? 'agrees closely with' : share < 5 ? 'differs modestly from' : 'differs materially from';
+      let text = `Revenue in the books ${agreement} the filed returns.`;
+      text +=
+        Math.abs(difference) < 0.005
+          ? ` For ${latest.label}, book revenue of ${money(books[latest.key].revenue)} matches the gross receipts on the ${returnForm(latest)}.`
+          : ` For ${latest.label}, book revenue of ${money(books[latest.key].revenue)} is ${money(Math.abs(difference))} (${pct(share, 2)}) ${difference < 0 ? 'lower' : 'higher'} than the ${money(taxRevenue)} of gross receipts on the ${returnForm(latest)}.`;
+      if (share >= 5) text += ' The difference should be reconciled before the earnings in this report are relied on.';
+      for (const p of compared.slice(0, -1)) {
+        const d = returnDifference(p)!;
+        text += Math.abs(d) < 0.005 ? ` ${p.label} book revenue also matches its return.` : ` ${p.label} book revenue is ${money(Math.abs(d))} ${d < 0 ? 'lower' : 'higher'} than its return.`;
+      }
+      reconciliationDiscussion.push({ heading: 'Books and tax returns', text });
+    }
+    if (books[ttm.key].complete) {
+      const b = books[ttm.key];
+      let text = `Tax returns cover fiscal years only, so TTM revenue of ${money(b.revenue)} is tested against bank deposits in the Cash Proof in Section 5.`;
+      const latestFy = [...fiscal].reverse().find((p) => books[p.key].complete);
+      const pretaxParts = [latestFy && `${money(books[latestFy.key].pretax)} for ${latestFy.label}`, `${money(b.pretax)} for the TTM`].filter(Boolean);
+      text += ` The books report pretax income of ${joinAnd(pretaxParts as string[])}`;
+      const fyInterest = latestFy ? books[latestFy.key].interest : 0;
+      text +=
+        fyInterest && b.interest
+          ? `, after interest expense of ${money(fyInterest)} and ${money(b.interest)} respectively.`
+          : b.interest
+            ? `, after TTM interest expense of ${money(b.interest)}.`
+            : '.';
+      reconciliationDiscussion.push({ heading: 'Trailing twelve months', text });
+    }
+  }
 
   // ---------- 4. Earnings normalization ----------
   const earn = (p: SbaPeriod) => earnings[p.key];
@@ -1676,7 +1718,12 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     sections: [
       { id: 'sba-1', title: '1. Transmittal and engagement', tables: [{ id: 'engagement', title: 'Engagement', columns: ['Engagement item', 'Detail'], numeric: [], rows: engagementRows }] },
       { id: 'sba-2', title: '2. Credit summary', tables: [creditSummary], discussion: { title: 'Discussion of Table 1', paragraphs: creditDiscussion } },
-      { id: 'sba-3', title: '3. Financial source reconciliation', tables: [sourceReconciliation] },
+      {
+        id: 'sba-3',
+        title: '3. Financial source reconciliation',
+        tables: [sourceReconciliation],
+        discussion: { title: 'Discussion of Table 2', paragraphs: reconciliationDiscussion },
+      },
       { id: 'sba-4', title: '4. Earnings normalization', tables: [normalization] },
       { id: 'sba-5', title: '5. Cash Proof', tables: [receiptsBridge, disbursementsBridge, coverage] },
       { id: 'sba-6', title: '6. Post-close earnings sustainability', tables: [sustainability] },
