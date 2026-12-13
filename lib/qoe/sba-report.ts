@@ -66,8 +66,6 @@ export type SbaSection = {
   /** Charts shown after the tables; numbered Figure 1, 2, … across the report. */
   figures?: SbaFigure[];
   discussion?: SbaDiscussion;
-  /** Shows the discussion between the tables and the figures instead of after the figures. */
-  discussionBeforeFigures?: boolean;
   /** Shows each table with its own figures and discussion, in this order, instead of all tables then all figures. */
   groups?: SbaGroup[];
 };
@@ -1996,6 +1994,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     return {
       id: 'figure-ebitda-bridge',
       title: `Reported-to-normalized EBITDA, ${ttm.label}`,
+      half: true,
       points,
       series: [
         { key: 'base', label: '', type: 'bar', color: 'transparent', axis: 'left', stack: 'w', hidden: true },
@@ -3083,8 +3082,13 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
         title: '6. Earnings normalization',
         tables: [normalization],
         figures: present([bridgeFigure]),
-        discussion: { title: discussionOf(normalization), paragraphs: normalizationDiscussion },
-        discussionBeforeFigures: true,
+        groups: [
+          {
+            tableId: normalization.id,
+            figureIds: present([bridgeFigure]).map((f) => f.id),
+            discussion: { title: discussionOf(normalization), paragraphs: normalizationDiscussion },
+          },
+        ],
       },
       {
         id: 'sba-financials',
