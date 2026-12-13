@@ -2465,6 +2465,134 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     rows: coverageRows,
   };
 
+  const untested = (rolls: Record<string, RevenueRoll | ExpenseRoll | Unavailable>) =>
+    periods.filter((p) => {
+      const roll = rolls[p.key];
+      return isUnavailable(roll) || roll.missingDeposits > 0;
+    });
+  const coverageFinding = (rolls: Record<string, RevenueRoll | ExpenseRoll | Unavailable>) => {
+    const gaps = untested(rolls);
+    const tested = periods.filter((p) => !gaps.includes(p));
+    if (!gaps.length) return `Statement activity is entered for every account-month in all ${numberWord(periods.length)} periods.`;
+    const detail = gaps
+      .map((p) => {
+        const r = revenue[p.key];
+        return isUnavailable(r) ? `${p.label} is outside the Cash Proof review period` : `${p.label} has ${r.entries} of ${r.expectedEntries} account-months entered`;
+      })
+      .join('; ');
+    return tested.length
+      ? `${joinAnd(tested.map((p) => p.label))} ${tested.length === 1 ? 'is' : 'are'} fully tested. ${capitalize(detail)}, so ${gaps.length === 1 ? 'that period is' : 'those periods are'} not reconciled.`
+      : `No period is fully tested: ${detail}.`;
+  };
+  const gapFinding = (p: SbaPeriod, roll: RevenueRoll | ExpenseRoll, kind: 'revenue' | 'costs') => {
+    const tolerancePct = (kind === 'revenue' ? cp.revenueReconciliation?.tolerancePct : cp.expenseReconciliation?.tolerancePct) ?? 0;
+    const implied = 'impliedRevenue' in roll ? roll.impliedRevenue : roll.impliedCosts;
+    const reported = 'reportedRevenue' in roll ? roll.reportedRevenue : roll.reportedCosts;
+    if (roll.difference === null || implied === null || reported === null) return null;
+    const book = kind === 'revenue' ? 'book revenue' : 'book COGS and operating expenses';
+    if (roll.status === 'RECONCILED') {
+      return `In ${p.label}, ${kind === 'revenue' ? 'customer deposits' : 'cash paid out'} of ${money(implied)} support${kind === 'revenue' ? '' : 's'} ${book} of ${money(reported)} within the ${pct(tolerancePct)} tolerance.`;
+    }
+    const over = roll.difference > 0;
+    const size = `${money(Math.abs(roll.difference))} (${pct(Math.abs(roll.variancePct ?? 0))})`;
+    const explained = roll.status === 'EXPLAINED' ? ' The difference has an explanation recorded in the Cash Proof.' : '';
+    if (kind === 'revenue') {
+      return over
+        ? `In ${p.label}, ${book} of ${money(reported)} exceeds the ${money(implied)} supported by customer deposits by ${size}. Unsupported revenue can reflect cash sales not deposited, receipts held in accounts outside the test, or deposits classified as transfers, and should be resolved before the revenue is relied on.${explained}`
+        : `In ${p.label}, customer deposits of ${money(implied)} exceed ${book} of ${money(reported)} by ${size}, which can indicate unrecorded sales or non-sales deposits not yet classified.${explained}`;
+    }
+    return over
+      ? `In ${p.label}, ${book} of ${money(reported)} exceed the ${money(implied)} paid from the tested accounts by ${size}. These costs may have been paid from cash on hand, personal cards or untested accounts, or may be non-cash entries, and should be traced to their source.${explained}`
+      : `In ${p.label}, cash paid from the tested accounts of ${money(implied)} exceeds ${book} of ${money(reported)} by ${size}, which can indicate unrecorded expenses or non-P&L payments not yet classified.${explained}`;
+  };
+
+  const receiptsFindings: string[] = [coverageFinding(revenue)];
+  const expenseFindings: string[] = [coverageFinding(expense)];
+  for (const p of periods) {
+    const r = revenue[p.key];
+    if (!isUnavailable(r) && r.missingDeposits === 0) {
+      const gap = gapFinding(p, r, 'revenue');
+      if (gap) receiptsFindings.push(gap);
+      if (r.bankDeposits > 0 && r.transfers / r.bankDeposits >= 0.3) {
+        receiptsFindings.push(
+          `Transfers between company accounts remove ${money(r.transfers)} (${pct(ratio(r.transfers, r.bankDeposits))} of gross deposits) in ${p.label}. Each transfer should match a withdrawal from another company account so customer receipts are not understated.`,
+        );
+      }
+    }
+    const e = expense[p.key];
+    if (!isUnavailable(e) && e.missingDeposits === 0) {
+      const gap = gapFinding(p, e, 'costs');
+      if (gap) expenseFindings.push(gap);
+      const top = (Object.entries(e.byCategory) as Array<[ExpenseAdjustmentCategory, number]>)
+        .filter(([key, value]) => EXPENSE_ADJUSTMENT_CATEGORIES[key].sign < 0 && value >= 0.5)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3);
+      if (top.length && e.nonOperating >= 0.5) {
+        expenseFindings.push(
+          `Of the ${money(e.nonOperating)} removed as non-P&L activity in ${p.label}, the largest items are ${joinAnd(
+            top.map(([key, value]) => `${EXPENSE_ADJUSTMENT_CATEGORIES[key].label.toLowerCase()} of ${money(value)}`),
+          )}.`,
+        );
+      }
+    }
+  }
+  for (const p of fiscal) {
+    const t = taxEntry(p);
+    if (!t || t.taxRevenue === null || !books[p.key].complete) continue;
+    const diff = books[p.key].revenue - t.taxRevenue;
+    receiptsFindings.push(
+      Math.abs(diff) <= Math.max(1, Math.abs(t.taxRevenue) * 0.01)
+        ? `${p.label} tax return revenue of ${money(t.taxRevenue)} agrees with book revenue of ${money(books[p.key].revenue)} within ${money(Math.abs(diff))}.`
+        : `${p.label} book revenue of ${money(books[p.key].revenue)} is ${money(Math.abs(diff))} ${diff > 0 ? 'above' : 'below'} the ${money(t.taxRevenue)} reported on the tax return, which should be explained.`,
+    );
+  }
+
+  const coverageFindings: string[] = [];
+  {
+    const sampleText = periods
+      .map((p) => {
+        const sampled = samplesIn(p);
+        if (!sampled.length) return null;
+        const tied = sampled.filter((s) => s.status === 'TIED' || s.status === 'CLEARED').length;
+        return `${tied} of ${sampled.length} in ${p.label}`;
+      })
+      .filter((part): part is string => !!part);
+    if (sampleText.length) coverageFindings.push(`Sampled month-end tie-outs tied or cleared: ${joinAnd(sampleText)}. Samples not yet tied should be completed before the Cash Proof is locked.`);
+    if (tieOutExceptions.length) {
+      const total = sum(tieOutExceptions.map((s) => Math.abs(s.tieOut.difference ?? s.tieOut.footDifference ?? s.tieOut.continuityDifference ?? 0)));
+      coverageFindings.push(
+        `${capitalize(plural(tieOutExceptions.length, 'statement tie-out'))} ${tieOutExceptions.length === 1 ? 'is an exception' : 'are exceptions'}, totaling ${money(total)}, in ${joinAnd(
+          [...new Set(tieOutExceptions.map((s) => monthLabel(s.month)))],
+        )}.`,
+      );
+    }
+    const cashGaps = periods
+      .map((p) => ({ month: p.months[p.months.length - 1], c: cp.completeness[p.months[p.months.length - 1]] }))
+      .filter(({ c }) => c && c.difference !== null && Math.abs(c.difference) > tolerance);
+    const describeGaps = (gaps: typeof cashGaps) => joinAnd(gaps.map(({ month, c }) => `${monthLabel(month)} by ${money(Math.abs(c!.difference!))}`));
+    const sheetHigher = cashGaps.filter(({ c }) => (c!.balanceSheetCash ?? 0) > (c!.bookTotal ?? 0));
+    const testedHigher = cashGaps.filter(({ c }) => (c!.balanceSheetCash ?? 0) <= (c!.bookTotal ?? 0));
+    if (sheetHigher.length) {
+      coverageFindings.push(
+        `Balance-sheet cash exceeds the tested bank accounts at ${describeGaps(sheetHigher)}. Cash on hand, register funds or other accounts should be tied to the balance sheet so all cash is tested.`,
+      );
+    }
+    if (testedHigher.length) {
+      coverageFindings.push(`The tested bank accounts exceed balance-sheet cash at ${describeGaps(testedHigher)}, so cash on the balance sheet may be understated.`);
+    }
+    const openCount = sum([...openByType.values()].map((v) => v.count));
+    const openAmount = sum([...openByType.values()].map((v) => v.amount));
+    if (openCount) {
+      const largest = [...openByType.entries()].sort((a, b) => b[1].amount - a[1].amount)[0];
+      coverageFindings.push(
+        `${capitalize(plural(openCount, 'transaction-matching exception'))} totaling ${money(openAmount)} remain open; the largest group is ${largest[1].count} × ${(
+          TRANSACTION_EXCEPTION_TYPES[largest[0] as keyof typeof TRANSACTION_EXCEPTION_TYPES]?.label || largest[0]
+        ).toLowerCase()} (${money(largest[1].amount)}). Exhibit G lists each item.`,
+      );
+    }
+    if (!coverageFindings.length) coverageFindings.push('No coverage gaps or open exceptions remain for the periods presented.');
+  }
+
   // ---------- 9. Post-close earnings sustainability ----------
   const ttmBooks = books[ttm.key];
   const quarterOf = (months: string[]) => {
@@ -2993,7 +3121,20 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
           };
         }),
       },
-      { id: 'sba-5', title: '9. Cash Proof', tables: [receiptsBridge, disbursementsBridge, coverage] },
+      {
+        id: 'sba-5',
+        title: '9. Cash Proof',
+        tables: [receiptsBridge, disbursementsBridge, coverage],
+        groups: [
+          [receiptsBridge, receiptsFindings],
+          [disbursementsBridge, expenseFindings],
+          [coverage, coverageFindings],
+        ].map(([table, findings]) => ({
+          tableId: (table as SbaTable).id,
+          figureIds: [],
+          discussion: { title: discussionOf(table as SbaTable), findings: findings as string[], paragraphs: [] },
+        })),
+      },
       { id: 'sba-6', title: '10. Post-close earnings sustainability', tables: [sustainability] },
       { id: 'sba-ab', title: 'Exhibits A and B. Source register and financial controls', tables: [sourceRegister, historicalControls] },
       { id: 'sba-cd', title: 'Exhibits C and D. Adjustments and statement coverage', tables: [adjustmentRegister, statementTotals, statementActivity, tieOuts] },
