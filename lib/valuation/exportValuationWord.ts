@@ -709,7 +709,12 @@ async function walkElement(el: Element, parentCtx: Ctx): Promise<Block[]> {
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 /** One converted report section; each becomes its own Word section starting on a new page. */
-export type WordSection = { blocks: Block[]; orientation: WordPageOrientation };
+export type WordSection = {
+  blocks: Block[];
+  orientation: WordPageOrientation;
+  /** Leaves the branded page header off this section's pages. */
+  hideHeader?: boolean;
+};
 
 export type QoeReportCover = {
   reportDate: string;
@@ -731,6 +736,8 @@ export type QoeReportCover = {
   hideWordmark?: boolean;
   /** Cover details run on from the content before them instead of opening a new page with a large top gap. */
   inline?: boolean;
+  /** Lists only section titles in the table of contents, not tables, figures and discussions. */
+  tocSectionsOnly?: boolean;
 };
 
 function coverValue(value: string): string {
@@ -776,7 +783,7 @@ export async function createQoeReportFrontMatter(cover: QoeReportCover): Promise
     new D.Paragraph({ keepNext: true, keepLines: true, spacing: { after: 260 }, children: [new D.TextRun({ text: 'Table of Contents', bold: true, size: 30, color: '0F172A' })] }),
     new D.TableOfContents('Quality of Earnings Report', {
       hyperlink: true,
-      headingStyleRange: '1-2',
+      headingStyleRange: cover.tocSectionsOnly ? '1-1' : '1-2',
       rightTabStop: 9000,
     }),
   ];
@@ -893,7 +900,7 @@ async function buildDocument(sections: WordSection[], options: { title: string; 
               default: new D.Header({
                 children: [
                   new D.Paragraph({
-                    children: [new D.TextRun({ text: 'Corelytics', bold: true, size: 20, color: '1F70C1' })],
+                    children: section.hideHeader ? [] : [new D.TextRun({ text: 'Corelytics', bold: true, size: 20, color: '1F70C1' })],
                   }),
                 ],
               }),

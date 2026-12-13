@@ -500,9 +500,9 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
           sections.push(wordSection);
           if (section.id === INTRO_ID) {
             // Front matter is [cover, table of contents]; the cover runs on at the end of the Introduction.
-            const [coverPage, ...rest] = await createQoeReportFrontMatter({ ...report.cover, title: COVER_TITLE, footnote: COVER_FOOTNOTE, hideWordmark: true, inline: true });
+            const [coverPage, ...rest] = await createQoeReportFrontMatter({ ...report.cover, title: COVER_TITLE, footnote: COVER_FOOTNOTE, hideWordmark: true, inline: true, tocSectionsOnly: true });
             wordSection.blocks.push(...coverPage.blocks);
-            sections.push(...rest);
+            sections.push(...rest.map((tocSection) => ({ ...tocSection, hideHeader: true })));
           }
         }
         const title = fileTitle();
