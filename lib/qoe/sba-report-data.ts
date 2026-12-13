@@ -120,6 +120,16 @@ async function periodEarnings(
 const text = (value: unknown) => String(value ?? '').trim();
 
 /** Business Overview research, read the same way as /api/company-market-context. */
+const brandKey = (value: string) => value.toLowerCase().replace(/[^a-z]/g, '');
+
+/** Research often lists sister franchise stores, which share the subject's brand and are not competitors. */
+function withoutSubjectBrand(context: SbaMarketContext | null, companyName: string): SbaMarketContext | null {
+  if (!context) return null;
+  const subjectBrand = brandKey(companyName.replace(/[_\s-]*\d+$/, ''));
+  if (subjectBrand.length < 4) return context;
+  return { ...context, competitors: context.competitors.filter((c) => !brandKey(c.name).includes(subjectBrand)) };
+}
+
 async function loadMarketContext(companyId: string): Promise<SbaMarketContext | null> {
   const found = await prisma.$queryRaw<
     Array<{ companyBackgroundHistory: string | null; marketPositionCompetitiveLandscape: string | null; competitorTable: unknown }>
@@ -334,7 +344,7 @@ export async function loadSbaQoeReport(companyId: string): Promise<SbaQoeReport>
     bookMonths,
     earnings,
     cashProof,
-    marketContext,
+    marketContext: withoutSubjectBrand(marketContext, company.name),
     quality: qualityInput(rows, ttmEndMonth, sectorCategory, customerQualityRecords),
   });
 }

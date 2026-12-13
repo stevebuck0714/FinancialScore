@@ -114,6 +114,8 @@ export type SbaQoeReport = {
   reportDate: string;
   companyName: string;
   cover: SbaQoeCover;
+  /** Shown with the cover details, after the table of contents, rather than in a numbered section. */
+  disclosures: SbaTable;
   letter: SbaTransmittalLetter;
   periods: Array<{ key: string; label: string }>;
   sections: SbaSection[];
@@ -1222,7 +1224,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     nowrap: [1],
     rows: market?.competitors.length
       ? market.competitors.map((c) => ({ cells: [c.name, c.naics, c.location, c.type, c.revenue, c.employees, c.years, c.threat].map((v) => v || NONE) }))
-      : [{ cells: ['No competitors have been researched.', NONE, NONE, NONE, NONE, NONE, NONE, NONE] }],
+      : [{ cells: ['No competitors were identified in the market research.', NONE, NONE, NONE, NONE, NONE, NONE, NONE] }],
   };
 
   // ---------- 6. Financial executive summary ----------
@@ -2656,6 +2658,17 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
       preparedUnder: tracker?.preparedUnder || '',
       modulesEngaged: tracker?.modulesEngaged || 'Quality of Earnings; Cash Proof',
       engagementPartner: tracker?.engagementPartner || tracker?.teamLeadName || '',
+    },
+    disclosures: {
+      id: 'disclosures',
+      title: 'Company disclosures',
+      columns: ['Disclosure', 'Status', 'Explanation'],
+      numeric: [],
+      nowrap: [1],
+      rows: DISCLOSURE_ITEMS.map((item) => {
+        const value = normalizeDisclosureValue(input.disclosures[item.key]);
+        return { cells: [item.label, value.status === 'YES' ? 'Yes' : 'None', value.notes.trim() || NONE] };
+      }),
     },
     letter,
     periods: periods.map((p) => ({ key: p.key, label: p.label })),
