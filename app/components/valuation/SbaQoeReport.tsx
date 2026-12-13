@@ -24,7 +24,8 @@ import { SbaQoeFigure } from './SbaQoeFigure';
 
 const LETTER_ID = 'sba-letter';
 const LETTER_TITLE = 'Transmittal Letter';
-const PORTRAIT_SECTIONS = new Set([LETTER_ID, 'sba-intro', 'sba-1']);
+const INTRO_ID = 'sba-intro';
+const PORTRAIT_SECTIONS = new Set([LETTER_ID, INTRO_ID, 'sba-1']);
 const orientationFor = (sectionId: string): WordPageOrientation => (PORTRAIT_SECTIONS.has(sectionId) ? 'portrait' : 'landscape');
 const OPEN_CELL = /^(Open|Pending|Not provided|Not tracked)\b/;
 const COVER_FOOTNOTE = 'All amounts are in U.S. dollars to the cent. "Open" marks an amount the available records cannot yet support.';
@@ -156,7 +157,13 @@ function NarrativeView({ narrative }: { narrative: SbaNarrative }) {
   );
 }
 
+// The Word exporter converts CSS pixels to half-points at 1.5×; 56px comes out at 42pt.
+function CorelyticsLogo() {
+  return <div style={{ color: '#1f70c1', fontSize: '56px', fontWeight: 800, textAlign: 'center', margin: '8px 0 28px' }}>Corelytics</div>;
+}
+
 function SectionView({ section, selections, showTitle }: { section: SbaSection; selections: Record<string, boolean>; showTitle: boolean }) {
+  const isIntro = section.id === INTRO_ID;
   const tables = section.tables.filter((table) => selections[table.id] !== false);
   const figures = (section.figures ?? []).filter((figure) => selections[figure.id] !== false);
   const hasContent = tables.length > 0 || figures.length > 0;
@@ -169,7 +176,8 @@ function SectionView({ section, selections, showTitle }: { section: SbaSection; 
   }
   return (
     <div style={{ fontFamily: 'Arial, sans-serif', color: '#1e293b', background: '#fff', padding: '8px 12px' }}>
-      {showTitle && (
+      {isIntro && <CorelyticsLogo />}
+      {(showTitle || isIntro) && (
         <h2 style={{ fontSize: '20px', fontWeight: 700, color: '#0f172a', borderBottom: '2px solid #1F70C1', padding: '0 0 4px', margin: '0 0 14px' }}>
           {section.title}
         </h2>
@@ -394,13 +402,17 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
         if (!root) throw new Error('SBA QoE report did not render');
         const letterElement = root.querySelector<HTMLElement>(`[data-sba-section="${LETTER_ID}"]`);
         const sections: WordSection[] = letterElement ? [await elementToWordSection(letterElement, orientationFor(LETTER_ID), { heading: LETTER_TITLE })] : [];
-        sections.push(...(await createQoeReportFrontMatter({ ...report.cover, title: SBA_QOE_REPORT_TITLE, footnote: COVER_FOOTNOTE })));
         for (const [index, section] of report.sections.entries()) {
           if (cancelled) return;
           setDownloadAllIndex(index + 1);
           const element = root.querySelector<HTMLElement>(`[data-sba-section="${section.id}"]`);
-          if (!element) continue;
-          sections.push(await elementToWordSection(element, orientationFor(section.id), { heading: section.title }));
+          if (element) {
+            // The Introduction renders its own title under the logo.
+            sections.push(await elementToWordSection(element, orientationFor(section.id), { heading: section.title, hideHeading: section.id === INTRO_ID }));
+          }
+          if (section.id === INTRO_ID) {
+            sections.push(...(await createQoeReportFrontMatter({ ...report.cover, title: SBA_QOE_REPORT_TITLE, footnote: COVER_FOOTNOTE })));
+          }
         }
         const title = fileTitle();
         await exportWordSections(sections, { title, fileName: safeWordFileName(title), qoeBranding: true });
