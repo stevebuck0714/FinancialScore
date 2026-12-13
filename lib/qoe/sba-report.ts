@@ -528,6 +528,13 @@ function reportablePeriods(periods: SbaPeriod[], books: Record<string, BookTotal
 
 // ---------- Report ----------
 
+const BUCKET_NOUNS: Record<SdeBucket, string> = {
+  OWNER_COMP: 'owner compensation',
+  PERSONAL: 'personal or discretionary expenses',
+  NON_RECURRING: 'non-recurring expenses',
+  ONE_TIME_REVENUE: 'one-time revenue',
+};
+
 const GLOSSARY: Array<[string, string]> = [
   ['AR', 'Accounts receivable'],
   ['EBITDA', 'Earnings before net interest expense, income tax expense, depreciation and amortization'],
@@ -1052,6 +1059,69 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
       })),
     ],
   };
+
+  const normalizationDiscussion: SbaParagraph[] = [];
+  {
+    const shown = [ttm, [fyLatest, fyPrior].find((p) => books[p.key].complete && earn(p)) ?? null].filter(
+      (p): p is SbaPeriod => !!p && books[p.key].complete && !!earn(p),
+    );
+    const bridge = (p: SbaPeriod) => {
+      const e = earn(p)!;
+      const parts = [
+        Math.abs(e.interest) >= 0.5 ? `${money(e.interest)} of interest expense` : null,
+        Math.abs(e.incomeTaxes) >= 0.5 ? `${money(e.incomeTaxes)} of income taxes` : null,
+        Math.abs(e.depreciationAmortization) >= 0.5 ? `${money(e.depreciationAmortization)} of depreciation and amortization` : null,
+      ].filter((part): part is string => !!part);
+      return { e, parts };
+    };
+    const [current, prior] = shown;
+    if (current) {
+      const { e, parts } = bridge(current);
+      let text = parts.length
+        ? `For the ${current.kind === 'TTM' ? 'TTM' : current.label}, net income of ${money(e.netIncome)} becomes reported EBITDA of ${money(e.ebitda)} after adding back ${joinAnd(parts)}.`
+        : `For the ${current.kind === 'TTM' ? 'TTM' : current.label}, net income and reported EBITDA are both ${money(e.ebitda)}; the books record no interest, income taxes, depreciation or amortization.`;
+      if (prior) {
+        const p = bridge(prior);
+        text += ` For ${prior.label}, net income of ${money(p.e.netIncome)} becomes reported EBITDA of ${money(p.e.ebitda)} on the same basis.`;
+      }
+      text += ' Interest is added back because debt service on the proposed loan is evaluated separately.';
+      normalizationDiscussion.push({ heading: 'Bridge to EBITDA', text });
+
+      const moved = (p: SbaPeriod) => register.filter((r) => Math.abs(r.amounts[p.key]) >= 0.5);
+      const item = (r: RegisterLine, p: SbaPeriod) => `${r.id} ${r.label.toLowerCase()} (${signedMoney(r.amounts[p.key])})`;
+      const share = (p: SbaPeriod) => ratio(Math.abs(adjustmentTotal(p)), earn(p)!.ebitda);
+      const currentMoves = moved(current);
+      let adjustments: string;
+      if (!currentMoves.length) {
+        adjustments = `No adjustments are recorded for the ${current.kind === 'TTM' ? 'TTM' : current.label}.`;
+      } else {
+        const currentShare = share(current);
+        adjustments = `TTM adjustments net to ${signedMoney(adjustmentTotal(current))}${currentShare !== null ? `, equal to ${pct(currentShare)} of reported EBITDA` : ''}.`;
+        const buckets = SDE_BUCKETS.filter((bucket) => currentMoves.some((r) => r.bucket === bucket));
+        adjustments +=
+          buckets.length === 1
+            ? ` All of it relates to ${BUCKET_NOUNS[buckets[0]]}: ${joinAnd(currentMoves.map((r) => item(r, current)))}.`
+            : ` By category: ${buckets
+                .map((bucket) => {
+                  const inBucket = currentMoves.filter((r) => r.bucket === bucket);
+                  return `${BUCKET_NOUNS[bucket]} ${signedMoney(sum(inBucket.map((r) => r.amounts[current.key])))} (${inBucket.map((r) => r.id).join(', ')})`;
+                })
+                .join('; ')}.`;
+        if (currentShare !== null && currentShare >= 25) {
+          adjustments += ' Adjustments of this size relative to reported EBITDA warrant close review of their support.';
+        }
+      }
+      if (prior) {
+        const priorMoves = moved(prior);
+        const priorShare = share(prior);
+        adjustments += priorMoves.length
+          ? ` ${prior.label} adjustments net to ${signedMoney(adjustmentTotal(prior))}${priorShare !== null ? ` (${pct(priorShare)} of reported EBITDA)` : ''}, from ${joinAnd(priorMoves.map((r) => item(r, prior)))}.`
+          : ` ${prior.label} has no adjustments.`;
+      }
+      if (currentMoves.length || (prior && moved(prior).length)) adjustments += ' Exhibit C sets out the accounts and evidence behind each adjustment.';
+      normalizationDiscussion.push({ heading: 'Adjustments', text: adjustments });
+    }
+  }
 
   // ---------- 5. Cash Proof ----------
   const revCell = (p: SbaPeriod, fn: (r: RevenueRoll) => string) => {
@@ -1761,7 +1831,12 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
         tables: [sourceReconciliation],
         discussion: { title: 'Discussion of Table 2', paragraphs: reconciliationDiscussion },
       },
-      { id: 'sba-4', title: '4. Earnings normalization', tables: [normalization] },
+      {
+        id: 'sba-4',
+        title: '4. Earnings normalization',
+        tables: [normalization],
+        discussion: { title: 'Discussion of Table 3', paragraphs: normalizationDiscussion },
+      },
       { id: 'sba-5', title: '5. Cash Proof', tables: [receiptsBridge, disbursementsBridge, coverage] },
       { id: 'sba-6', title: '6. Post-close earnings sustainability', tables: [sustainability] },
       { id: 'sba-ab', title: 'Exhibits A and B. Source register and financial controls', tables: [sourceRegister, historicalControls] },
