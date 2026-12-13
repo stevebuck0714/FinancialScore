@@ -6,7 +6,8 @@ import type { CashProofState } from '@/lib/cash-proof/service';
 import { DISCLOSURE_ITEMS, normalizeDisclosureValue, type DisclosureValue } from '@/lib/company/disclosures';
 import { SDE_BUCKETS, SDE_BUCKET_SHORT_LABELS, SDE_LINE_ITEMS, type SdeBucket } from '@/lib/sde/adjustment-line-items';
 import type { QoeSummaryBucket, QoeSummaryLine } from '@/lib/sde/qoe-adjustment-summary';
-import { balanceSheetSummary, type BalanceSheetStatus, type buildBalanceSheetQuality } from '@/lib/sde/balance-sheet-quality';
+import { balanceSheetSummary, type buildBalanceSheetQuality } from '@/lib/sde/balance-sheet-quality';
+import type { MonthlyDataRow } from '@/app/types';
 import type { SdeSectorBenchmarks } from '@/lib/sde-sector-benchmarks';
 import type { SdeValuationPreviewModel } from '@/lib/sde-valuation-preview-model';
 import { parseBusinessOverviewNarrative, type BusinessOverviewNarrativeSegment } from '@/lib/business-overview/narrative';
@@ -68,7 +69,13 @@ export type SbaSection = {
   discussion?: SbaDiscussion;
   /** Shows each table with its own figures and discussion, in this order, instead of all tables then all figures. */
   groups?: SbaGroup[];
+  /** Section 8: the SDE valuation quality pages, built in the browser from these inputs. */
+  qualityPages?: { inputs: SbaQualityPagesInput; pages: SbaQualityPage[] };
 };
+/** `id` is the SDE valuation selection key for the page. */
+export type SbaQualityPage = { id: string; title: string; discussion: SbaParagraph[] };
+/** What `buildSdeValuationPreviewModel` needs; the model itself holds functions and cannot be sent as JSON. */
+export type SbaQualityPagesInput = { monthly: MonthlyDataRow[]; sectorCategory: string | null; customerQualityRecords: unknown[] };
 export type SbaGroup = { tableId: string; figureIds: string[]; discussion?: SbaDiscussion };
 /** Same fields as the existing QoE Report cover, so both reports open the same way. */
 export type SbaQoeCover = {
@@ -171,6 +178,7 @@ export type SbaQualityInput = {
   cashFlow: SdeValuationPreviewModel['cashFlowQualityInsights'];
   cashFlowSeries: SdeValuationPreviewModel['cashFlowQualitySeries'];
   balanceSheet: ReturnType<typeof buildBalanceSheetQuality>;
+  pages?: SbaQualityPagesInput;
 };
 
 /** Earnings bridge and adjustments for one period, on the same rules as the Quality of Earnings page. */
@@ -2011,7 +2019,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     const ocfAll = full.length > 0 && cashFlow.length === full.length;
     if (!cashFlow.length) cashFlow.push(text('Monthly cash flow is not available for a period with complete books.'));
     else if (ocfAll && !concerns.some((c) => c.startsWith('Operations used'))) strengths.push(`Operations generated positive cash flow in every period with complete books.`);
-    cashFlow.push(text('Operating cash flow is net income plus depreciation and amortization, adjusted for changes in receivables, inventory and payables, as in Table 10.'));
+    cashFlow.push(text('Operating cash flow is net income plus depreciation and amortization, adjusted for changes in receivables, inventory and payables, as shown under Cash Flow Quality in section 8.'));
     mdaNarrative.push({ heading: 'Cash flow', segments: cashFlow });
 
     mdaNarrative.push({
@@ -2030,101 +2038,14 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
   // ---------- 7. Quality indicators ----------
   const quality = input.quality;
   type Flag = { id: string; title: string; triggered: boolean; severity: 'high' | 'medium' | 'low' };
-  const BS_ASSESSMENT: Record<BalanceSheetStatus, string> = { healthy: 'Healthy', moderate_risk: 'Moderate risk', high_risk: 'High risk' };
-  const assess = (flags: Flag[], id: string) => {
-    const flag = flags.find((f) => f.id === id);
-    if (!flag) return NONE;
-    return BS_ASSESSMENT[!flag.triggered ? 'healthy' : flag.severity === 'high' ? 'high_risk' : 'moderate_risk'];
-  };
   const signed = (value: number, digits: number, unit: string) => `${value >= 0 ? '+' : '−'}${Math.abs(value).toFixed(digits)}${unit}`;
-  const qualityColumns = ['Measure', 'Result', 'Benchmark', 'Assessment'];
-  const qualityTable = (id: string, title: string, rows: string[][]): SbaTable => ({
-    id,
-    title,
-    newPage: true,
-    columns: qualityColumns,
-    numeric: [1],
-    nowrap: [2, 3],
-    rows: rows.map((cells) => ({ cells })),
-  });
-  const noQuality = [['Quality page results', NONE, NONE, NONE]];
   const bench = quality?.benchmarks;
   const rq = quality?.revenue;
-  const latestVolatility = rq?.volatilitySeries.filter((r) => r.hasData).at(-1)?.value ?? null;
-  const revenueQuality = qualityTable(
-    'table-revenue-quality',
-    'Table 7. Revenue quality',
-    rq && bench
-      ? [
-          ['Revenue growth vs prior 12 months', pct(rq.revenueGrowth), NONE, NONE],
-          ['Top Revenue Bucket % (proxy)', rq.topBucketSharePct === null ? NONE : pct(rq.topBucketSharePct), NONE, NONE],
-          ['Revenue-to-Cash Gap (avg 12M)', signed(rq.avgGap12, 1, '%'), `Within ±${bench.dso.gapWarn}%`, assess(rq.flags, 'cash-gap')],
-          ['Days sales outstanding', `${rq.currentDso.toFixed(1)} days`, `${bench.dso.min}–${bench.dso.max} days`, BS_ASSESSMENT[rq.currentDso > bench.dso.max ? 'moderate_risk' : 'healthy']],
-          ['DSO Trend (12M)', signed(rq.dsoTrend12, 1, ' days'), `Under +${bench.dso.trendWarn} days`, assess(rq.flags, 'dso-spike')],
-          ['AR vs Revenue Growth Spread', signed(rq.arRevenueSpread, 1, ' pts'), `Under +${bench.dso.spreadWarn} pts`, assess(rq.flags, 'ar-vs-revenue')],
-          [
-            'Revenue volatility (12M coefficient of variation)',
-            latestVolatility === null ? NONE : latestVolatility.toFixed(3),
-            `Under ${bench.dso.volatilityWarn.toFixed(2)}`,
-            assess(rq.flags, 'revenue-volatility'),
-          ],
-        ]
-      : noQuality,
-  );
   const cq = quality?.customer;
-  const customerQuality = qualityTable(
-    'table-customer-quality',
-    'Table 8. Customer quality',
-    cq && bench
-      ? cq.hasData
-        ? [
-            ['Top 1 Customer % (TTM)', pct(cq.top1Pct), `${bench.customerQuality.top1Warn}% or less`, assess(cq.flags, 'top1')],
-            ['Top 5 Customers % (TTM)', pct(cq.top5Pct), `${bench.customerQuality.top5Warn}% or less`, assess(cq.flags, 'top5')],
-            ['Customer HHI (TTM)', Math.round(cq.hhi).toLocaleString('en-US'), `${bench.customerQuality.hhiWarn.toLocaleString('en-US')} or less`, assess(cq.flags, 'hhi')],
-            ['Active Customers (TTM)', cq.customerCount.toLocaleString('en-US'), NONE, NONE],
-            ['Customer revenue (TTM)', money(cq.totalTtmRevenue), NONE, NONE],
-          ]
-        : [['Customer-level revenue', NONE, NONE, 'Not available']]
-      : noQuality,
-  );
   const wq = quality?.workingCapital;
   const wcLatest = quality?.workingCapitalLatest;
-  const workingCapitalQuality = qualityTable(
-    'table-working-capital-quality',
-    'Table 9. Working capital',
-    wq && bench
-      ? [
-          ['Current Operating WC', money(wq.currentWc), NONE, NONE],
-          ['WC as % of Revenue (avg 12M)', pct(wq.avgWcIntensity12), `${bench.workingCapital.wcIntensityWarn}% or less`, assess(wq.flags, 'wc-intensity')],
-          ['DSO / DIO / DPO (latest month)', wcLatest ? `${wcLatest.dso.toFixed(1)} / ${wcLatest.dio.toFixed(1)} / ${wcLatest.dpo.toFixed(1)} days` : NONE, NONE, NONE],
-          ['Current CCC', `${wq.currentCcc.toFixed(1)} days`, `${bench.workingCapital.cccWarn} days or less`, assess(wq.flags, 'ccc-level')],
-          ['CCC Trend (12M)', signed(wq.cccTrend12, 1, ' days'), `Under +${bench.workingCapital.cccTrendWarn} days`, assess(wq.flags, 'ccc-deterioration')],
-        ]
-      : noQuality,
-  );
   const fq = quality?.cashFlow;
-  const cashFlowQuality = qualityTable(
-    'table-cash-flow-quality',
-    'Table 10. Cash flow quality',
-    fq && bench
-      ? [
-          ['Operating cash flow (TTM)', money(fq.ttmOperatingCashFlow), NONE, NONE],
-          ['Cash Conversion % (TTM)', pct(fq.cashConversionPct), `${bench.cashFlow.cashConversionWarn}% or more`, assess(fq.flags, 'cash-conversion-weak')],
-          ['Reported CapEx (TTM)', money(fq.ttmReportedCapex), NONE, NONE],
-          ['Maintenance CapEx Estimate', money(fq.maintenanceCapexEstimate), NONE, NONE],
-          ['CapEx Gap (TTM)', money(fq.capexGap), money(0), assess(fq.flags, 'capex-gap')],
-          ['Free cash flow (TTM)', money(fq.fcfTtm), NONE, NONE],
-          ['FCF Durability %', pct(fq.fcfDurabilityPct), `${bench.cashFlow.fcfDurabilityWarn}% or more`, assess(fq.flags, 'fcf-weakness')],
-          ['Operating cash flow change vs prior TTM', signedMoney(fq.ocfTrend), 'Not declining', assess(fq.flags, 'ocf-deterioration')],
-        ]
-      : noQuality,
-  );
   const bq = quality?.balanceSheet;
-  const balanceSheetQuality = qualityTable(
-    'table-balance-sheet-quality',
-    'Table 11. Balance sheet quality',
-    bq ? bq.checks.map((c) => [c.label, c.currentText, c.targetText.replace('>=', '≥').replace('<=', '≤'), BS_ASSESSMENT[c.status]]) : noQuality,
-  );
 
   const qualityDiscussion: SbaParagraph[] = [];
   if (quality && bench) {
@@ -2246,23 +2167,6 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     };
   })();
 
-  const arRevenueFigure: SbaFigure | null = (() => {
-    const months = Array.from({ length: 36 }, (_, i) => shiftYearMonth(ttmEnd, i - 35)).filter((m) => isActiveMonth(bookMonths[m]));
-    if (months.length < 2) return null;
-    return {
-      id: 'figure-ar-revenue',
-      title: 'Revenue and accounts receivable',
-      half: true,
-      points: months.map((m) => ({ label: axisMonth(m), revenue: r2(bookMonths[m].revenue), ar: r2(bookMonths[m].receivables) })),
-      series: [
-        { key: 'revenue', label: 'Revenue', type: 'bar', color: SKY, axis: 'left' },
-        { key: 'ar', label: 'Accounts receivable', type: 'line', color: NAVY, axis: 'right' },
-      ],
-      leftFormat: 'money',
-      rightFormat: 'money',
-    };
-  })();
-
   const costMixFigure: SbaFigure | null = (() => {
     const shown = periods.filter((p) => books[p.key].complete && books[p.key].revenue > 0);
     if (!shown.length) return null;
@@ -2290,82 +2194,19 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     };
   })();
 
-  const last12 = <T extends { month: string }>(rows: T[] | undefined) => (rows ?? []).slice(-12);
-  const workingCapitalFigure: SbaFigure | null = (() => {
-    const rows = last12(quality?.workingCapitalSeries);
-    if (rows.length < 2) return null;
-    return {
-      id: 'figure-working-capital',
-      title: 'Operating working capital and cash conversion cycle',
-      half: true,
-      points: rows.map((r) => ({ label: axisMonth(r.month), wc: r2(r.operatingWc), ccc: Math.round(r.ccc * 10) / 10 })),
-      series: [
-        { key: 'wc', label: 'Operating working capital', type: 'bar', color: SKY, axis: 'left' },
-        { key: 'ccc', label: 'Cash conversion cycle (days)', type: 'line', color: NAVY, axis: 'right' },
-      ],
-      leftFormat: 'money',
-      rightFormat: 'days',
-    };
-  })();
-  const cashFlowFigure: SbaFigure | null = (() => {
-    const rows = last12(quality?.cashFlowSeries);
-    if (rows.length < 2) return null;
-    return {
-      id: 'figure-cash-flow',
-      title: 'Operating cash flow and EBITDA',
-      half: true,
-      points: rows.map((r) => ({ label: axisMonth(r.month), ocf: r2(r.operatingCashFlow), ebitda: r2(r.ebitda) })),
-      series: [
-        { key: 'ocf', label: 'Operating cash flow', type: 'bar', color: SKY, axis: 'left' },
-        { key: 'ebitda', label: 'EBITDA', type: 'line', color: NAVY, axis: 'left' },
-      ],
-      leftFormat: 'money',
-    };
-  })();
-  const balanceFigure: SbaFigure | null = (() => {
-    const checks = quality?.balanceSheet.checks;
-    const current = last12(checks?.find((c) => c.id === 'current-ratio')?.series);
-    const equity = new Map((checks?.find((c) => c.id === 'equity-ratio')?.series ?? []).map((r) => [r.month, r.value]));
-    if (current.length < 2) return null;
-    return {
-      id: 'figure-balance-sheet',
-      title: 'Current ratio and equity to assets',
-      half: true,
-      points: current.map((r) => ({ label: axisMonth(r.month), currentRatio: Math.round(r.value * 100) / 100, equity: r2(equity.get(r.month) ?? 0) })),
-      series: [
-        { key: 'equity', label: 'Equity / assets', type: 'bar', color: SKY, axis: 'right' },
-        { key: 'currentRatio', label: 'Current ratio', type: 'line', color: NAVY, axis: 'left' },
-      ],
-      leftFormat: 'ratio',
-      rightFormat: 'percent',
-    };
-  })();
-  const customerFigure: SbaFigure | null = (() => {
-    const cqs = quality?.customer;
-    if (!cqs?.hasData) return null;
-    const top5 = new Map(cqs.top5Series.map((r) => [r.month, r.value]));
-    const rows = last12(cqs.top1Series);
-    if (rows.length < 2) return null;
-    return {
-      id: 'figure-customer-concentration',
-      title: 'Customer concentration (trailing twelve months)',
-      half: true,
-      points: rows.map((r) => ({ label: axisMonth(r.month), top1: r2(r.value), top5: r2(top5.get(r.month) ?? 0) })),
-      series: [
-        { key: 'top5', label: 'Top 5 customers', type: 'bar', color: SKY, axis: 'left' },
-        { key: 'top1', label: 'Top customer', type: 'line', color: AMBER, axis: 'left' },
-      ],
-      leftFormat: 'percent',
-    };
-  })();
   const present = (figures: Array<SbaFigure | null>) => figures.filter((f): f is SbaFigure => !!f);
-  const qualityGroups: Array<{ table: SbaTable; figure: SbaFigure | null; heading: string }> = [
-    { table: revenueQuality, figure: arRevenueFigure, heading: 'Revenue quality' },
-    { table: customerQuality, figure: customerFigure, heading: 'Customer quality' },
-    { table: workingCapitalQuality, figure: workingCapitalFigure, heading: 'Working capital' },
-    { table: cashFlowQuality, figure: cashFlowFigure, heading: 'Cash flow quality' },
-    { table: balanceSheetQuality, figure: balanceFigure, heading: 'Balance sheet quality' },
-  ];
+  // Same pages, titles and order as the SDE valuation quality pages.
+  const qualityPages: SbaQualityPage[] = [
+    { id: 'sde_revenueQuality', title: 'Revenue Quality', heading: 'Revenue quality' },
+    { id: 'sde_customerQuality', title: 'Customer Quality', heading: 'Customer quality' },
+    { id: 'sde_cashFlowQuality', title: 'Cash Flow Quality', heading: 'Cash flow quality' },
+    { id: 'sde_workingCapital', title: 'Working Capital', heading: 'Working capital' },
+    { id: 'sde_balanceSheetQuality', title: 'Balance Sheet Quality', heading: 'Balance sheet quality' },
+  ].map(({ id, title, heading }) => ({
+    id,
+    title,
+    discussion: qualityDiscussion.filter((p) => p.heading === heading).map((p) => ({ ...p, heading: '' })),
+  }));
 
   // ---------- Introduction ----------
   const lenderName = tracker?.lenderName || tracker?.preparedFor || 'the lender';
@@ -3360,16 +3201,11 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
       {
         id: 'sba-quality',
         title: '8. Quality of earnings indicators',
-        tables: qualityGroups.map((group) => group.table),
-        figures: present(qualityGroups.map((group) => group.figure)),
-        groups: qualityGroups.map(({ table, figure, heading }) => {
-          const paragraphs = qualityDiscussion.filter((p) => p.heading === heading).map((p) => ({ ...p, heading: '' }));
-          return {
-            tableId: table.id,
-            figureIds: figure ? [figure.id] : [],
-            discussion: paragraphs.length ? { title: discussionOf(table), paragraphs } : undefined,
-          };
-        }),
+        tables: [],
+        qualityPages: quality?.pages ? { inputs: quality.pages, pages: qualityPages } : undefined,
+        narrative: quality?.pages
+          ? undefined
+          : [{ heading: '', segments: [{ type: 'paragraph', text: 'Quality indicators are not available because the monthly financial data for the review period could not be loaded.' }] }],
       },
       {
         id: 'sba-5',

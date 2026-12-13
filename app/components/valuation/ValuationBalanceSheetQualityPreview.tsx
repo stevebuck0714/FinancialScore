@@ -1,6 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import type { ReactNode } from 'react';
 import type { MonthlyDataRow } from '@/app/types';
 import { buildBalanceSheetQuality } from '@/lib/sde/balance-sheet-quality';
 import BalanceSheetScorecardTable from './BalanceSheetScorecardTable';
@@ -8,7 +9,7 @@ import BalanceSheetScorecardTable from './BalanceSheetScorecardTable';
 const LineChart = dynamic(() => import('@/app/components/charts/Charts').then((mod) => mod.LineChart), { ssr: false });
 
 const sectionTitle = (title: string) => (
-  <div data-word-heading="2" style={{ fontSize: '14px', fontWeight: 800, color: '#1e293b', margin: '16px 0 10px 0', borderBottom: '1px solid #e2e8f0', paddingBottom: '6px' }}>
+  <div data-word-heading="2" data-word-pt="14" style={{ fontSize: '14px', fontWeight: 800, color: '#1e293b', margin: '16px 0 10px 0', borderBottom: '1px solid #e2e8f0', paddingBottom: '6px' }}>
     {title}
   </div>
 );
@@ -20,9 +21,11 @@ type Props = {
   description?: string;
   /** Short decision-focused summary for the report printout. */
   executiveSummary?: string;
+  /** Shown after the charts. */
+  children?: ReactNode;
 };
 
-export default function ValuationBalanceSheetQualityPreview({ monthly, className, description, executiveSummary }: Props) {
+export default function ValuationBalanceSheetQualityPreview({ monthly, className, description, executiveSummary, children }: Props) {
   const { checks } = buildBalanceSheetQuality(monthly);
   const [currentRatio, debtToEquity, equityRatio, integrityGap] = checks;
 
@@ -68,6 +71,7 @@ export default function ValuationBalanceSheetQualityPreview({ monthly, className
           formatter={(v) => `$${Math.round(v).toLocaleString()}`}
         />
       </div>
+      {children}
     </div>
   );
 }

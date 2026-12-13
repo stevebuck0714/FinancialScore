@@ -27,6 +27,8 @@ model Consultant {
   companyState                   String?
   companyWebsite                 String?
   companyZip                     String?
+  logoUrl                        String? // Shown on the cover and pages of the consultant's valuation reports
+  logoPathname                   String?
   referralPartnerId              String?
   referralSetupFeePercentage     Float?
   referralRecurringFeePercentage Float?

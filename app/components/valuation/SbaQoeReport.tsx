@@ -18,15 +18,18 @@ import {
   exportElementToWord,
   exportWordSections,
   safeWordFileName,
+  waitForChartsToRender,
   type WordPageOrientation,
   type WordSection,
 } from '@/lib/valuation/exportValuationWord';
+import { CorelyticsLogo } from './CorelyticsLogo';
 import { SbaQoeFigure } from './SbaQoeFigure';
+import SbaQualityPages from './SbaQualityPages';
 
 const LETTER_ID = 'sba-letter';
 const LETTER_TITLE = 'Transmittal Letter';
 const INTRO_ID = 'sba-intro';
-const PORTRAIT_SECTIONS = new Set([LETTER_ID, INTRO_ID, 'sba-1', 'sba-mda']);
+const PORTRAIT_SECTIONS = new Set([LETTER_ID, INTRO_ID, 'sba-1', 'sba-mda', 'sba-quality']);
 const orientationFor = (sectionId: string): WordPageOrientation => (PORTRAIT_SECTIONS.has(sectionId) ? 'portrait' : 'landscape');
 const OPEN_CELL = /^(Open|Pending|Not provided|Not tracked)\b/;
 const COVER_TITLE = 'SBA QoE and Cash Proof Engagement Summary';
@@ -153,56 +156,36 @@ function NarrativeView({ narrative }: { narrative: SbaNarrative }) {
   });
   return (
     <div style={{ margin: '0 0 12px' }}>
-      <h3 data-word-heading="2" style={{ fontSize: '15px', fontWeight: 700, color: '#1e3a5f', margin: '0 0 8px' }}>
-        {narrative.heading}
-      </h3>
+      {narrative.heading && (
+        <h3 data-word-heading="2" style={{ fontSize: '15px', fontWeight: 700, color: '#1e3a5f', margin: '0 0 8px' }}>
+          {narrative.heading}
+        </h3>
+      )}
       {items}
     </div>
   );
 }
 
-const LOGO_SRC = '/corelytics-logo-wordmark.png';
-// Artwork bounds inside the source PNG, which has wide transparent margins.
-const LOGO_CROP = { x: 240, y: 208, width: 1700, height: 320 };
-const LOGO_WIDTH = 300;
-const LOGO_HEIGHT = Math.round((LOGO_WIDTH * LOGO_CROP.height) / LOGO_CROP.width);
-const LOGO_PIXEL_RATIO = 3;
+type SectionContext = { companyId: string; companyName: string };
 
-// A canvas rather than <img>: the Word exporter only rasterizes canvas and SVG elements.
-function CorelyticsLogo() {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  useEffect(() => {
-    const image = new Image();
-    image.onload = () => {
-      const context = canvasRef.current?.getContext('2d');
-      if (!context) return;
-      context.clearRect(0, 0, context.canvas.width, context.canvas.height);
-      context.drawImage(image, LOGO_CROP.x, LOGO_CROP.y, LOGO_CROP.width, LOGO_CROP.height, 0, 0, context.canvas.width, context.canvas.height);
-    };
-    image.src = LOGO_SRC;
-  }, []);
-  return (
-    <div style={{ margin: '8px 0 28px' }}>
-      <canvas
-        ref={canvasRef}
-        data-word-natural-size=""
-        role="img"
-        aria-label="Corelytics"
-        width={LOGO_WIDTH * LOGO_PIXEL_RATIO}
-        height={LOGO_HEIGHT * LOGO_PIXEL_RATIO}
-        style={{ display: 'block', width: `${LOGO_WIDTH}px`, height: `${LOGO_HEIGHT}px` }}
-      />
-    </div>
-  );
+/** Section 8's quality pages render charts and fetch the Cash Proof tax returns; Word waits for both. */
+async function waitForSectionReady(root: HTMLElement): Promise<void> {
+  const started = Date.now();
+  while (root.querySelector('[data-report-loading]') && Date.now() - started < 45000) {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  await waitForChartsToRender(root);
 }
 
-function SectionView({ section, selections, showTitle }: { section: SbaSection; selections: Record<string, boolean>; showTitle: boolean }) {
+function SectionView({ section, selections, showTitle, context }: { section: SbaSection; selections: Record<string, boolean>; showTitle: boolean; context: SectionContext }) {
   const isIntro = section.id === INTRO_ID;
   const tables = section.tables.filter((table) => selections[table.id] !== false);
   const figures = (section.figures ?? []).filter((figure) => selections[figure.id] !== false);
-  const hasContent = tables.length > 0 || figures.length > 0;
+  const hasContent = tables.length > 0 || figures.length > 0 || !!section.qualityPages;
   const showNarrative = section.tables.length === 0 || hasContent;
-  const body = section.groups ? (
+  const body = section.qualityPages ? (
+    <SbaQualityPages qualityPages={section.qualityPages} selections={selections} companyId={context.companyId} companyName={context.companyName} />
+  ) : section.groups ? (
     section.groups.map((group, index) => {
       const table = tables.find((t) => t.id === group.tableId);
       const groupFigures = figures.filter((f) => group.figureIds.includes(f.id));
@@ -432,6 +415,7 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
     }
   }, [selections, storageKey]);
 
+  const sectionContext: SectionContext = { companyId, companyName };
   const fileTitle = (sectionTitle?: string) => `${SBA_QOE_REPORT_TITLE}${sectionTitle ? ` - ${sectionTitle}` : ''} - ${companyName || 'Company'}`;
 
   useEffect(() => {
@@ -440,6 +424,8 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
     let cancelled = false;
     const timer = window.setTimeout(async () => {
       if (cancelled || !cardRef.current || !section) return;
+      await waitForSectionReady(cardRef.current);
+      if (cancelled || !cardRef.current) return;
       if (preview.mode === 'print') {
         window.print();
         setPreview(null);
@@ -488,6 +474,7 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
         await new Promise((resolve) => setTimeout(resolve, 120));
         const root = fullReportRef.current;
         if (!root) throw new Error('SBA QoE report did not render');
+        await waitForSectionReady(root);
         const letterElement = root.querySelector<HTMLElement>(`[data-sba-section="${LETTER_ID}"]`);
         const sections: WordSection[] = letterElement ? [await elementToWordSection(letterElement, orientationFor(LETTER_ID), { heading: LETTER_TITLE })] : [];
         for (const [index, section] of report.sections.entries()) {
@@ -631,7 +618,7 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                 <div style={{ fontSize: '16px', fontWeight: 800, color: '#1e293b' }}>{section.title}</div>
                 <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                  {section.tables.length + (section.figures?.length ?? 0) > 1 && (
+                  {section.tables.length + (section.figures?.length ?? 0) + (section.qualityPages?.pages.length ?? 0) > 1 && (
                     <button onClick={() => setExpanded((prev) => ({ ...prev, [section.id]: !prev[section.id] }))} style={buttonStyle}>
                       {expanded[section.id] ? 'Collapse' : 'Expand'}
                     </button>
@@ -652,7 +639,7 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
                 <div style={{ marginTop: '10px', display: 'grid', gap: '10px' }}>
                   <div style={{ fontSize: '13px', color: '#64748b' }}>Select Reports</div>
                   <div style={{ display: 'grid', gap: '8px' }}>
-                    {[...section.tables, ...(section.figures ?? [])].map((table, index) => (
+                    {[...section.tables, ...(section.figures ?? []), ...(section.qualityPages?.pages ?? [])].map((table, index) => (
                       <label key={table.id} style={{ display: 'grid', gridTemplateColumns: '26px 1fr', gap: '10px', alignItems: 'start', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '8px 10px' }}>
                         <input
                           type="checkbox"
@@ -711,7 +698,7 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
             {previewSection.id === LETTER_ID && report ? (
               <LetterView letter={report.letter} />
             ) : (
-              <SectionView section={previewSection} selections={selections} showTitle />
+              <SectionView section={previewSection} selections={selections} showTitle context={sectionContext} />
             )}
           </div>
         </div>
@@ -724,7 +711,7 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
           </div>
           {report.sections.map((section) => (
             <div key={section.id} data-sba-section={section.id}>
-              <SectionView section={section} selections={selections} showTitle={false} />
+              <SectionView section={section} selections={selections} showTitle={false} context={sectionContext} />
             </div>
           ))}
         </div>

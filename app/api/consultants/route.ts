@@ -146,6 +146,7 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const consultantId = searchParams.get('id');
     const includeConsultantCategory = await hasConsultantColumn('consultantCategory');
+    const includeLogo = await hasConsultantColumn('logoUrl');
 
     // If ID is provided, fetch single consultant
     if (consultantId) {
@@ -160,6 +161,7 @@ export async function GET(request: NextRequest) {
           address: true,
           type: true,
           ...(includeConsultantCategory ? { consultantCategory: true } : {}),
+          ...(includeLogo ? { logoUrl: true } : {}),
           user: {
             select: {
               id: true,
@@ -187,6 +189,7 @@ export async function GET(request: NextRequest) {
         address: consultant.address,
         type: consultant.type,
         consultantCategory: includeConsultantCategory ? (consultant as any).consultantCategory : null,
+        logoUrl: includeLogo ? (consultant as any).logoUrl ?? null : null,
         userId: consultant.userId
       });
     }
@@ -219,6 +222,7 @@ export async function GET(request: NextRequest) {
         companyState: true,
         companyWebsite: true,
         companyZip: true,
+        ...(includeLogo ? { logoUrl: true } : {}),
         ...(includeConsultantReferralPartnerId ? { referralPartnerId: true } : {}),
         ...(includeConsultantReferralSetupPercentage ? { referralSetupFeePercentage: true } : {}),
         ...(includeConsultantReferralRecurringPercentage ? { referralRecurringFeePercentage: true } : {}),

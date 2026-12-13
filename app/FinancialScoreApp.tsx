@@ -6,6 +6,7 @@ import { formatEstDate, formatEstDateLabel, formatEstDateTime } from '@/lib/time
 import { isLocByMappingAndName } from '@/lib/loans/classify-loc';
 import { viewToTrafficSection } from '@/lib/traffic/sections';
 import { QOE_SECTION, QOE_TABS, allowedQoeTabs } from '@/lib/qoe/access';
+import type { SbaNarrative, SbaSection } from '@/lib/qoe/sba-report';
 import { BUSINESS_VALUATION_SECTION } from '@/lib/business-valuation/access';
 import { isBusinessValuationEnabled } from '@/lib/business-valuation/engagement';
 import { useSectionTracking } from '@/lib/traffic/useSectionTracking';
@@ -15,12 +16,17 @@ import {
   exportElementToWord,
   exportHtmlToWord,
   exportWordSections,
+  createTableOfContentsSection,
+  createValuationReportCover,
   htmlToWordSection,
+  withTableOfContentsEntry,
+  loadReportLogoImage,
   safeWordFileName,
   waitForChartsToRender,
   type WordPageOrientation,
   type WordSection,
 } from '@/lib/valuation/exportValuationWord';
+import { CORELYTICS_LOGO_CROP, CORELYTICS_LOGO_SRC, monthEndLabel } from '@/lib/valuation/report-branding';
 import {
   canSwitchCompanies,
   clearBrowserCompanyData,
@@ -79,8 +85,9 @@ const VALUATION_QUALITY_REPORTS = [
   { id: 'quality-cash-flow', title: 'Cash Flow Quality', selectionKey: 'sde_cashFlowQuality' },
   { id: 'quality-balance-sheet', title: 'Balance Sheet Quality', selectionKey: 'sde_balanceSheetQuality' },
 ] as const;
+const VALUATION_INTRO_ID = 'intro';
 /** Valuation report sections rendered as React previews (charts) rather than generated HTML. */
-const RICH_VALUATION_SECTION_IDS: readonly string[] = ['5', '6', '7', ...VALUATION_QUALITY_REPORTS.map((report) => report.id)];
+const RICH_VALUATION_SECTION_IDS: readonly string[] = [VALUATION_INTRO_ID, '5', '6', '7', ...VALUATION_QUALITY_REPORTS.map((report) => report.id)];
 const valuationPrintSelectionKey = (sectionId: string) => `print_${sectionId}`;
 const QOE_REPORT_TITLE = 'Corelytics Quality of Earnings Report with Cash Proof';
 /** Report sections that fetch their own data mark themselves with `data-report-loading` until ready. */
@@ -250,6 +257,7 @@ const CreditCardReviewWorkspace = dynamic(() => import('./components/valuation/C
 const CashProofReportSection = dynamic(() => import('./components/valuation/CashProofReportSection'), { ssr: false, loading: ReportChunkLoading });
 const QoeTransmittalLetter = dynamic(() => import('./components/valuation/QoeTransmittalLetter'), { ssr: false, loading: ReportChunkLoading });
 import { formatCompetitorNaics, parseBusinessOverviewNarrative, stripBusinessContextMarkdown } from '@/lib/business-overview/narrative';
+const ValuationIntroduction = dynamic(() => import('./components/valuation/ValuationIntroduction'), { ssr: false, loading: ReportChunkLoading });
 const SbaQoeReport = dynamic(() => import('./components/valuation/SbaQoeReport'), { ssr: false, loading: ReportChunkLoading });
 const ValuationEbitdaSection6Preview = dynamic(() => import('./components/valuation/ValuationEbitdaSection6Preview'), { ssr: false });
 const ValuationDcfSection7Preview = dynamic(() => import('./components/valuation/ValuationDcfSection7Preview'), { ssr: false });
@@ -1780,9 +1788,58 @@ function FinancialScorePage() {
     go_operationalImprovements: true,
     dr_documentsByCategory: true,
     ...Object.fromEntries(
-      ['1', '2', '3', '5', '6', '7', ...VALUATION_QUALITY_REPORTS.map((report) => report.id), '10', '11', '12'].map((id) => [valuationPrintSelectionKey(id), false]),
+      [VALUATION_INTRO_ID, '1', '2', '3', '5', '6', '7', ...VALUATION_QUALITY_REPORTS.map((report) => report.id), '10', '11', '12'].map((id) => [valuationPrintSelectionKey(id), false]),
     ),
   });
+  /** The selected company's consultant firm, which brands its valuation report in place of Corelytics. */
+  const [valuationReportBrand, setValuationReportBrand] = useState<{ consultantId: string; name: string; logoUrl: string } | null>(null);
+  const valuationBrandConsultantId = selectedCompany?.consultantId || '';
+  useEffect(() => {
+    if (!valuationBrandConsultantId) {
+      setValuationReportBrand(null);
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/consultants?id=${encodeURIComponent(valuationBrandConsultantId)}`, { cache: 'no-store' })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((consultant) => {
+        if (cancelled) return;
+        setValuationReportBrand({
+          consultantId: valuationBrandConsultantId,
+          name: String(consultant?.companyName || consultant?.fullName || '').trim(),
+          logoUrl: String(consultant?.logoUrl || '').trim(),
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setValuationReportBrand(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [valuationBrandConsultantId]);
+  const valuationBrand = valuationReportBrand?.consultantId === valuationBrandConsultantId ? valuationReportBrand : null;
+  /** SDE Reports section 3g uses the SBA QoE report's management discussion and analysis. */
+  const [valuationMda, setValuationMda] = useState<{ companyId: string; narrative: SbaNarrative[] | null; error: string } | null>(null);
+  useEffect(() => {
+    if (currentView !== 'valuation-reports' || !selectedCompanyId || valuationMda?.companyId === selectedCompanyId) return;
+    let cancelled = false;
+    const companyId = selectedCompanyId;
+    fetch(`/api/sba-qoe-report?companyId=${encodeURIComponent(companyId)}`, { cache: 'no-store' })
+      .then(async (response) => {
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || 'Unable to build the management discussion and analysis');
+        const section = (payload.sections as SbaSection[] | undefined)?.find((item) => item.id === 'sba-mda');
+        if (!cancelled) setValuationMda({ companyId, narrative: section?.narrative ?? null, error: section ? '' : 'Management discussion and analysis is not available' });
+      })
+      .catch((error) => {
+        if (!cancelled) setValuationMda({ companyId, narrative: null, error: error instanceof Error ? error.message : String(error) });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentView, selectedCompanyId, valuationMda?.companyId]);
+  const valuationBrandName = valuationBrand?.name || 'Corelytics';
+  const valuationReportTitle = `${valuationBrandName} Valuation Report`;
   const [valuationSelectionSaveStatus, setValuationSelectionSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [valuationSectionPreview, setValuationSectionPreview] = useState<{ id: string; title: string; content: string } | null>(null);
   const [pendingRichValuationPrint, setPendingRichValuationPrint] = useState(false);
@@ -12290,21 +12347,9 @@ function FinancialScorePage() {
       lines.push('');
       lines.push('SDE Method:');
       lines.push('- Uses Seller Discretionary Earnings to value owner-operated cash-flow potential.');
-      lines.push(`- SDE Value: ${money(valuationExecutiveOverview.ttmSde)}`);
-      lines.push(`- EBITDA Value: ${money(valuationExecutiveOverview.ttmEbitda)}`);
+      lines.push(`- Adjusted EBITDA (SDE): ${money(valuationExecutiveOverview.ttmSde)}`);
       lines.push(`- SDE Multiple: ${Number(sdeMultiplier).toFixed(1)}x`);
-      lines.push(`- Estimated Business Valuation: ${money(valuationExecutiveOverview.sdeEstimatedValue)}`);
-      lines.push('');
-      lines.push('EBITDA Multiple Method:');
-      lines.push('- Applies a market multiple to normalized EBITDA for scalable earnings valuation.');
-      lines.push(`- EBITDA Value: ${money(valuationExecutiveOverview.ttmEbitda)}`);
-      lines.push(`- EBITDA Multiple: ${Number(ebitdaMultiplier).toFixed(1)}x`);
-      lines.push(`- Estimated Business Valuation: ${money(valuationExecutiveOverview.ebitdaEstimatedValue)}`);
-      lines.push('');
-      lines.push('DCF Method:');
-      lines.push('- Projects free cash flow and discounts it to present value plus terminal value.');
-      lines.push(`- Free Cash Flow (TTM): ${money(valuationExecutiveOverview.ttmFreeCashFlow)}`);
-      lines.push(`- Estimated Business Value: ${money(valuationExecutiveOverview.dcfEstimatedValue)}`);
+      lines.push(`- Estimated Business Value: ${money(valuationExecutiveOverview.sdeEstimatedValue)}`);
       lines.push('');
     }
     if (valuationBuilderSelections.es_keyValueDrivers) {
@@ -12384,6 +12429,7 @@ function FinancialScorePage() {
     [sdeValuationReportPreviewModel, savedEbitdaLineItemTotalsState, selectedCompanyId, sdeManualInputs],
   );
   const valuationSectionDefinitions = useMemo(() => ([
+    { id: VALUATION_INTRO_ID, title: 'Introduction', rows: [] as Array<{ key: string; label: string }> },
     {
       id: '1',
       title: '1. Executive Summary',
@@ -12482,6 +12528,36 @@ function FinancialScorePage() {
       rows: [{ key: 'dr_documentsByCategory', label: 'Documents by Category' }],
     },
   ]), []);
+  const valuationIntroductionPreparedFor = selectedCompany?.consultantId
+    ? valuationBrand?.name || consultants.find((consultant) => consultant.id === selectedCompany.consultantId)?.companyName || currentUser?.consultantCompanyName || ''
+    : '';
+  // Read when the Word export finishes, so branding updates do not restart the export effect.
+  const valuationCoverRef = useRef({
+    isConsultant: false,
+    brandName: 'Corelytics',
+    logoUrl: '',
+    reportTitle: 'Corelytics Valuation Report',
+    preparedFor: '',
+    companyName: '',
+    valuationDate: '',
+    currency: '',
+  });
+  valuationCoverRef.current = {
+    isConsultant: !!selectedCompany?.consultantId,
+    brandName: valuationBrandName,
+    logoUrl: valuationBrand?.logoUrl || '',
+    reportTitle: valuationReportTitle,
+    preparedFor: valuationIntroductionPreparedFor,
+    companyName: companyName || '',
+    valuationDate: monthEndLabel(monthly.at(-1)?.date ?? monthly.at(-1)?.month),
+    currency: companyDisplayCurrency || '',
+  };
+  /** "Section 12, Market and Competitors" for a numbered SDE Reports section. */
+  const valuationSectionReference = (sectionId: string) => {
+    const title = valuationSectionDefinitions.find((section) => section.id === sectionId)?.title || '';
+    const match = title.match(/^(\d+)\.\s*(.+)$/);
+    return match ? `Section ${match[1]}, ${match[2]}` : title;
+  };
   const qoeReportSectionDefinitions = useMemo(() => {
     const sharedRows = (valuationSectionId: string) =>
       valuationSectionDefinitions.find((section) => section.id === valuationSectionId)?.rows ?? [];
@@ -12634,7 +12710,7 @@ function FinancialScorePage() {
     businessOverviewRevenueMix,
     businessOverviewCustomerConcentration,
   ]);
-  const buildBusinessOverviewReportHtml = useCallback((reportTitle: string = 'Corelytics Valuation Report'): string => {
+  const buildBusinessOverviewReportHtml = useCallback((reportTitle: string = valuationReportTitle): string => {
     const esc = (value: string) =>
       String(value || '')
         .replace(/&/g, '&amp;')
@@ -12794,6 +12870,7 @@ function FinancialScorePage() {
       </div>
     `;
   }, [
+    valuationReportTitle,
     valuationBuilderSelections,
     company,
     companyName,
@@ -12809,7 +12886,7 @@ function FinancialScorePage() {
     businessOverviewRevenueMix,
     businessOverviewCustomerConcentration,
   ]);
-  const buildDataRoomReportHtml = useCallback((reportTitle: string = 'Corelytics Valuation Report'): string => {
+  const buildDataRoomReportHtml = useCallback((reportTitle: string = valuationReportTitle): string => {
     const esc = (value: string) =>
       String(value || '')
         .replace(/&/g, '&amp;')
@@ -12909,6 +12986,7 @@ function FinancialScorePage() {
     valuationDataRoomLoading,
     valuationDataRoomError,
     valuationReportSectionDisplayTitle,
+    valuationReportTitle,
     companyName,
     companyDisplayCurrency,
   ]);
@@ -13239,7 +13317,7 @@ function FinancialScorePage() {
     return lines.join('\n');
   }, [valuationBuilderSelections, historicalFinancialSummaryData, valuationReportSectionDisplayTitle]);
   const buildHistoricalFinancialSummaryReportHtml = useCallback((
-    reportTitle: string = 'Corelytics Valuation Report',
+    reportTitle: string = valuationReportTitle,
     sectionHeading: string = 'Historical Financial Summary',
   ): string => {
     const esc = (value: string) =>
@@ -13551,7 +13629,60 @@ function FinancialScorePage() {
         </div>
       `);
     }
-    if (valuationBuilderSelections.hfs_mda) {
+    const isSdeReport = currentView === 'valuation-reports';
+    const mdaPending = isSdeReport && valuationMda?.companyId !== selectedCompanyId;
+    const mdaNarrative = isSdeReport && !mdaPending ? valuationMda?.narrative ?? null : null;
+    if (valuationBuilderSelections.hfs_mda && mdaNarrative) {
+      const bodyStyle = 'font-size:14px;line-height:1.5;color:#1e293b;margin:0 0 8px;';
+      const segmentHtml = (segments: SbaNarrative['segments']) => {
+        const parts: string[] = [];
+        let bullets: string[] = [];
+        const flush = () => {
+          if (bullets.length) parts.push(`<ul style="${bodyStyle}padding-left:22px;">${bullets.map((b) => `<li style="margin:0 0 4px;">${esc(b)}</li>`).join('')}</ul>`);
+          bullets = [];
+        };
+        for (const segment of segments) {
+          if (segment.type === 'bullet') {
+            bullets.push(segment.text);
+            continue;
+          }
+          flush();
+          if (segment.type === 'table') {
+            const [head, ...rows] = segment.rows;
+            const cell = 'border:1px solid #cbd5e1;padding:5px 7px;font-size:13px;';
+            parts.push(
+              `<table style="width:100%;border-collapse:collapse;margin:0 0 10px;"><thead><tr>${(head || []).map((h, i) => `<th style="${cell}background:#eef2f7;font-weight:700;text-align:${i === 0 ? 'left' : 'right'};">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows
+                .map((row) => `<tr>${row.map((value, i) => `<td style="${cell}text-align:${i === 0 ? 'left' : 'right'};">${esc(value)}</td>`).join('')}</tr>`)
+                .join('')}</tbody></table>`,
+            );
+          } else if (segment.type === 'heading') {
+            parts.push(`<p style="${bodyStyle}font-weight:700;">${esc(segment.text)}</p>`);
+          } else if (segment.type === 'label') {
+            parts.push(`<p style="${bodyStyle}"><strong>${esc(segment.label)}:</strong> ${esc(segment.text)}</p>`);
+          } else {
+            // The SBA report's table references do not apply to the SDE report.
+            parts.push(`<p style="${bodyStyle}">${esc(segment.text.replace(/, as (?:in Table \d+|shown under Cash Flow Quality in section 8)\./, '.'))}</p>`);
+          }
+        }
+        flush();
+        return parts.join('');
+      };
+      sections.push(`
+        <div style="margin-top: 20px;">
+          <div style="font-size: 18px; font-weight: 800; color: #1e293b; margin-bottom: 8px;">g. Management Discussion and Analysis</div>
+          ${mdaNarrative
+            .map((narrative) => `<div style="margin:0 0 12px;"><div style="font-size:15px;font-weight:700;color:#1e3a5f;margin:0 0 8px;">${esc(narrative.heading)}</div>${segmentHtml(narrative.segments)}</div>`)
+            .join('')}
+        </div>
+      `);
+    } else if (valuationBuilderSelections.hfs_mda && mdaPending) {
+      sections.push(`
+        <div style="margin-top: 20px;">
+          <div style="font-size: 18px; font-weight: 800; color: #1e293b;">g. Management Discussion and Analysis</div>
+          <div style="font-size:14px;color:#64748b;margin-top:6px;">The management discussion and analysis is still being prepared. Close this view and try again in a moment.</div>
+        </div>
+      `);
+    } else if (valuationBuilderSelections.hfs_mda) {
       sections.push(`
         <div style="margin-top: 20px;">
           <div style="font-size: 18px; font-weight: 800; color: #1e293b;">g. Management Discussion and Analysis</div>
@@ -13576,7 +13707,7 @@ function FinancialScorePage() {
         </div>
       </div>
     `;
-  }, [historicalFinancialSummaryData, valuationBuilderSelections, companyName, companyDisplayCurrency, reportLoans, selectedCompanyId]);
+  }, [historicalFinancialSummaryData, valuationBuilderSelections, companyName, companyDisplayCurrency, reportLoans, selectedCompanyId, valuationReportTitle, valuationMda, currentView]);
   const buildValuationSectionReportText = useCallback((sectionId: string, sectionTitle: string): string => {
     if (sectionId === '1') return buildExecutiveSummaryReportText();
     if (sectionId === '2') return buildBusinessOverviewReportText();
@@ -14248,15 +14379,15 @@ function FinancialScorePage() {
     return `
       <div style="border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; background: #ffffff;">
         <div style="padding: 18px 20px; border-bottom: 1px solid #e2e8f0; background: #f8fafc;">
-          <div style="font-size: 20px; color: #0f172a; font-weight: 800; letter-spacing: -0.02em;">Corelytics Valuation Report</div>
+          <div style="font-size: 20px; color: #0f172a; font-weight: 800; letter-spacing: -0.02em;">${escapeHtml(valuationReportTitle)}</div>
           <div style="font-size: 16px; color: #475569; margin-top: 6px; line-height: 1.45;">Prepared for: <strong>${escapeHtml(companyName || 'Selected Company')}</strong> | Generated: ${escapeHtml(new Date().toLocaleDateString('en-US'))} | Currency: ${escapeHtml(companyDisplayCurrency)}</div>
         </div>
         <div style="padding: 20px 22px;">${blocks.join('')}</div>
       </div>
     `;
-  }, [companyName, companyDisplayCurrency]);
+  }, [companyName, companyDisplayCurrency, valuationReportTitle]);
 
-  const buildMarketCompetitorsReportHtml = useCallback((reportTitle: string = 'Corelytics Valuation Report'): string => {
+  const buildMarketCompetitorsReportHtml = useCallback((reportTitle: string = valuationReportTitle): string => {
     const escapeHtml = (value: string) =>
       String(value || '')
         .replace(/&/g, '&amp;')
@@ -14349,7 +14480,7 @@ function FinancialScorePage() {
         </div>
       </div>
     `;
-  }, [buildValuationSectionReportText, companyName, companyDisplayCurrency]);
+  }, [buildValuationSectionReportText, companyName, companyDisplayCurrency, valuationReportTitle]);
 
   const VALUATION_PAGE_BREAK_MARKER = '__VALUATION_PAGE_BREAK__';
   const buildStyledValuationReportPaginatedHtml = useCallback(
@@ -14457,14 +14588,14 @@ function FinancialScorePage() {
       return `
       <div style="border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; background: #ffffff;">
         <div style="padding: 18px 20px; border-bottom: 1px solid #e2e8f0; background: #f8fafc;">
-          <div style="font-size: 20px; color: #0f172a; font-weight: 800; letter-spacing: -0.02em;">Corelytics Valuation Report</div>
+          <div style="font-size: 20px; color: #0f172a; font-weight: 800; letter-spacing: -0.02em;">${escapeHtml(valuationReportTitle)}</div>
           <div style="font-size: 16px; color: #475569; margin-top: 6px; line-height: 1.45;">Prepared for: <strong>${escapeHtml(companyName || 'Selected Company')}</strong> | Generated: ${escapeHtml(new Date().toLocaleDateString('en-US'))} | Currency: ${escapeHtml(companyDisplayCurrency)}</div>
         </div>
         <div style="padding: 20px 22px;">${partsHtml.join('')}</div>
       </div>
     `;
     },
-    [companyName, companyDisplayCurrency, buildStyledValuationReportHtml]
+    [companyName, companyDisplayCurrency, buildStyledValuationReportHtml, valuationReportTitle]
   );
 
   const handleValuationSectionView = useCallback((sectionId: string, sectionTitle: string) => {
@@ -14495,7 +14626,7 @@ function FinancialScorePage() {
   );
   const handleValuationSectionPrint = useCallback(
     (sectionId: string, sectionTitle: string) => {
-      if (RICH_VALUATION_SECTION_IDS.includes(sectionId) && sdeValuationReportPreviewModel) {
+      if (RICH_VALUATION_SECTION_IDS.includes(sectionId) && (sdeValuationReportPreviewModel || sectionId === VALUATION_INTRO_ID)) {
         const content = buildValuationSectionReportText(sectionId, sectionTitle);
         setValuationSectionPreview({ id: sectionId, title: sectionTitle, content });
         setPendingRichValuationPrint(true);
@@ -14562,7 +14693,7 @@ function FinancialScorePage() {
       if (valuationWordExportingId) return;
       const content = buildValuationSectionReportText(sectionId, sectionTitle);
       setValuationWordExportingId(sectionId);
-      if (RICH_VALUATION_SECTION_IDS.includes(sectionId) && sdeValuationReportPreviewModel) {
+      if (RICH_VALUATION_SECTION_IDS.includes(sectionId) && (sdeValuationReportPreviewModel || sectionId === VALUATION_INTRO_ID)) {
         setValuationSectionPreview({ id: sectionId, title: sectionTitle, content });
         setPendingRichValuationWordExport(true);
         return;
@@ -14670,15 +14801,37 @@ function FinancialScorePage() {
           wordSection = await htmlToWordSection(section.html, orientation);
         }
         if (cancelled) return;
-        valuationPrintSectionsRef.current.push(wordSection);
+        valuationPrintSectionsRef.current.push(await withTableOfContentsEntry(wordSection, section.title));
         const next = queue[valuationPrintIndex + 1];
         if (next) {
           setValuationSectionPreview(next.html === null ? { id: next.id, title: next.title, content: '' } : null);
           setValuationPrintIndex(valuationPrintIndex + 1);
           return;
         }
-        const title = `Corelytics Valuation Report - ${companyName || 'Company'}`;
-        await exportWordSections(valuationPrintSectionsRef.current, { title, fileName: safeWordFileName(title) });
+        const brand = valuationCoverRef.current;
+        const logo = brand.logoUrl
+          ? await loadReportLogoImage(brand.logoUrl)
+          : brand.isConsultant
+            ? null
+            : await loadReportLogoImage(CORELYTICS_LOGO_SRC, { crop: CORELYTICS_LOGO_CROP });
+        if (cancelled) return;
+        const cover = await createValuationReportCover({
+          brandName: brand.brandName,
+          logo,
+          title: 'Quality of Earnings and Valuation Estimate',
+          subject: brand.companyName || 'Company',
+          rows: [
+            ['Prepared for', brand.preparedFor || brand.companyName],
+            ['Prepared by', brand.brandName],
+            ['Subject business', brand.companyName],
+            ['Valuation date', brand.valuationDate],
+            ['Report date', new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })],
+            ['Currency', brand.currency],
+          ],
+        });
+        const title = `${brand.reportTitle} - ${brand.companyName || 'Company'}`;
+        const tableOfContents = await createTableOfContentsSection(brand.reportTitle);
+        await exportWordSections([cover, tableOfContents, ...valuationPrintSectionsRef.current], { title, fileName: safeWordFileName(title), creator: brand.brandName });
         finish();
       } catch (error) {
         if (cancelled) return;
@@ -16212,6 +16365,7 @@ function FinancialScorePage() {
               siteAdminTab={siteAdminTab}
               setSiteAdminTab={setSiteAdminTab}
               consultants={consultants}
+              setConsultants={setConsultants}
               companies={companies}
               siteAdmins={siteAdmins}
               setSiteAdmins={setSiteAdmins}
@@ -22554,7 +22708,7 @@ function FinancialScorePage() {
           <div style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: '14px', overflow: 'hidden' }}>
             <div style={{ padding: '26px 28px', background: 'linear-gradient(135deg, #0f4c81 0%, #1f70c1 55%, #63a8e8 100%)' }}>
               <h1 style={{ fontSize: '34px', fontWeight: '800', color: '#ffffff', margin: '0 0 6px 0', letterSpacing: '-0.3px' }}>
-                Corelytics Valuation Report
+                {valuationReportTitle}
               </h1>
               <p style={{ margin: 0, fontSize: '20px', color: 'rgba(255,255,255,0.92)' }}>
                 Prepared for: <strong>{companyName || 'Selected Company'}</strong>
@@ -23048,6 +23202,16 @@ function FinancialScorePage() {
               <div style={{ marginTop: '10px' }} dangerouslySetInnerHTML={{ __html: buildMarketCompetitorsReportHtml(QOE_REPORT_TITLE) }} />
             ) : valuationSectionPreview.id === 'qoe-7' ? (
               <div style={{ marginTop: '10px' }} dangerouslySetInnerHTML={{ __html: buildDataRoomReportHtml(QOE_REPORT_TITLE) }} />
+            ) : valuationSectionPreview.id === VALUATION_INTRO_ID ? (
+              <ValuationIntroduction
+                companyName={companyName || ''}
+                preparedFor={valuationIntroductionPreparedFor}
+                logoUrl={valuationBrand?.logoUrl}
+                latestMonth={monthly.at(-1)?.date ?? monthly.at(-1)?.month}
+                accountingSystem={company?.accountingSystem}
+                marketSection={valuationSectionReference('10')}
+                dataRoomSection={valuationSectionReference('12')}
+              />
             ) : valuationSectionPreview.id === '5' && sdeValuationReportPreviewModel ? (
               <ValuationSdeSection5Preview
                 model={sdeValuationReportPreviewModel}
@@ -23061,6 +23225,7 @@ function FinancialScorePage() {
                 currency={companyDisplayCurrency}
                 locale={selectedCompany?.locale}
                 adjustmentSummary={sdeReportAdjustmentSummary}
+                reportTitle={valuationReportTitle}
               />
             ) : valuationSectionPreview.id === '5' && !sdeValuationReportPreviewModel ? (
               <div style={{ marginTop: '10px', padding: '14px', border: '1px solid #fecaca', borderRadius: '10px', background: '#fef2f2', color: '#991b1b', fontSize: '13px' }}>
@@ -23079,6 +23244,7 @@ function FinancialScorePage() {
                 ttmFreeCashFlow={valuationExecutiveOverview.ttmFreeCashFlow}
                 currency={companyDisplayCurrency}
                 locale={selectedCompany?.locale}
+                reportTitle={valuationReportTitle}
                 incomeStatement={
                   ebitdaIncomeStatementViews.length > 0 ? (
                     <SdeAdjustedIncomeStatement
@@ -23110,6 +23276,7 @@ function FinancialScorePage() {
                 revenueMix={businessOverviewRevenueMix}
                 currency={companyDisplayCurrency}
                 locale={selectedCompany?.locale}
+                reportTitle={valuationReportTitle}
               />
             ) : valuationSectionPreview.id === '7' && !sdeValuationReportPreviewModel ? (
               <div style={{ marginTop: '10px', padding: '14px', border: '1px solid #fecaca', borderRadius: '10px', background: '#fef2f2', color: '#991b1b', fontSize: '13px' }}>
@@ -23122,6 +23289,7 @@ function FinancialScorePage() {
                   monthly={monthly as MonthlyDataRow[]}
                   selections={{ [valuationQualityReportPreview.selectionKey]: true }}
                   reportSubtitle={valuationQualityReportPreview.title}
+                  reportTitle={valuationReportTitle}
                   companyName={companyName || ''}
                   latestFinancialSource={latestFinancialSource}
                   sdeExecutiveSummaryApi={sdeExecutiveSummaryApi}
@@ -23139,7 +23307,7 @@ function FinancialScorePage() {
             ) : valuationSectionPreview.id === '2' ? (
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '10px', overflow: 'hidden', background: '#fff' }}>
                 <div style={{ padding: '18px 20px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc' }}>
-                  <div style={{ fontSize: '20px', color: '#0f172a', fontWeight: 800, letterSpacing: '-0.02em' }}>Corelytics Valuation Report</div>
+                  <div style={{ fontSize: '20px', color: '#0f172a', fontWeight: 800, letterSpacing: '-0.02em' }}>{valuationReportTitle}</div>
                   <div style={{ fontSize: '18px', color: '#1e293b', fontWeight: 800, marginTop: '6px' }}>Business Overview</div>
                   <div style={{ fontSize: '16px', color: '#475569', marginTop: '4px', lineHeight: 1.45 }}>
                     Prepared for: <strong>{companyName || 'Selected Company'}</strong> | Generated: {new Date().toLocaleDateString('en-US')} | Currency: {companyDisplayCurrency}
@@ -25562,6 +25730,7 @@ function FinancialScorePage() {
                     companyId={selectedCompanyId || null}
                     monthly={monthly}
                     refreshKey={sdeIncomeStatementRefreshKey}
+                    reportTitle={valuationReportTitle}
                   />
                 )}
                 {sdeModuleTab === 'revenue-quality' && (

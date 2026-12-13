@@ -216,6 +216,7 @@ function qualityInput(
     cashFlow: model.cashFlowQualityInsights,
     cashFlowSeries: model.cashFlowQualitySeries,
     balanceSheet: buildBalanceSheetQuality(monthly),
+    pages: { monthly, sectorCategory: sectorCategory || null, customerQualityRecords },
   };
 }
 

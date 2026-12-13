@@ -32,24 +32,29 @@ type Props = {
   revenueMix: RevenueMix;
   currency?: string | null;
   locale?: string | null;
+  /** Report header title; names the consultant firm when the company has one. */
+  reportTitle?: string;
 };
 
 const sectionTitle = (title: string) => (
-  <div style={{ fontSize: '14px', fontWeight: 800, color: '#1e293b', margin: '16px 0 10px 0', borderBottom: '1px solid #e2e8f0', paddingBottom: '6px' }}>
+  <div data-word-pt="14" style={{ fontSize: '14px', fontWeight: 800, color: '#1e293b', margin: '16px 0 10px 0', borderBottom: '1px solid #e2e8f0', paddingBottom: '6px' }}>
     {title}
   </div>
 );
 
 export default function ValuationDcfSection7Preview(props: Props) {
-  const { model, monthly, selections, companyName, latestFinancialSource, dcfEstimatedValue, dcfDiscountRate, dcfTerminalGrowth, ttmFreeCashFlow, growth24mo, revenueMix, currency, locale } = props;
+  const { model, monthly, selections, companyName, latestFinancialSource, dcfEstimatedValue, dcfDiscountRate, dcfTerminalGrowth, ttmFreeCashFlow, growth24mo, revenueMix, currency, locale, reportTitle = 'Corelytics Valuation Report' } = props;
   const fmt = model.formatDollars;
   const compact = (value: number) => formatMoneyCompact(value, { currency, locale });
   const sensitivityLow = dcfEstimatedValue * 0.9;
   const sensitivityHigh = dcfEstimatedValue * 1.1;
 
+  // The wrapper keeps the badge inline so Word shades only the label, not the whole table cell.
   const flagBadge = (triggered: boolean, severity: string) => (
+    <div style={{ flexShrink: 0 }}>
     <span
       style={{
+        display: 'inline-block',
         fontSize: '12px',
         fontWeight: 700,
         color: triggered ? 'white' : '#334155',
@@ -62,6 +67,7 @@ export default function ValuationDcfSection7Preview(props: Props) {
     >
       {triggered ? `Flagged (${severity})` : 'Normal'}
     </span>
+    </div>
   );
 
   const mixPct = (v: number | null) => (v != null && Number.isFinite(Number(v)) ? `${Number(v).toFixed(1)}%` : 'N/A');
@@ -81,7 +87,7 @@ export default function ValuationDcfSection7Preview(props: Props) {
         }
       `}</style>
       <div style={{ padding: '18px 20px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc' }}>
-        <div style={{ fontSize: '20px', color: '#0f172a', fontWeight: 800, letterSpacing: '-0.02em' }}>Corelytics Valuation Report</div>
+        <div style={{ fontSize: '20px', color: '#0f172a', fontWeight: 800, letterSpacing: '-0.02em' }}>{reportTitle}</div>
         <div style={{ fontSize: '18px', color: '#1e293b', fontWeight: 800, marginTop: '6px' }}>DCF Valuation</div>
         <div style={{ fontSize: '16px', color: '#475569', marginTop: '4px', lineHeight: 1.45 }}>
           Prepared for: <strong>{companyName || 'Selected Company'}</strong> | Generated: {new Date().toLocaleDateString('en-US')}

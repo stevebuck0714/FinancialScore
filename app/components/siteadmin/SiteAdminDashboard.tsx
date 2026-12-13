@@ -49,6 +49,7 @@ import {
 import { collectSectorHubCatalog } from '@/lib/operations/sector-hub-catalog';
 import OperationalHubCustomizationCard from '@/app/components/siteadmin/OperationalHubCustomizationCard';
 import CompanyBrandingCard from '@/app/components/siteadmin/CompanyBrandingCard';
+import ConsultantLogoUpload from '@/app/components/siteadmin/ConsultantLogoUpload';
 import HubSpotIntegrationCard from '@/app/components/siteadmin/HubSpotIntegrationCard';
 import HighLevelIntegrationCard from '@/app/components/siteadmin/HighLevelIntegrationCard';
 import JobBossIntegrationCard from '@/app/components/siteadmin/JobBossIntegrationCard';
@@ -180,7 +181,7 @@ function getBusinessModulesLabel(company: any): string {
 
 export default function SiteAdminDashboard(props: any) {
   const {
-    siteAdminTab, setSiteAdminTab, consultants, companies, siteAdmins, setSiteAdmins,
+    siteAdminTab, setSiteAdminTab, consultants, setConsultants, companies, siteAdmins, setSiteAdmins,
     selectedConsultantId, setSelectedConsultantId, expandedCompanyIds, setExpandedCompanyIds,
     isLoading, expandedBusinessIds, setExpandedBusinessIds,
     editingPricing, setEditingPricing,
@@ -7362,6 +7363,12 @@ export default function SiteAdminDashboard(props: any) {
                                   </div>
                                 </div>
                               )}
+                              <ConsultantLogoUpload
+                                consultant={consultant}
+                                onUpdated={(consultantId, logoUrl) => {
+                                  setConsultants((current: any[]) => current.map((item) => (item.id === consultantId ? { ...item, logoUrl } : item)));
+                                }}
+                              />
                             </div>
 
                             <h4 style={{ fontSize: '12px', fontWeight: '600', color: '#475569', marginBottom: '6px' }}>

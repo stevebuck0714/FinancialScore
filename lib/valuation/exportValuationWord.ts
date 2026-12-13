@@ -195,6 +195,12 @@ function alignmentFor(D: Docx, style: CSSStyleDeclaration, override?: Ctx['align
   return D.AlignmentType.LEFT;
 }
 
+/** Half-points for a CSS font size; 14px body text is set at 11pt rather than 10.5pt. */
+function wordFontSize(cssPx: number): number {
+  const halfPoints = Math.round(cssPx * 1.5);
+  return halfPoints === 21 ? 22 : Math.max(12, halfPoints);
+}
+
 function runStyle(D: Docx, style: CSSStyleDeclaration): IRunOptions {
   const weight = Number.parseInt(style.fontWeight, 10);
   const color = toHex(style.color);
@@ -205,7 +211,7 @@ function runStyle(D: Docx, style: CSSStyleDeclaration): IRunOptions {
     italics: style.fontStyle === 'italic',
     underline: style.textDecorationLine.includes('underline') ? {} : undefined,
     color: color || undefined,
-    size: Math.max(12, Math.round(px(style.fontSize) * 1.5)),
+    size: wordFontSize(px(style.fontSize)),
     shading: badgeFill ? { type: D.ShadingType.CLEAR, fill: badgeFill, color: 'auto' } : undefined,
   };
 }
@@ -312,7 +318,9 @@ async function collectSegments(node: Node, ctx: Ctx, out: Segment[]): Promise<vo
     const style = window.getComputedStyle(parent);
     const raw = node.textContent || '';
     const preserve = /^pre/.test(style.whiteSpace) || style.whiteSpace === 'break-spaces';
-    const style0 = runStyle(ctx.D, style);
+    // `data-word-pt` sets an exact Word point size, independent of the on-screen font size.
+    const wordPt = Number(parent.closest('[data-word-pt]')?.getAttribute('data-word-pt'));
+    const style0 = Number.isFinite(wordPt) && wordPt > 0 ? { ...runStyle(ctx.D, style), size: Math.round(wordPt * 2) } : runStyle(ctx.D, style);
     if (preserve) {
       raw.split('\n').forEach((line, i) => {
         if (i > 0) out.push({ kind: 'break' });
@@ -857,13 +865,97 @@ export async function createReportFrontMatter(cover: {
   ];
 }
 
-async function buildDocument(sections: WordSection[], options: { title: string; qoeBranding?: boolean }): Promise<Blob> {
+export type ReportLogoImage = { data: Uint8Array; width: number; height: number };
+
+/**
+ * Loads a logo as PNG bytes scaled to fit within `maxWidth` × `maxHeight` pixels, optionally cropped
+ * to `crop` in source pixels. Resolves null when the image cannot be loaded or read (for example, no CORS).
+ */
+export async function loadReportLogoImage(
+  src: string,
+  options: { maxWidth?: number; maxHeight?: number; crop?: { x: number; y: number; width: number; height: number } } = {},
+): Promise<ReportLogoImage | null> {
+  const { maxWidth = 300, maxHeight = 100, crop } = options;
+  try {
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error(`Unable to load logo ${src}`));
+      img.src = src;
+    });
+    const source = crop ?? { x: 0, y: 0, width: image.naturalWidth, height: image.naturalHeight };
+    const scale = Math.min(maxWidth / source.width, maxHeight / source.height);
+    const width = Math.max(1, Math.round(source.width * scale));
+    const height = Math.max(1, Math.round(source.height * scale));
+    const pixelRatio = 3;
+    const canvas = document.createElement('canvas');
+    canvas.width = width * pixelRatio;
+    canvas.height = height * pixelRatio;
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    context.drawImage(image, source.x, source.y, source.width, source.height, 0, 0, canvas.width, canvas.height);
+    return { data: dataUrlToBytes(canvas.toDataURL('image/png')), width, height };
+  } catch {
+    return null;
+  }
+}
+
+/** Cover page for a valuation report, branded with the preparing firm's logo or name. */
+export async function createValuationReportCover(cover: {
+  brandName: string;
+  logo: ReportLogoImage | null;
+  title: string;
+  subject: string;
+  rows: Array<[string, string]>;
+  footnote?: string;
+}): Promise<WordSection> {
+  const D = await import('docx');
+  const coverRow = (label: string, value: string) =>
+    new D.TableRow({
+      children: [
+        new D.TableCell({
+          width: { size: 34, type: D.WidthType.PERCENTAGE },
+          shading: { fill: 'EAF2FB' },
+          margins: { top: 100, bottom: 100, left: 120, right: 120 },
+          children: [new D.Paragraph({ children: [new D.TextRun({ text: label, bold: true, size: 19, color: '1E3A5F' })] })],
+        }),
+        new D.TableCell({
+          width: { size: 66, type: D.WidthType.PERCENTAGE },
+          margins: { top: 100, bottom: 100, left: 120, right: 120 },
+          children: [new D.Paragraph({ children: [new D.TextRun({ text: coverValue(value), size: 19, color: '1E293B' })] })],
+        }),
+      ],
+    });
+  return {
+    orientation: 'portrait',
+    hideHeader: true,
+    blocks: [
+      new D.Paragraph({
+        spacing: { before: 1800, after: 240 },
+        children: [
+          cover.logo
+            ? new D.ImageRun({ data: cover.logo.data, transformation: { width: cover.logo.width, height: cover.logo.height } })
+            : new D.TextRun({ text: cover.brandName, bold: true, size: 53, color: '1F70C1' }),
+        ],
+      }),
+      new D.Paragraph({ spacing: { after: 120 }, children: [new D.TextRun({ text: cover.title, bold: true, size: 28, color: '0F172A' })] }),
+      new D.Paragraph({ spacing: { after: 440 }, children: [new D.TextRun({ text: coverValue(cover.subject), size: 24, color: '334155' })] }),
+      new D.Table({ width: { size: 100, type: D.WidthType.PERCENTAGE }, rows: cover.rows.map(([label, value]) => coverRow(label, value)) }),
+      ...(cover.footnote
+        ? [new D.Paragraph({ spacing: { before: 280 }, children: [new D.TextRun({ text: cover.footnote, italics: true, size: 18, color: '475569' })] })]
+        : []),
+    ],
+  };
+}
+
+async function buildDocument(sections: WordSection[], options: { title: string; qoeBranding?: boolean; creator?: string }): Promise<Blob> {
   const D = await import('docx');
   const filled = sections.filter((s) => s.blocks.length);
   if (!filled.length) throw new Error('The report had no content to export yet.');
   const margin = Math.round(PAGE_MARGIN_INCHES * 1440);
   const doc = new D.Document({
-    creator: 'Corelytics',
+    creator: options.creator || 'Corelytics',
     title: options.title,
     features: { updateFields: true },
     styles: {
@@ -992,8 +1084,32 @@ export async function elementToWordSection(
   }
 }
 
+/** Adds a hidden Heading 1 so the section is listed in the report's table of contents without changing its content. */
+export async function withTableOfContentsEntry(section: WordSection, heading: string): Promise<WordSection> {
+  const D = await import('docx');
+  // Word leaves hidden text out of the table of contents, so the heading is drawn as tiny white text instead.
+  const entry = new D.Paragraph({
+    heading: D.HeadingLevel.HEADING_1,
+    spacing: { before: 0, after: 0, line: 20, lineRule: D.LineRuleType.EXACT },
+    children: [new D.TextRun({ text: heading, size: 2, color: 'FFFFFF' })],
+  });
+  return { ...section, blocks: [entry, ...section.blocks] };
+}
+
+/** A page with a Word-native table of contents listing each section's Heading 1. */
+export async function createTableOfContentsSection(title: string): Promise<WordSection> {
+  const D = await import('docx');
+  return {
+    orientation: 'portrait',
+    blocks: [
+      new D.Paragraph({ keepNext: true, keepLines: true, spacing: { after: 260 }, children: [new D.TextRun({ text: 'Table of Contents', bold: true, size: 30, color: '0F172A' })] }),
+      new D.TableOfContents(title, { hyperlink: true, headingStyleRange: '1-1' }),
+    ],
+  };
+}
+
 /** Combines converted sections into one .docx and downloads it. */
-export async function exportWordSections(sections: WordSection[], options: { title: string; fileName: string; qoeBranding?: boolean }): Promise<void> {
+export async function exportWordSections(sections: WordSection[], options: { title: string; fileName: string; qoeBranding?: boolean; creator?: string }): Promise<void> {
   triggerDownload(await buildDocument(sections, options), options.fileName);
 }
 

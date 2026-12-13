@@ -47,6 +47,12 @@ type Props = {
   companyId?: string | null;
   /** Report header subtitle; defaults to the section name for the variant. */
   reportSubtitle?: string;
+  /** Report header title for the valuation variant; names the consultant firm when the company has one. */
+  reportTitle?: string;
+  /** Leaves off the report title box, for pages placed inside another report's section. */
+  hideReportHeader?: boolean;
+  /** Content shown at the end of a page, keyed by its selection key (e.g. `sde_revenueQuality`). */
+  categoryFooters?: Partial<Record<string, React.ReactNode>>;
 };
 
 /** The Cash Proof's tax return conclusion, or nothing when no returns are in the cash proof. */
@@ -78,7 +84,7 @@ function TaxReturnRevenueNote({ companyId }: { companyId: string }) {
 }
 
 const sectionTitle = (title: string) => (
-  <div data-word-heading="2" style={{ fontSize: '14px', fontWeight: 800, color: '#1e293b', margin: '16px 0 10px 0', borderBottom: '1px solid #e2e8f0', paddingBottom: '6px' }}>
+  <div data-word-heading="2" data-word-pt="14" style={{ fontSize: '14px', fontWeight: 800, color: '#1e293b', margin: '16px 0 10px 0', borderBottom: '1px solid #e2e8f0', paddingBottom: '6px' }}>
     {title}
   </div>
 );
@@ -294,7 +300,7 @@ function QoeWaterfallChart({
 }
 
 export default function ValuationSdeSection5Preview(props: Props) {
-  const { model, monthly, selections, companyName, latestFinancialSource, sdeExecutiveFinancialSummaryApi, sdeRecommendationsApi, currency, locale, variant = 'sde', adjustmentSummary, qualityOfEarningsStatements, companyId, reportSubtitle } = props;
+  const { model, monthly, selections, companyName, latestFinancialSource, sdeExecutiveFinancialSummaryApi, sdeRecommendationsApi, currency, locale, variant = 'sde', adjustmentSummary, qualityOfEarningsStatements, companyId, reportSubtitle, reportTitle = 'Corelytics Valuation Report', hideReportHeader = false, categoryFooters } = props;
   const isQoe = variant === 'qoe';
   const fmt = model.formatDollars;
   const compact = (value: number) => formatMoneyCompact(value, { currency, locale });
@@ -455,9 +461,12 @@ export default function ValuationSdeSection5Preview(props: Props) {
           ? 'within the lower half of'
           : 'within the upper half of';
 
+  // The wrapper keeps the badge inline so Word shades only the label, not the whole table cell.
   const flagBadge = (triggered: boolean, severity: string) => (
+    <div style={{ flexShrink: 0 }}>
     <span
       style={{
+        display: 'inline-block',
         fontSize: '12px',
         fontWeight: 700,
         color: triggered ? 'white' : '#334155',
@@ -470,6 +479,7 @@ export default function ValuationSdeSection5Preview(props: Props) {
     >
       {triggered ? `Flagged (${severity})` : 'Normal'}
     </span>
+    </div>
   );
 
   return (
@@ -505,7 +515,7 @@ export default function ValuationSdeSection5Preview(props: Props) {
             width: 7.9in !important;
             max-width: 100% !important;
           }
-          .valuation-sde-print-root > div:first-of-type {
+          .valuation-sde-print-root > .sde-report-header {
             display: block !important;
             padding: 0.5in 0 8px !important;
             border-bottom: 1px solid #e2e8f0 !important;
@@ -621,13 +631,15 @@ export default function ValuationSdeSection5Preview(props: Props) {
           }
         }
       `}</style>
-      <div style={{ padding: '18px 20px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc' }}>
-        <div style={{ fontSize: '20px', color: '#0f172a', fontWeight: 800, letterSpacing: '-0.02em' }}>{isQoe ? 'Corelytics QoE Report' : 'Corelytics Valuation Report'}</div>
-        <div style={{ fontSize: '18px', color: '#1e293b', fontWeight: 800, marginTop: '6px' }}>{reportSubtitle || (isQoe ? 'QoE Summary' : 'SDE Valuation')}</div>
-        <div style={{ fontSize: '16px', color: '#475569', marginTop: '4px', lineHeight: 1.45 }}>
-          Prepared for: <strong>{companyName || 'Selected Company'}</strong> | Generated: {new Date().toLocaleDateString('en-US')}
+      {!hideReportHeader && (
+        <div className="sde-report-header" style={{ padding: '18px 20px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc' }}>
+          <div style={{ fontSize: '20px', color: '#0f172a', fontWeight: 800, letterSpacing: '-0.02em' }}>{isQoe ? 'Corelytics QoE Report' : reportTitle}</div>
+          <div style={{ fontSize: '18px', color: '#1e293b', fontWeight: 800, marginTop: '6px' }}>{reportSubtitle || (isQoe ? 'QoE Summary' : 'SDE Valuation')}</div>
+          <div style={{ fontSize: '16px', color: '#475569', marginTop: '4px', lineHeight: 1.45 }}>
+            Prepared for: <strong>{companyName || 'Selected Company'}</strong> | Generated: {new Date().toLocaleDateString('en-US')}
+          </div>
         </div>
-      </div>
+      )}
 
       <div style={{ padding: '16px 18px', display: 'grid', gap: 0 }}>
         {selections.sde_executiveSummary && (
@@ -985,6 +997,7 @@ export default function ValuationSdeSection5Preview(props: Props) {
                 </tbody>
               </table>
             </div>
+            {categoryFooters?.sde_revenueQuality}
           </div>
         )}
 
@@ -1058,6 +1071,7 @@ export default function ValuationSdeSection5Preview(props: Props) {
                 <LineChart title="Customer Count (Last 36 Months)" data={model.customerQualityInsights.customerCountSeries} color="#0ea5e9" compact formatter={(v) => Math.round(v).toLocaleString()} />
               </div>
             )}
+            {categoryFooters?.sde_customerQuality}
           </div>
         )}
 
@@ -1182,6 +1196,7 @@ export default function ValuationSdeSection5Preview(props: Props) {
                 ))}
               </div>
             </div>
+            {categoryFooters?.sde_cashFlowQuality}
           </div>
         )}
 
@@ -1274,6 +1289,7 @@ export default function ValuationSdeSection5Preview(props: Props) {
                   formatter={fmt}
                 />
               </div>
+              {categoryFooters?.sde_workingCapital}
             </div>
           );
         })()}
@@ -1283,7 +1299,9 @@ export default function ValuationSdeSection5Preview(props: Props) {
             monthly={monthly}
             className="valuation-print-category"
             executiveSummary={balanceSheetSummary(buildBalanceSheetQuality(monthly), fmt)}
-          />
+          >
+            {categoryFooters?.sde_balanceSheetQuality}
+          </ValuationBalanceSheetQualityPreview>
         )}
       </div>
     </div>
