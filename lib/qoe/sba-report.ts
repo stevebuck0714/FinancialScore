@@ -525,6 +525,22 @@ function reportablePeriods(periods: SbaPeriod[], books: Record<string, BookTotal
 
 // ---------- Report ----------
 
+const GLOSSARY: Array<[string, string]> = [
+  ['AR', 'Accounts receivable'],
+  ['EBITDA', 'Earnings before net interest expense, income tax expense, depreciation and amortization'],
+  ['FTE', 'Full-time employee'],
+  ['GAAP', 'Generally accepted accounting principles in the United States'],
+  ['GL', 'General ledger'],
+  ['LOI', 'Letter of intent'],
+  ['Management', 'Shareholder – Shareholder; Accountant – Accounting Manager; Accountant advisor – Accounting Advisor; Outside advisor – Outside Advisor'],
+  ['NNN', 'Triple net lease'],
+  ['NQ', 'Not quantified'],
+  ['NWC', 'Net working capital'],
+  ['Opex', 'Operating expenses'],
+  ['PTO', 'Paid time off'],
+  ['R&M', 'Repairs and maintenance'],
+];
+
 const DOCUMENT_DONE_STATUSES = new Set(['RECEIVED', 'FILED', 'REVIEWED', 'NOT_NEEDED']);
 
 const DOCUMENT_STATUS_LABELS: Record<string, string> = {
@@ -1716,7 +1732,14 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     letter,
     periods: periods.map((p) => ({ key: p.key, label: p.label })),
     sections: [
-      { id: 'sba-1', title: '1. Transmittal and engagement', tables: [{ id: 'engagement', title: 'Engagement', columns: ['Engagement item', 'Detail'], numeric: [], rows: engagementRows }] },
+      {
+        id: 'sba-1',
+        title: '1. Transmittal and engagement',
+        tables: [
+          { id: 'engagement', title: 'Engagement', columns: ['Engagement item', 'Detail'], numeric: [], rows: engagementRows },
+          { id: 'glossary', title: 'Glossary of terms', columns: ['Other terms', 'Definition'], numeric: [], nowrap: [0], rows: GLOSSARY.map(([term, definition]) => ({ cells: [term, definition] })) },
+        ],
+      },
       { id: 'sba-2', title: '2. Credit summary', tables: [creditSummary], discussion: { title: 'Discussion of Table 1', paragraphs: creditDiscussion } },
       {
         id: 'sba-3',
