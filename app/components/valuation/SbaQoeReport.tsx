@@ -207,11 +207,25 @@ function SectionView({ section, selections, showTitle }: { section: SbaSection; 
       const table = tables.find((t) => t.id === group.tableId);
       const groupFigures = figures.filter((f) => group.figureIds.includes(f.id));
       if (!table && !groupFigures.length) return null;
+      const sideBySide = groupFigures.length === 1 && !!group.discussion?.paragraphs.length;
       return (
         <div key={group.tableId}>
           {table && <ReportTable table={table} newPage={!!table.newPage && index > 0} />}
-          <FigureRows figures={groupFigures} />
-          {group.discussion && <DiscussionView discussion={group.discussion} />}
+          {sideBySide ? (
+            <div
+              data-word-keep="1"
+              data-word-columns="1"
+              style={{ display: 'grid', gridTemplateColumns: 'max-content minmax(0, 1fr)', gap: '24px', alignItems: 'start', breakInside: 'avoid' }}
+            >
+              <SbaQoeFigure figure={groupFigures[0]} />
+              {group.discussion && <DiscussionView discussion={group.discussion} />}
+            </div>
+          ) : (
+            <>
+              <FigureRows figures={groupFigures} />
+              {group.discussion && <DiscussionView discussion={group.discussion} />}
+            </>
+          )}
         </div>
       );
     })

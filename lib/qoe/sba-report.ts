@@ -1817,6 +1817,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     return {
       id: 'figure-working-capital',
       title: 'Operating working capital and cash conversion cycle',
+      half: true,
       points: rows.map((r) => ({ label: axisMonth(r.month), wc: r2(r.operatingWc), ccc: Math.round(r.ccc * 10) / 10 })),
       series: [
         { key: 'wc', label: 'Operating working capital', type: 'bar', color: SKY, axis: 'left' },
@@ -1832,6 +1833,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     return {
       id: 'figure-cash-flow',
       title: 'Operating cash flow and EBITDA',
+      half: true,
       points: rows.map((r) => ({ label: axisMonth(r.month), ocf: r2(r.operatingCashFlow), ebitda: r2(r.ebitda) })),
       series: [
         { key: 'ocf', label: 'Operating cash flow', type: 'bar', color: SKY, axis: 'left' },
@@ -1848,6 +1850,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     return {
       id: 'figure-balance-sheet',
       title: 'Current ratio and equity to assets',
+      half: true,
       points: current.map((r) => ({ label: axisMonth(r.month), currentRatio: Math.round(r.value * 100) / 100, equity: r2(equity.get(r.month) ?? 0) })),
       series: [
         { key: 'equity', label: 'Equity / assets', type: 'bar', color: SKY, axis: 'right' },
@@ -1866,6 +1869,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     return {
       id: 'figure-customer-concentration',
       title: 'Customer concentration (trailing twelve months)',
+      half: true,
       points: rows.map((r) => ({ label: axisMonth(r.month), top1: r2(r.value), top5: r2(top5.get(r.month) ?? 0) })),
       series: [
         { key: 'top5', label: 'Top 5 customers', type: 'bar', color: SKY, axis: 'left' },
