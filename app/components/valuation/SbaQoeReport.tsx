@@ -190,8 +190,9 @@ function SectionView({ section, selections, showTitle }: { section: SbaSection; 
       {tables.map((table, index) => (
         <ReportTable key={table.id} table={table} newPage={!!table.newPage && index > 0} />
       ))}
+      {section.discussionBeforeFigures && hasContent && section.discussion && <DiscussionView discussion={section.discussion} />}
       <FigureRows figures={figures} />
-      {hasContent && section.discussion && <DiscussionView discussion={section.discussion} />}
+      {!section.discussionBeforeFigures && hasContent && section.discussion && <DiscussionView discussion={section.discussion} />}
     </>
   );
   return (

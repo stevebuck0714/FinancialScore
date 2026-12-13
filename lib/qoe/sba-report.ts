@@ -65,6 +65,8 @@ export type SbaSection = {
   /** Charts shown after the tables; numbered Figure 1, 2, … across the report. */
   figures?: SbaFigure[];
   discussion?: SbaDiscussion;
+  /** Shows the discussion between the tables and the figures instead of after the figures. */
+  discussionBeforeFigures?: boolean;
   /** Shows each table with its own figures and discussion, in this order, instead of all tables then all figures. */
   groups?: SbaGroup[];
 };
@@ -2562,6 +2564,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
         tables: [normalization],
         figures: present([bridgeFigure]),
         discussion: { title: 'Discussion of Table 4', paragraphs: normalizationDiscussion },
+        discussionBeforeFigures: true,
       },
       {
         id: 'sba-financials',
