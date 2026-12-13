@@ -2025,6 +2025,23 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     };
   })();
 
+  const arRevenueFigure: SbaFigure | null = (() => {
+    const months = Array.from({ length: 36 }, (_, i) => shiftYearMonth(ttmEnd, i - 35)).filter((m) => isActiveMonth(bookMonths[m]));
+    if (months.length < 2) return null;
+    return {
+      id: 'figure-ar-revenue',
+      title: 'Revenue and accounts receivable',
+      half: true,
+      points: months.map((m) => ({ label: axisMonth(m), revenue: r2(bookMonths[m].revenue), ar: r2(bookMonths[m].receivables) })),
+      series: [
+        { key: 'revenue', label: 'Revenue', type: 'bar', color: SKY, axis: 'left' },
+        { key: 'ar', label: 'Accounts receivable', type: 'line', color: NAVY, axis: 'right' },
+      ],
+      leftFormat: 'money',
+      rightFormat: 'money',
+    };
+  })();
+
   const costMixFigure: SbaFigure | null = (() => {
     const shown = periods.filter((p) => books[p.key].complete && books[p.key].revenue > 0);
     if (!shown.length) return null;
@@ -2122,7 +2139,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
   })();
   const present = (figures: Array<SbaFigure | null>) => figures.filter((f): f is SbaFigure => !!f);
   const qualityGroups: Array<{ table: SbaTable; figure: SbaFigure | null; heading: string }> = [
-    { table: revenueQuality, figure: null, heading: 'Revenue quality' },
+    { table: revenueQuality, figure: arRevenueFigure, heading: 'Revenue quality' },
     { table: customerQuality, figure: customerFigure, heading: 'Customer quality' },
     { table: workingCapitalQuality, figure: workingCapitalFigure, heading: 'Working capital' },
     { table: cashFlowQuality, figure: cashFlowFigure, heading: 'Cash flow quality' },
