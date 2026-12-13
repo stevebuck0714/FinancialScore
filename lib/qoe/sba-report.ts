@@ -31,7 +31,8 @@ export type SbaTable = {
 };
 /** One paragraph of a section's discussion, shown below its tables. */
 export type SbaParagraph = { heading: string; text: string };
-export type SbaDiscussion = { title: string; paragraphs: SbaParagraph[] };
+/** `findings` is a bulleted summary shown above the paragraphs. */
+export type SbaDiscussion = { title: string; findings?: string[]; paragraphs: SbaParagraph[] };
 /** Stored narrative text, shown above a section's tables. */
 export type SbaNarrative = { heading: string; segments: BusinessOverviewNarrativeSegment[] };
 export type SbaFigureFormat = 'money' | 'percent' | 'days' | 'ratio';
@@ -1434,6 +1435,134 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     }
   }
 
+  const incomeFindings: string[] = [];
+  {
+    const missing = [fyPrior, fyLatest].filter((p) => !books[p.key].complete).map((p) => p.label);
+    if (missing.length) {
+      incomeFindings.push(
+        `${joinAnd(missing)} books are incomplete${trend ? `, so trends are measured from ${trend.from.label} to ${trend.to.kind === 'TTM' ? 'the TTM' : trend.to.label}` : ''}.`,
+      );
+    }
+    if (trend) {
+      const { from, to } = trend;
+      const toLabel = to.kind === 'TTM' ? 'the TTM' : to.label;
+      const growth = (fn: (p: SbaPeriod) => number) => ratio(fn(to) - fn(from), fn(from));
+      const share = (fn: (p: SbaPeriod) => number, p: SbaPeriod) => ratio(fn(p), books[p.key].revenue) ?? 0;
+      const revenueGrowth = growth((p) => books[p.key].revenue);
+      if (revenueGrowth !== null) {
+        incomeFindings.push(`Net revenue ${revenueGrowth >= 0 ? 'grew' : 'declined'} ${pct(Math.abs(revenueGrowth))} from ${from.label} to ${toLabel}.`);
+      }
+      const gmFrom = share((p) => books[p.key].grossProfit, from);
+      const gmTo = share((p) => books[p.key].grossProfit, to);
+      const cogsGrowth = growth((p) => books[p.key].cogs);
+      if (Math.abs(gmTo - gmFrom) >= 1) {
+        incomeFindings.push(
+          `Gross margin ${gmTo < gmFrom ? 'compressed' : 'expanded'} ${Math.abs(gmTo - gmFrom).toFixed(1)} points to ${pct(gmTo)}` +
+            (cogsGrowth !== null && revenueGrowth !== null
+              ? `, as cost of goods sold ${cogsGrowth >= 0 ? 'grew' : 'fell'} ${pct(Math.abs(cogsGrowth))} against revenue ${revenueGrowth >= 0 ? 'growth' : 'decline'} of ${pct(Math.abs(revenueGrowth))}.`
+              : '.') +
+            (gmTo < gmFrom ? ' Pricing, product mix and purchasing costs should be confirmed with management.' : ''),
+        );
+      }
+      const expenseLines: Array<[string, (p: SbaPeriod) => number]> = [
+        ['Payroll', (p) => books[p.key].payroll],
+        ['Rent', (p) => books[p.key].rent],
+        ['Other operating expenses', otherOpex],
+      ];
+      for (const [label, fn] of expenseLines) {
+        const shift = share(fn, to) - share(fn, from);
+        if (Math.abs(shift) < 1) continue;
+        const lineGrowth = growth(fn);
+        incomeFindings.push(
+          `${label} ${
+            lineGrowth === null
+              ? 'changed'
+              : Math.abs(lineGrowth) < 2
+                ? `was nearly flat (${lineGrowth >= 0 ? '+' : '−'}${pct(Math.abs(lineGrowth))})`
+                : `${lineGrowth >= 0 ? 'grew' : 'fell'} ${pct(Math.abs(lineGrowth))}`
+          }${revenueGrowth !== null ? ` against revenue ${revenueGrowth >= 0 ? 'growth' : 'decline'} of ${pct(Math.abs(revenueGrowth))}` : ''}, moving from ${pct(share(fn, from))} to ${pct(share(fn, to))} of revenue.` +
+            (shift < 0 && label === 'Payroll'
+              ? ' Staffing levels and any unpaid owner labor should be confirmed as sustainable after closing.'
+              : shift > 0
+                ? ' The cause of the increase should be confirmed as recurring or non-recurring.'
+                : ''),
+        );
+      }
+      const ebitdaGrowth = growth(ebitdaFor);
+      if (ebitdaGrowth !== null) {
+        incomeFindings.push(
+          `Reported EBITDA ${ebitdaGrowth >= 0 ? 'increased' : 'decreased'} ${pct(Math.abs(ebitdaGrowth))} to ${money(ebitdaFor(to))}, a ${pct(share(ebitdaFor, to))} margin against ${pct(share(ebitdaFor, from))} in ${from.label}.`,
+        );
+      }
+      const netGrowth = growth(netIncomeFor);
+      if (netGrowth !== null) incomeFindings.push(`Net income ${netGrowth >= 0 ? 'increased' : 'decreased'} ${pct(Math.abs(netGrowth))} to ${money(netIncomeFor(to))}.`);
+    }
+    const latest = [ttm, fyLatest].find((p) => books[p.key].complete);
+    const end = balanceAt(ttm);
+    if (latest && end) {
+      const label = latest.kind === 'TTM' ? 'the TTM' : latest.label;
+      if (books[latest.key].interest >= 0.5 && end.debt < 0.5) {
+        incomeFindings.push(
+          `Interest expense of ${money(books[latest.key].interest)} is recorded for ${label}, but the balance sheet carries no lines of credit or long-term debt. The source of the interest should be identified before the debt service is evaluated.`,
+        );
+      }
+      const fixedAssets = end.totalAssets - end.currentAssets;
+      if (Math.abs(books[latest.key].depreciationAmortization) < 0.5 && fixedAssets >= 1000) {
+        incomeFindings.push(
+          `No depreciation or amortization is recorded for ${label} against ${money(fixedAssets)} of non-current assets, so reported EBITDA and net income are not on the same basis as companies that depreciate their assets.`,
+        );
+      }
+    }
+  }
+
+  const balanceFindings: string[] = [];
+  {
+    const end = balanceAt(ttm);
+    const start = balanceAt(fyPrior) ?? balanceAt(fyLatest);
+    const startLabel = start ? longMonth(periodEnd(balanceAt(fyPrior) ? fyPrior : fyLatest)) : '';
+    if (end) {
+      const gap = end.totalAssets - end.totalLiabilities - end.equity;
+      if (Math.abs(gap) >= 1) {
+        balanceFindings.push(
+          `Total assets of ${money(end.totalAssets)} do not equal total liabilities of ${money(end.totalLiabilities)} plus equity of ${money(end.equity)}, a difference of ${money(Math.abs(gap))}. The balance sheet should be reconciled before its figures are relied on.`,
+        );
+      }
+      if (start) {
+        const cashDiff = end.cash - start.cash;
+        if (Math.abs(cashDiff) >= 0.5) {
+          balanceFindings.push(`Cash ${cashDiff >= 0 ? 'increased' : 'decreased'} from ${money(start.cash)} at ${startLabel} to ${money(end.cash)}.`);
+        }
+        const invGrowth = ratio(end.inventory - start.inventory, start.inventory);
+        const revenueGrowth = trend ? ratio(books[trend.to.key].revenue - books[trend.from.key].revenue, books[trend.from.key].revenue) : null;
+        if (invGrowth !== null && Math.abs(end.inventory - start.inventory) >= 0.5) {
+          const outpaces = revenueGrowth !== null && invGrowth - revenueGrowth >= 10;
+          balanceFindings.push(
+            `Inventory ${invGrowth >= 0 ? 'grew' : 'fell'} from ${money(start.inventory)} at ${startLabel} to ${money(end.inventory)}` +
+              (outpaces
+                ? `, well ahead of revenue growth of ${pct(revenueGrowth)}. The count, valuation and any slow-moving stock should be confirmed.`
+                : '.'),
+          );
+        }
+        const nwcDiff = netWorkingCapital(end) - netWorkingCapital(start);
+        const ratioNow = currentRatioOf(end);
+        const ratioThen = currentRatioOf(start);
+        balanceFindings.push(
+          `Net working capital ${nwcDiff >= 0 ? 'increased' : 'decreased'} ${money(Math.abs(nwcDiff))} to ${money(netWorkingCapital(end))}` +
+            (ratioNow !== null && ratioThen !== null ? `, and the current ratio moved from ${ratioThen.toFixed(2)}x to ${ratioNow.toFixed(2)}x.` : '.'),
+        );
+      }
+      const leverage = debtToEbitda(ttm, end);
+      balanceFindings.push(
+        end.debt >= 0.5
+          ? `Lines of credit and long-term debt total ${money(end.debt)}${leverage !== null ? `, ${leverage.toFixed(2)} times TTM reported EBITDA` : ''}.`
+          : 'The balance sheet carries no lines of credit or long-term debt.',
+      );
+      if (end.equity < 0) balanceFindings.push(`Equity is negative at ${money(end.equity)}.`);
+    }
+  }
+  const discussionOf = (table: SbaTable) => `Discussion of ${table.title.replace(/^Table \d+\.\s*/, '')}`;
+  const financialHeadings = new Set(['Revenue trend', 'Cost structure', 'Net income']);
+
   // ---------- 7. Quality indicators ----------
   const quality = input.quality;
   type Flag = { id: string; title: string; triggered: boolean; severity: 'high' | 'medium' | 'low' };
@@ -2555,15 +2684,15 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
         id: 'sba-3',
         title: '3. Financial source reconciliation',
         tables: [sourceReconciliation],
-        discussion: { title: 'Discussion of Table 2', paragraphs: reconciliationDiscussion },
+        discussion: { title: discussionOf(sourceReconciliation), paragraphs: reconciliationDiscussion },
       },
-      { id: 'sba-2', title: '4. Credit summary', tables: [creditSummary], discussion: { title: 'Discussion of Table 3', paragraphs: creditDiscussion } },
+      { id: 'sba-2', title: '4. Credit summary', tables: [creditSummary], discussion: { title: discussionOf(creditSummary), paragraphs: creditDiscussion } },
       {
         id: 'sba-4',
         title: '5. Earnings normalization',
         tables: [normalization],
         figures: present([bridgeFigure]),
-        discussion: { title: 'Discussion of Table 4', paragraphs: normalizationDiscussion },
+        discussion: { title: discussionOf(normalization), paragraphs: normalizationDiscussion },
         discussionBeforeFigures: true,
       },
       {
@@ -2571,7 +2700,26 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
         title: '6. Financial executive summary',
         tables: [incomeSummary, balanceSummary],
         figures: present([monthlyTrendFigure, costMixFigure]),
-        discussion: { title: 'Discussion of Tables 5 and 6', paragraphs: financialDiscussion },
+        groups: [
+          {
+            tableId: incomeSummary.id,
+            figureIds: present([monthlyTrendFigure, costMixFigure]).map((f) => f.id),
+            discussion: {
+              title: discussionOf(incomeSummary),
+              findings: incomeFindings,
+              paragraphs: financialDiscussion.filter((p) => financialHeadings.has(p.heading)),
+            },
+          },
+          {
+            tableId: balanceSummary.id,
+            figureIds: [],
+            discussion: {
+              title: discussionOf(balanceSummary),
+              findings: balanceFindings,
+              paragraphs: financialDiscussion.filter((p) => !financialHeadings.has(p.heading)),
+            },
+          },
+        ],
       },
       {
         id: 'sba-quality',
@@ -2583,7 +2731,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
           return {
             tableId: table.id,
             figureIds: figure ? [figure.id] : [],
-            discussion: paragraphs.length ? { title: `Discussion of ${table.title.split('.')[0]}`, paragraphs } : undefined,
+            discussion: paragraphs.length ? { title: discussionOf(table), paragraphs } : undefined,
           };
         }),
       },

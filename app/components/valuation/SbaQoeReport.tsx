@@ -231,12 +231,25 @@ function FigureRows({ figures }: { figures: SbaFigure[] }) {
 }
 
 function DiscussionView({ discussion }: { discussion: SbaDiscussion }) {
-  if (!discussion.paragraphs.length) return null;
+  const findings = discussion.findings ?? [];
+  if (!discussion.paragraphs.length && !findings.length) return null;
   return (
     <div style={{ marginTop: '4px' }}>
       <h3 data-word-heading="2" style={{ fontSize: '15px', fontWeight: 700, color: '#1e3a5f', margin: '0 0 8px' }}>
         {discussion.title}
       </h3>
+      {findings.length > 0 && (
+        <>
+          <p style={{ fontSize: '14px', fontWeight: 700, color: '#1e293b', margin: '0 0 4px' }}>Key findings</p>
+          <ul style={{ fontSize: '14px', lineHeight: 1.5, color: '#1e293b', margin: '0 0 12px', paddingLeft: '22px' }}>
+            {findings.map((finding) => (
+              <li key={finding} style={{ margin: '0 0 4px' }}>
+                {finding}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       {discussion.paragraphs.map((paragraph, index) => (
         <p key={index} style={{ fontSize: '14px', lineHeight: 1.5, color: '#1e293b', margin: '0 0 10px' }}>
           {paragraph.heading && <strong>{paragraph.heading}.</strong>} {paragraph.text}

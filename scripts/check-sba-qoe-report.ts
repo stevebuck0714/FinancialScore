@@ -34,6 +34,7 @@ async function main() {
     }
     for (const group of section.groups ?? []) {
       console.log(`\n-- group: ${group.tableId} + [${group.figureIds.join(', ')}] + ${group.discussion?.title ?? 'no discussion'}`);
+      for (const finding of group.discussion?.findings ?? []) console.log(`• ${finding}`);
       for (const p of group.discussion?.paragraphs ?? []) console.log(`${p.text}\n`);
     }
     if (section.discussion) {
