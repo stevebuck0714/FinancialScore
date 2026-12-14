@@ -414,7 +414,9 @@ export async function GET(request: NextRequest) {
             status: 'ACTIVE',
           },
           data: {
-            status: syncResult.success ? 'ACTIVE' : 'ERROR',
+            // QBD Web Connector authentication only accepts ACTIVE connections, so a QBD
+            // failure here must not flip status or the client can never sync to recover.
+            status: syncResult.success || isQuickBooksDesktop ? 'ACTIVE' : 'ERROR',
             ...(syncResult.success && !syncResult.queued ? { lastSyncAt: new Date() } : {}),
             errorMessage: syncResult.success ? null : (syncResult.errors || []).join(' | ').slice(0, 900),
           },
@@ -506,12 +508,14 @@ export async function GET(request: NextRequest) {
         });
         
         // Update connection with error
+        const isQuickBooksDesktopConnection =
+          isQuickBooksDesktopFamily(connection.company?.accountingSystem) && !connection.accessToken;
         await prisma.accountingConnection.update({
           where: {
             id: connection.id,
           },
           data: {
-            status: 'ERROR',
+            ...(isQuickBooksDesktopConnection ? {} : { status: 'ERROR' }),
             errorMessage: error.message,
           },
         });

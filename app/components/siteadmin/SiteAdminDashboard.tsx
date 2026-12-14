@@ -3884,7 +3884,12 @@ export default function SiteAdminDashboard(props: any) {
       if (data?.settings && typeof data.settings === 'object') {
         setQbDesktopSettingsByCompany((prev) => ({
           ...prev,
-          [companyId]: { ...defaultQbDesktopSettings, ...data.settings },
+          [companyId]: {
+            ...defaultQbDesktopSettings,
+            ...data.settings,
+            // The API never returns the saved password; keep any unsaved value the admin is typing.
+            webConnectorPassword: prev[companyId]?.webConnectorPassword || '',
+          },
         }));
       }
       if (Array.isArray(data?.programs) && !qbDesktopProgramsDirtyRef.current[companyId]) {
@@ -4181,6 +4186,7 @@ export default function SiteAdminDashboard(props: any) {
       throw new Error(data?.details || data?.error || 'Failed to save QuickBooks Desktop settings');
     }
     qbDesktopProgramsDirtyRef.current = { ...qbDesktopProgramsDirtyRef.current, [companyId]: false };
+    setQbDesktopSetting(companyId, 'webConnectorPassword', '');
     return data;
   };
 
