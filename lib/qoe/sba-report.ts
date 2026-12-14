@@ -2270,7 +2270,6 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
         ),
       ],
     },
-    { heading: 'Definitions', segments: [para('Section 2 includes a glossary of terms that applies to this engagement.')] },
     {
       heading: 'Not an Audit',
       segments: [
