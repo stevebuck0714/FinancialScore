@@ -1,4 +1,4 @@
-import type { IndustryBriefSourceRecord } from '@/lib/industry-brief/types';
+import type { IndustryBriefQuarterlyValue, IndustryBriefSourceRecord } from '@/lib/industry-brief/types';
 import { emptyAiUsageCounts, recordAiUsage, usageFromResponse } from '@/lib/ai-usage/record';
 import { normalizeIndustrySectorCategory } from '@/lib/performance-analytics/industry-sector-category';
 
@@ -118,6 +118,44 @@ const BLS_CANDIDATES: Array<MetricCandidate<BlsSeriesDefinition>> = [
   { id: 'bls-financial-activities-employment', title: 'Financial activities employment', category: 'Labor', seriesId: 'CES5500000001', unit: 'thousands of employees', url: 'https://data.bls.gov/timeseries/CES5500000001', sectors: ['FINANCE_INSURANCE'], industryKeywords: ['bank', 'finance', 'insurance', 'credit'], priority: 6 },
 ];
 
+/** Display unit and decimal places for each FRED series, which FRED's observations endpoint does not return. */
+const FRED_SERIES_UNITS: Record<string, { unit: string; decimals: number }> = {
+  GDPC1: { unit: 'Billions of chained 2017 dollars', decimals: 0 },
+  DPRIME: { unit: 'Percent', decimals: 2 },
+  NFCI: { unit: 'Index', decimals: 2 },
+  INDPRO: { unit: 'Index (2017 = 100)', decimals: 1 },
+  MRTSSM445USN: { unit: 'Millions of dollars', decimals: 0 },
+  PCU311812311812: { unit: 'Index', decimals: 1 },
+  GASDESW: { unit: 'Dollars per gallon', decimals: 2 },
+  APU000072610: { unit: 'Dollars per kWh', decimals: 3 },
+  MHHNGSP: { unit: 'Dollars per million Btu', decimals: 2 },
+  NAPM: { unit: 'Index', decimals: 1 },
+  TCU: { unit: 'Percent of capacity', decimals: 1 },
+  DGORDER: { unit: 'Millions of dollars', decimals: 0 },
+  TTLCONS: { unit: 'Millions of dollars, annual rate', decimals: 0 },
+  HOUST: { unit: 'Thousands of units, annual rate', decimals: 0 },
+  WPUSI012011: { unit: 'Index (1982 = 100)', decimals: 1 },
+  RSAFS: { unit: 'Millions of dollars', decimals: 0 },
+  MRTSSM448USN: { unit: 'Millions of dollars', decimals: 0 },
+  UMCSENT: { unit: 'Index (1966 Q1 = 100)', decimals: 1 },
+  MRTSSM722USN: { unit: 'Millions of dollars', decimals: 0 },
+  CUSR0000SEFV: { unit: 'Index (1982–84 = 100)', decimals: 1 },
+  USLAH: { unit: 'Thousands of employees', decimals: 0 },
+  EXHOSLUSM495S: { unit: 'Homes, annual rate', decimals: 0 },
+  MORTGAGE30US: { unit: 'Percent', decimals: 2 },
+  USINFO: { unit: 'Thousands of employees', decimals: 0 },
+  USEHS: { unit: 'Thousands of employees', decimals: 0 },
+  DHLCRG3Q086SBEA: { unit: 'Index (2017 = 100)', decimals: 1 },
+  CES6562000001: { unit: 'Thousands of employees', decimals: 0 },
+  CES6054000001: { unit: 'Thousands of employees', decimals: 0 },
+  UNRATE: { unit: 'Percent', decimals: 1 },
+  JTS540099JOL: { unit: 'Thousands of openings', decimals: 0 },
+  TEMPHELPS: { unit: 'Thousands of employees', decimals: 0 },
+};
+
+/** Quarters of history kept for the valuation report's Economic Signals table. */
+const QUARTERLY_HISTORY_COUNT = 8;
+
 const FRED_FETCH_TIMEOUT_MS = 30000;
 const BLS_FETCH_TIMEOUT_MS = 30000;
 const DEFAULT_PERPLEXITY_FETCH_TIMEOUT_MS = 60000;
@@ -132,10 +170,38 @@ function perplexityFetchTimeoutMs(): number {
   return Math.max(30000, Math.min(90000, Math.floor(parsed)));
 }
 
-function oneYearAgo(): string {
-  const date = new Date();
-  date.setUTCFullYear(date.getUTCFullYear() - 1);
-  return date.toISOString().slice(0, 10);
+/** First day of the oldest quarter in the quarterly history, counting the current quarter. */
+function quarterlyHistoryStart(): string {
+  const now = new Date();
+  const currentQuarterStartMonth = Math.floor(now.getUTCMonth() / 3) * 3;
+  const start = new Date(Date.UTC(now.getUTCFullYear(), currentQuarterStartMonth - (QUARTERLY_HISTORY_COUNT - 1) * 3, 1));
+  return start.toISOString().slice(0, 10);
+}
+
+/** Averages `YYYY-MM-DD` readings by calendar quarter and keeps the most recent quarters. */
+function quarterlyAverages(points: Array<{ date: string; value: number }>): IndustryBriefQuarterlyValue[] {
+  const groups = new Map<string, { sum: number; count: number; through: string }>();
+  for (const point of points) {
+    const year = point.date.slice(0, 4);
+    const month = Number(point.date.slice(5, 7));
+    if (!/^\d{4}$/.test(year) || !(month >= 1 && month <= 12) || !Number.isFinite(point.value)) continue;
+    const key = `${year}-Q${Math.ceil(month / 3)}`;
+    const group = groups.get(key) || { sum: 0, count: 0, through: '' };
+    group.sum += point.value;
+    group.count += 1;
+    if (point.date > group.through) group.through = point.date;
+    groups.set(key, group);
+  }
+  const quarters = Array.from(groups.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([quarter, group]) => ({ quarter, value: group.sum / group.count, observations: group.count, through: group.through }));
+  // Weekly and monthly series report a fixed number of readings per complete quarter, so fewer marks quarter to date.
+  const completeCounts = quarters.slice(0, -1).map((quarter) => quarter.observations).sort((a, b) => a - b);
+  const typicalCount = completeCounts.length > 0 ? completeCounts[Math.floor(completeCounts.length / 2)] : 0;
+  return quarters.slice(-QUARTERLY_HISTORY_COUNT).map((quarter, index, list) => ({
+    ...quarter,
+    partial: index === list.length - 1 && quarter.observations < typicalCount,
+  }));
 }
 
 function latestNumericObservation(rows: any[]): { date: string; value: number } | null {
@@ -333,7 +399,7 @@ async function collectFredSeries(series: FredSeriesDefinition): Promise<Industry
     api_key: apiKey,
     file_type: 'json',
     sort_order: 'asc',
-    observation_start: oneYearAgo(),
+    observation_start: quarterlyHistoryStart(),
   });
   const response = await retrySource(`FRED source ${series.seriesId}`, 2, () => fetchWithTimeout(
     `https://api.stlouisfed.org/fred/series/observations?${params.toString()}`,
@@ -348,6 +414,8 @@ async function collectFredSeries(series: FredSeriesDefinition): Promise<Industry
   const observations = Array.isArray(data?.observations) ? data.observations : [];
   const latest = latestNumericObservation(observations);
   if (!latest) throw new Error(`FRED source ${series.seriesId} returned no numeric observations.`);
+  const units = FRED_SERIES_UNITS[series.seriesId];
+  const history = latestNumericHistory(observations, observations.length);
   return {
     id: series.id,
     provider: 'FRED',
@@ -358,7 +426,10 @@ async function collectFredSeries(series: FredSeriesDefinition): Promise<Industry
     url: series.url,
     summary: `${series.title}: ${latest.value} as of ${latest.date}.`,
     citations: [series.url],
-    history: latestNumericHistory(observations),
+    unit: units?.unit,
+    decimals: units?.decimals,
+    history: history.slice(-12),
+    quarterly: quarterlyAverages(history),
   };
 }
 
@@ -400,6 +471,13 @@ function latestBlsObservation(series: any): { periodName: string; year: string; 
   return null;
 }
 
+function blsPoints(series: any): Array<{ date: string; value: number }> {
+  const rows = Array.isArray(series?.data) ? series.data : [];
+  return rows
+    .map((row: any) => ({ date: blsObservationDate(row), value: Number(String(row?.value || '').trim()) }))
+    .filter((row: { date: string; value: number }) => row.date && Number.isFinite(row.value));
+}
+
 function blsHistory(series: any, unit: string): Array<{ date: string; value: number; label: string }> {
   const rows = Array.isArray(series?.data) ? series.data : [];
   return rows
@@ -433,7 +511,7 @@ export async function collectBlsIndustryBriefSources(context: CompanySourceConte
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         seriesid: seriesDefinitions.map((series) => series.seriesId),
-        startyear: String(year - 1),
+        startyear: quarterlyHistoryStart().slice(0, 4),
         endyear: String(year),
       }),
       next: { revalidate: 60 * 60 * 6 },
@@ -462,7 +540,9 @@ export async function collectBlsIndustryBriefSources(context: CompanySourceConte
       summary: `${definition.title}: ${latest.value} ${definition.unit} for ${latest.periodName} ${latest.year}.`,
       citations: [definition.url],
       unit: definition.unit,
+      decimals: definition.unit === 'USD/hour' ? 2 : 0,
       history: blsHistory(row, definition.unit),
+      quarterly: quarterlyAverages(blsPoints(row)),
     }];
   });
   if (records.length === 0) throw new Error(`BLS source scan returned no observations for ${seriesDefinitions.map((series) => series.seriesId).join(', ')}.`);

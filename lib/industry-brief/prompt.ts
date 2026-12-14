@@ -355,7 +355,9 @@ function industryOutlookFromRecords(sourceRecords: IndustryBriefSourceRecord[]):
     summary: record.summary,
     citations: record.citations || [],
     unit: record.unit,
+    decimals: record.decimals,
     history: record.history,
+    quarterly: record.quarterly,
   })).filter((item) => item.category && item.title && item.summary);
 }
 
@@ -646,6 +648,7 @@ function scanSourceRecords(sourceRecords: IndustryBriefSourceRecord[]): Industry
     summary: record.summary.slice(0, 1800),
     citations: record.citations?.slice(0, 5),
     history: undefined,
+    quarterly: undefined,
   }));
 }
 

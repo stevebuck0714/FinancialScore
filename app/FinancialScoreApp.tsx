@@ -27,6 +27,7 @@ import {
   type WordSection,
 } from '@/lib/valuation/exportValuationWord';
 import { CORELYTICS_LOGO_CROP, CORELYTICS_LOGO_SRC, monthEndLabel } from '@/lib/valuation/report-branding';
+import { buildEconomicSignalTable } from '@/lib/industry-brief/economic-signal-table';
 import {
   canSwitchCompanies,
   clearBrowserCompanyData,
@@ -13685,6 +13686,10 @@ function FinancialScorePage() {
       </div>
     `;
   }, [historicalFinancialSummaryData, valuationBuilderSelections, companyName, companyDisplayCurrency, reportLoans, selectedCompanyId, valuationReportTitle, valuationMda, currentView]);
+  const economicSignalTable = useMemo(
+    () => buildEconomicSignalTable(Array.isArray(valuationIndustryBrief?.industryOutlook) ? valuationIndustryBrief.industryOutlook : []),
+    [valuationIndustryBrief],
+  );
   const buildValuationSectionReportText = useCallback((sectionId: string, sectionTitle: string): string => {
     if (sectionId === '1') return buildExecutiveSummaryReportText();
     if (sectionId === '2') return buildBusinessOverviewReportText();
@@ -14192,15 +14197,25 @@ function FinancialScorePage() {
       }
       if (valuationBuilderSelections.ra_mitigation) {
         lines.push(`${rowLabel('ra_mitigation', 'Economic Signals')}:`);
-        if (economicSignalItems.length === 0) {
+        if (economicSignalTable) {
+          economicSignalTable.rows.forEach((row) => {
+            const values = economicSignalTable.quarterLabels
+              .map((label, index) => {
+                const cell = row.cells[index];
+                return `${label} ${cell ? `${cell.text}${cell.partial ? '*' : ''}` : 'n/a'}`;
+              })
+              .join('; ');
+            lines.push(`- ${row.title} (${row.unit || row.source}): ${values}; change vs. prior year ${row.change}.`);
+          });
+          if (economicSignalTable.hasPartial) lines.push('- * Quarter to date.');
+        } else if (economicSignalItems.length === 0) {
           lines.push(unavailableLine);
         } else {
           economicSignalItems.slice(0, 6).forEach((item: any) => {
             const title = cleanBriefMarkdown(item?.title) || cleanBriefMarkdown(item?.category) || 'Economic signal';
             const value = cleanBriefMarkdown(item?.value);
             const publishedAt = cleanBriefMarkdown(item?.publishedAt);
-            const summary = cleanBriefMarkdown(item?.summary);
-            lines.push(`- ${title}${value ? `: ${value}` : ''}${publishedAt ? ` as of ${publishedAt}` : ''}. ${summary}`);
+            lines.push(`- ${title}${value ? `: ${value}` : ''}${publishedAt ? ` as of ${publishedAt}` : ''}.`);
           });
         }
       }
@@ -14281,7 +14296,7 @@ function FinancialScorePage() {
     }
 
     return lines.join('\n');
-  }, [buildExecutiveSummaryReportText, buildBusinessOverviewReportText, buildHistoricalFinancialSummaryReportText, valuationSectionDefinitions, valuationBuilderSelections, indexToLetterLabel, valuationReportSectionDisplayTitle, sdeAnalysisTotalsState, valuationExecutiveOverview, businessOverviewCustomerConcentration, businessOverviewRevenueMix, monthly, trendData, sdeMultiplier, ebitdaMultiplier, dcfDiscountRate, dcfTerminalGrowth, growth_24mo, historicalFinancialSummaryData, valuationIndustryBrief, valuationIndustryBriefGrowthOpportunities]);
+  }, [buildExecutiveSummaryReportText, buildBusinessOverviewReportText, buildHistoricalFinancialSummaryReportText, valuationSectionDefinitions, valuationBuilderSelections, indexToLetterLabel, valuationReportSectionDisplayTitle, sdeAnalysisTotalsState, valuationExecutiveOverview, businessOverviewCustomerConcentration, businessOverviewRevenueMix, monthly, trendData, sdeMultiplier, ebitdaMultiplier, dcfDiscountRate, dcfTerminalGrowth, growth_24mo, historicalFinancialSummaryData, valuationIndustryBrief, valuationIndustryBriefGrowthOpportunities, economicSignalTable]);
   const buildStyledValuationReportHtml = useCallback((content: string): string => {
     const escapeHtml = (value: string) =>
       value
@@ -14419,10 +14434,46 @@ function FinancialScorePage() {
       return escapeHtml(clean);
     };
 
+    const economicSignalsTableHtml = (() => {
+      if (!economicSignalTable) return '';
+      const cellStyle = 'padding: 5px 6px; border: 1px solid #e2e8f0; text-align: right; white-space: nowrap;';
+      const headerStyle = 'padding: 6px; border: 1px solid #e2e8f0; text-align: right; font-weight: 800; color: #1e293b;';
+      const header = [
+        `<th style="padding: 6px; border: 1px solid #e2e8f0; text-align: left; font-weight: 800; color: #1e293b;">Signal</th>`,
+        ...economicSignalTable.quarterLabels.map((label) => `<th style="${headerStyle}">${escapeHtml(label)}</th>`),
+        `<th style="${headerStyle}">vs. Prior Year</th>`,
+      ].join('');
+      const body = economicSignalTable.rows
+        .map((row) => {
+          const detail = [row.unit, row.source, row.latestReading ? `latest ${row.latestReading}` : ''].filter(Boolean).join(' · ');
+          const cells = row.cells
+            .map((cell) => `<td style="${cellStyle}">${cell ? `${escapeHtml(cell.text)}${cell.partial ? '*' : ''}` : '<span style="color: #94a3b8;">—</span>'}</td>`)
+            .join('');
+          return `<tr>
+            <td style="padding: 5px 6px; border: 1px solid #e2e8f0;"><div style="font-weight: 700; color: #0f172a;">${escapeHtml(row.title)}</div><div style="font-size: 10px; color: #64748b; margin-top: 2px;">${escapeHtml(detail)}</div></td>
+            ${cells}
+            <td style="${cellStyle} font-weight: 700; color: #0f172a;">${escapeHtml(row.change)}</td>
+          </tr>`;
+        })
+        .join('');
+      const note = [
+        'Each quarter shows the average of the readings published for that quarter.',
+        economicSignalTable.hasPartial ? '* Quarter to date.' : '',
+        'vs. Prior Year compares the latest quarter with the same quarter a year earlier; rates show the change in percentage points.',
+        'Sources: Federal Reserve Economic Data (FRED) and U.S. Bureau of Labor Statistics (BLS).',
+      ].filter(Boolean).join(' ');
+      return `<table style="width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 11px; color: #334155;">
+          <colgroup><col style="width: 24%;" />${economicSignalTable.quarterLabels.map(() => '<col style="width: 8%;" />').join('')}<col style="width: 12%;" /></colgroup>
+          <thead><tr style="background: #f8fafc;">${header}</tr></thead>
+          <tbody>${body}</tbody>
+        </table>
+        <div style="font-size: 11px; color: #64748b; line-height: 1.5; margin-top: 8px;">${escapeHtml(note)}</div>`;
+    })();
+
     const cardHtml = cards.length > 0
       ? cards
           .map((card) => {
-            const body = card.lines
+            const body = card.title === 'Economic Signals' && economicSignalsTableHtml ? economicSignalsTableHtml : card.lines
               .map((line) => {
                 if (line.type === 'subheading') {
                   return `<div style="font-size: 13px; color: #1e293b; font-weight: 850; margin: 12px 0 4px 0;">${escapeHtml(line.text)}</div>`;
@@ -14457,7 +14508,7 @@ function FinancialScorePage() {
         </div>
       </div>
     `;
-  }, [buildValuationSectionReportText, companyName, companyDisplayCurrency, valuationReportTitle]);
+  }, [buildValuationSectionReportText, companyName, companyDisplayCurrency, valuationReportTitle, economicSignalTable]);
 
   const VALUATION_PAGE_BREAK_MARKER = '__VALUATION_PAGE_BREAK__';
   const buildStyledValuationReportPaginatedHtml = useCallback(

@@ -49,6 +49,17 @@ export type IndustryBriefSourceNote = {
   note: string;
 };
 
+/** Average of a series' readings within one calendar quarter, e.g. `2026-Q4`. */
+export type IndustryBriefQuarterlyValue = {
+  quarter: string;
+  value: number;
+  observations: number;
+  /** Date of the last reading in the quarter. */
+  through: string;
+  /** The quarter has fewer readings than the series' complete quarters, so it is quarter to date. */
+  partial: boolean;
+};
+
 export type IndustryBriefSourceRecord = {
   id: string;
   provider: 'FRED' | 'BLS' | 'Perplexity' | 'Corelytics Company Profile';
@@ -60,11 +71,14 @@ export type IndustryBriefSourceRecord = {
   summary: string;
   citations?: string[];
   unit?: string;
+  /** Decimal places for displaying the series' values. */
+  decimals?: number;
   history?: Array<{
     date: string;
     value: number;
     label?: string;
   }>;
+  quarterly?: IndustryBriefQuarterlyValue[];
 };
 
 export type IndustryOutlookItem = {
@@ -77,7 +91,9 @@ export type IndustryOutlookItem = {
   summary: string;
   citations: string[];
   unit?: string;
+  decimals?: number;
   history?: IndustryBriefSourceRecord['history'];
+  quarterly?: IndustryBriefQuarterlyValue[];
 };
 
 export type DailyIndustryBrief = {
