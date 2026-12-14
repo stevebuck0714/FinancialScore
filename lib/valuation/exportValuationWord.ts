@@ -11,6 +11,9 @@ const PAGE_MARGIN_INCHES = 0.6;
 const CHART_PIXEL_RATIO = 2.5;
 const MAX_CHART_HEIGHT_INCHES = 3.8;
 const MAX_BOX_HEIGHT_PX = 700;
+/** Paragraph style of the invisible section entries that the valuation report's table of contents lists. */
+const TOC_ENTRY_STYLE_ID = 'ReportSectionEntry';
+const TOC_ENTRY_STYLE_NAME = 'Report Section Entry';
 const DROPPED_TAGS = new Set(['STYLE', 'SCRIPT', 'NOSCRIPT', 'BUTTON', 'TEMPLATE', 'LINK', 'META']);
 const BLOCK_DISPLAYS = new Set(['block', 'flex', 'grid', 'table', 'list-item', 'flow-root', 'table-row-group', 'table-row']);
 const SVG_STYLE_PROPS = [
@@ -975,6 +978,15 @@ async function buildDocument(sections: WordSection[], options: { title: string; 
           paragraph: { spacing: { before: 200, after: 80 }, keepNext: true, keepLines: true },
         },
       },
+      paragraphStyles: [
+        {
+          id: TOC_ENTRY_STYLE_ID,
+          name: TOC_ENTRY_STYLE_NAME,
+          basedOn: 'Normal',
+          run: { size: 2, color: 'FFFFFF' },
+          paragraph: { spacing: { before: 0, after: 0, line: 20, lineRule: D.LineRuleType.EXACT } },
+        },
+      ],
     },
     sections: filled.map((section) => ({
       properties: {
@@ -1086,15 +1098,14 @@ export async function elementToWordSection(
   }
 }
 
-/** Adds a hidden Heading 1 so the section is listed in the report's table of contents without changing its content. */
+/**
+ * Adds an invisible entry so the section is listed in the report's table of contents without changing its content.
+ * The table lists only this style, so headings detected inside the section never appear in it.
+ */
 export async function withTableOfContentsEntry(section: WordSection, heading: string): Promise<WordSection> {
   const D = await import('docx');
-  // Word leaves hidden text out of the table of contents, so the heading is drawn as tiny white text instead.
-  const entry = new D.Paragraph({
-    heading: D.HeadingLevel.HEADING_1,
-    spacing: { before: 0, after: 0, line: 20, lineRule: D.LineRuleType.EXACT },
-    children: [new D.TextRun({ text: heading, size: 2, color: 'FFFFFF' })],
-  });
+  // Word leaves hidden text out of the table of contents, so the style draws the entry as tiny white text instead.
+  const entry = new D.Paragraph({ style: TOC_ENTRY_STYLE_ID, children: [new D.TextRun(heading)] });
   return { ...section, blocks: [entry, ...section.blocks] };
 }
 
@@ -1133,7 +1144,7 @@ function tableOfContentsField(D: Docx, instruction: string, placeholder: string)
   });
 }
 
-/** A page with a Word-native table of contents listing each section's Heading 1. */
+/** A page with a Word-native table of contents listing the entries added by `withTableOfContentsEntry`. */
 export async function createTableOfContentsSection(): Promise<WordSection> {
   const D = await import('docx');
   return {
@@ -1142,7 +1153,7 @@ export async function createTableOfContentsSection(): Promise<WordSection> {
       new D.Paragraph({ keepNext: true, keepLines: true, spacing: { after: 260 }, children: [new D.TextRun({ text: 'Table of Contents', bold: true, size: 30, color: '0F172A' })] }),
       tableOfContentsField(
         D,
-        'TOC \\o "1-1" \\h',
+        `TOC \\h \\t "${TOC_ENTRY_STYLE_NAME},1"`,
         'To show the table of contents with page numbers, right-click this text and choose Update Field (or click here and press F9).',
       ),
     ],
