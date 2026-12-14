@@ -23552,6 +23552,26 @@ function FinancialScorePage() {
         </div>
       )}
 
+      {/* Valuation View - No Data Available */}
+      {(currentView === 'valuation' || currentView === 'quality-of-earnings') && selectedCompanyId && monthly.length === 0 && valuationMethodTab !== 'business-overview' && (
+        <div style={{ maxWidth: '900px', margin: '0 auto', padding: '24px 20px' }}>
+          <div style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '24px', color: '#334155', textAlign: 'center' }}>
+            <div style={{ fontSize: '18px', fontWeight: 600, color: '#1e293b', marginBottom: '8px' }}>
+              {currentView === 'quality-of-earnings'
+                ? 'Quality of Earnings'
+                : valuationMethodTab === 'ebitda'
+                  ? 'EBITDA Valuation'
+                  : valuationMethodTab === 'dcf'
+                    ? 'DCF Valuation'
+                    : 'SDE Analysis'}
+            </div>
+            <div style={{ fontSize: '14px', color: '#64748b', lineHeight: 1.6 }}>
+              This page will be available once financial data has been loaded for {companyName || 'this company'}.
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Valuation View */}
       {(currentView === 'valuation' || currentView === 'quality-of-earnings') && selectedCompanyId && (monthly.length > 0 || valuationMethodTab === 'business-overview') && (
         <div style={valuationMethodTab === 'sde' ? VALUATION_PAGE_CONTAINER_STYLE.wide : VALUATION_PAGE_CONTAINER_STYLE.standard}>
