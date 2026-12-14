@@ -444,13 +444,15 @@ function paragraphFromSegments(segments: Segment[], el: Element | null, ctx: Ctx
   const isListItem = el?.tagName === 'LI' || style?.display === 'list-item';
   const boxed = boxFormatting(ctx);
   const titlesChart = !!el?.nextElementSibling && containsChart(el.nextElementSibling);
+  // A table cell's padding is already its Word cell margin.
+  const isTableCell = el?.tagName === 'TD' || el?.tagName === 'TH';
   return new D.Paragraph({
     children: runs,
     alignment,
     keepNext: titlesChart || ctx.keepTogether || undefined,
     spacing: {
-      before: style ? twips(Math.min(px(style.marginTop), 16)) : 0,
-      after: style ? twips(Math.max(4, Math.min(px(style.marginBottom) + px(style.paddingBottom), 16))) : 60,
+      before: style && !isTableCell ? twips(Math.min(px(style.marginTop), 16)) : 0,
+      after: isTableCell ? 0 : style ? twips(Math.max(4, Math.min(px(style.marginBottom) + px(style.paddingBottom), 16))) : 60,
     },
     bullet: isListItem ? { level: 0 } : undefined,
     tabStops: tabStopPx ? [{ type: D.TabStopType.RIGHT, position: twips(tabStopPx) }] : undefined,

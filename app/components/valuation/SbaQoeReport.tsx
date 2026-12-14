@@ -34,6 +34,8 @@ const PORTRAIT_SECTIONS = new Set([LETTER_ID, INTRO_ID, 'sba-1', 'sba-mda', 'sba
 const orientationFor = (sectionId: string): WordPageOrientation => (PORTRAIT_SECTIONS.has(sectionId) ? 'portrait' : 'landscape');
 const OPEN_CELL = /^(Open|Pending|Not provided|Not tracked)\b/;
 const ENGAGEMENT_ID = 'sba-engagement';
+/** Whether a section goes in Download Selected; stored with the table selections. */
+const sectionSelectionKey = (sectionId: string) => `section:${sectionId}`;
 
 const buttonStyle: CSSProperties = { padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff', color: '#334155', fontSize: '12px', fontWeight: 700, cursor: 'pointer' };
 const downloadButtonStyle: CSSProperties = { ...buttonStyle, border: '1px solid #1f70c1', background: '#eff6ff', color: '#1f70c1' };
@@ -105,14 +107,14 @@ function ReportTable({ table, newPage }: { table: SbaTable; newPage: boolean }) 
 
 /** One line per fact under each heading; empty fields read "Not entered" in amber. */
 function EngagementSummaryTable({ groups }: { groups: SbaEngagementGroup[] }) {
-  const labelStyle: CSSProperties = { padding: '7px 12px', width: '34%', fontSize: '13px', fontWeight: 700, color: '#334155', borderBottom: '1px solid #e2e8f0', verticalAlign: 'top' };
-  const valueStyle: CSSProperties = { padding: '7px 12px', fontSize: '13px', color: '#1e293b', borderBottom: '1px solid #e2e8f0', verticalAlign: 'top' };
+  const labelStyle: CSSProperties = { padding: '3px 10px', width: '34%', fontSize: '13px', fontWeight: 700, color: '#334155', borderBottom: '1px solid #e2e8f0', verticalAlign: 'top' };
+  const valueStyle: CSSProperties = { padding: '3px 10px', fontSize: '13px', color: '#1e293b', borderBottom: '1px solid #e2e8f0', verticalAlign: 'top' };
   return (
     <table style={{ width: '100%', borderCollapse: 'collapse', border: '1px solid #cbd5e1' }}>
       <tbody>
         {groups.map((group) => [
           <tr key={group.heading}>
-            <td colSpan={2} style={{ padding: '8px 12px', background: '#1e3a5f', color: '#ffffff', fontSize: '14px', fontWeight: 700 }}>
+            <td colSpan={2} style={{ padding: '3px 10px', background: '#1e3a5f', color: '#ffffff', fontSize: '13px', fontWeight: 700 }}>
               {group.heading}
             </td>
           </tr>,
@@ -131,8 +133,8 @@ function EngagementSummaryTable({ groups }: { groups: SbaEngagementGroup[] }) {
 /** The combined engagement and cover details, shown before the table of contents. */
 function EngagementSummaryView({ groups }: { groups: SbaEngagementGroup[] }) {
   return (
-    <div style={{ fontFamily: 'Arial, sans-serif', color: '#1e293b', background: '#fff', padding: '8px 12px' }}>
-      <div style={{ color: '#0f172a', fontSize: '20px', fontWeight: 800, margin: '24px 0 14px' }}>Engagement Summary</div>
+    <div className="valuation-section-print-page" style={{ fontFamily: 'Arial, sans-serif', color: '#1e293b', background: '#fff', padding: '8px 12px' }}>
+      <div style={{ color: '#0f172a', fontSize: '20px', fontWeight: 800, margin: '0 0 8px' }}>Engagement Summary</div>
       <EngagementSummaryTable groups={groups} />
     </div>
   );
@@ -502,8 +504,14 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
     setPreview({ sectionId, mode });
   };
 
+  const isSectionIncluded = (sectionId: string) => selections[sectionSelectionKey(sectionId)] !== false;
+
   const startDownloadAll = () => {
     if (exportingId || !report) return;
+    if (![LETTER_ID, ...report.sections.map((s) => s.id)].some(isSectionIncluded)) {
+      alert('Select at least one section to download.');
+      return;
+    }
     setExportingId('sba-all');
     setDownloadAllIndex(0);
   };
@@ -517,24 +525,33 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
         const root = fullReportRef.current;
         if (!root) throw new Error('SBA QoE report did not render');
         await waitForSectionReady(root);
-        const letterElement = root.querySelector<HTMLElement>(`[data-sba-section="${LETTER_ID}"]`);
+        const letterElement = isSectionIncluded(LETTER_ID) ? root.querySelector<HTMLElement>(`[data-sba-section="${LETTER_ID}"]`) : null;
         const sections: WordSection[] = letterElement ? [await elementToWordSection(letterElement, orientationFor(LETTER_ID), { heading: LETTER_TITLE })] : [];
-        for (const [index, section] of report.sections.entries()) {
+        // The Engagement Summary and table of contents follow the Introduction, or open the report when it is left out.
+        let frontMatterAdded = false;
+        const addFrontMatter = async (after: WordSection | null) => {
+          frontMatterAdded = true;
+          const engagementElement = root.querySelector<HTMLElement>(`[data-sba-section="${ENGAGEMENT_ID}"]`);
+          if (engagementElement) {
+            const engagement = await elementToWordSection(engagementElement, 'portrait');
+            if (after) after.blocks.push(...engagement.blocks);
+            else sections.push(engagement);
+          }
+          const [, ...tocSections] = await createQoeReportFrontMatter({ ...report.cover, hideWordmark: true, inline: true, tocSectionsOnly: true });
+          sections.push(...tocSections.map((tocSection) => ({ ...tocSection, hideHeader: true })));
+        };
+        for (const [index, section] of report.sections.filter((s) => isSectionIncluded(s.id)).entries()) {
           if (cancelled) return;
           setDownloadAllIndex(index + 1);
           const element = root.querySelector<HTMLElement>(`[data-sba-section="${section.id}"]`);
           if (!element) continue;
+          if (!frontMatterAdded && section.id !== INTRO_ID) await addFrontMatter(null);
           // The Introduction renders its own title under the logo.
           const wordSection = await elementToWordSection(element, orientationFor(section.id), { heading: section.title, hideHeading: section.id === INTRO_ID });
           sections.push(wordSection);
-          if (section.id === INTRO_ID) {
-            // The Engagement Summary runs on at the end of the Introduction, then the table of contents.
-            const engagementElement = root.querySelector<HTMLElement>(`[data-sba-section="${ENGAGEMENT_ID}"]`);
-            if (engagementElement) wordSection.blocks.push(...(await elementToWordSection(engagementElement, 'portrait')).blocks);
-            const [, ...tocSections] = await createQoeReportFrontMatter({ ...report.cover, hideWordmark: true, inline: true, tocSectionsOnly: true });
-            sections.push(...tocSections.map((tocSection) => ({ ...tocSection, hideHeader: true })));
-          }
+          if (section.id === INTRO_ID) await addFrontMatter(wordSection);
         }
+        if (!frontMatterAdded) await addFrontMatter(null);
         const title = fileTitle();
         await exportWordSections(sections, { title, fileName: safeWordFileName(title), qoeBranding: true });
       } catch (error) {
@@ -557,6 +574,7 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
 
   const cards: SbaSection[] = report ? [{ id: LETTER_ID, title: LETTER_TITLE, tables: [] }, ...report.sections] : [];
   const previewSection = preview ? cards.find((s) => s.id === preview.sectionId) ?? null : null;
+  const includedCount = cards.filter((card) => isSectionIncluded(card.id)).length;
 
   return (
     <div style={{ maxWidth: '1600px', margin: '0 auto', padding: '24px 20px 36px 20px' }}>
@@ -583,7 +601,18 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
         </div>
 
         <div style={{ padding: '18px 22px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc', color: '#334155', fontSize: '13px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-          <span>Select the reports to include in each section, then view, print, or download them.</span>
+          <span>Check the sections to include in Download Selected. Use Expand to choose the reports within a section.</span>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            {[true, false].map((checked) => (
+              <button
+                key={String(checked)}
+                onClick={() => setSelections((prev) => ({ ...prev, ...Object.fromEntries(cards.map((card) => [sectionSelectionKey(card.id), checked])) }))}
+                style={buttonStyle}
+              >
+                {checked ? 'Select all' : 'Clear all'}
+              </button>
+            ))}
+          </div>
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <button
               onClick={saveSelections}
@@ -606,7 +635,7 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
             <button
               onClick={startDownloadAll}
               disabled={!!exportingId || !report}
-              title="Download every section as one Word document, each section starting on a new page"
+              title="Download the checked sections as one Word document, each section starting on a new page"
               style={{
                 padding: '8px 12px',
                 borderRadius: '8px',
@@ -620,7 +649,7 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
                 whiteSpace: 'nowrap',
               }}
             >
-              {downloadAllIndex !== null && report ? `Downloading ${downloadAllIndex + 1} of ${cards.length}...` : 'Download All'}
+              {downloadAllIndex !== null && report ? `Downloading ${downloadAllIndex + 1} of ${includedCount}...` : `Download Selected (${includedCount})`}
             </button>
           </div>
         </div>
@@ -629,7 +658,16 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
           {cards.map((section) => (
             <div key={section.id} style={{ border: '1px solid #dbe5ef', borderRadius: '12px', padding: '14px 16px', background: '#ffffff', boxShadow: '0 1px 2px rgba(15, 23, 42, 0.05)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                <div style={{ fontSize: '16px', fontWeight: 800, color: '#1e293b' }}>{section.title}</div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '16px', fontWeight: 800, color: '#1e293b', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={isSectionIncluded(section.id)}
+                    onChange={(e) => setSelections((prev) => ({ ...prev, [sectionSelectionKey(section.id)]: e.target.checked }))}
+                    title="Include in Download Selected"
+                    style={{ width: '16px', height: '16px' }}
+                  />
+                  {section.title}
+                </label>
                 <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                   {section.tables.length + (section.figures?.length ?? 0) + (section.qualityPages?.pages.length ?? 0) > 1 && (
                     <button onClick={() => setExpanded((prev) => ({ ...prev, [section.id]: !prev[section.id] }))} style={buttonStyle}>
@@ -722,10 +760,12 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
           <div data-sba-section={ENGAGEMENT_ID}>
             <EngagementSummaryView groups={report.engagement} />
           </div>
-          <div data-sba-section={LETTER_ID}>
-            <LetterView letter={report.letter} />
-          </div>
-          {report.sections.map((section) => (
+          {isSectionIncluded(LETTER_ID) && (
+            <div data-sba-section={LETTER_ID}>
+              <LetterView letter={report.letter} />
+            </div>
+          )}
+          {report.sections.filter((section) => isSectionIncluded(section.id)).map((section) => (
             <div key={section.id} data-sba-section={section.id}>
               <SectionView section={section} selections={selections} showTitle={false} context={sectionContext} />
             </div>
