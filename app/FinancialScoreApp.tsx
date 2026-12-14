@@ -13639,7 +13639,7 @@ function FinancialScorePage() {
             parts.push(`<p style="${bodyStyle}"><strong>${esc(segment.label)}:</strong> ${esc(segment.text)}</p>`);
           } else {
             // The SBA report's table references do not apply to the SDE report.
-            parts.push(`<p style="${bodyStyle}">${esc(segment.text.replace(/, as (?:in Table \d+|shown under Cash Flow Quality in section 8)\./, '.'))}</p>`);
+            parts.push(`<p style="${bodyStyle}">${esc(segment.text.replace(/, as (?:in Table \d+|shown under Cash Flow Quality in Exhibit J)\./, '.'))}</p>`);
           }
         }
         flush();

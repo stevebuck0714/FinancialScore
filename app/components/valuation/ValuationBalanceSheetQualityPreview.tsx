@@ -8,8 +8,12 @@ import BalanceSheetScorecardTable from './BalanceSheetScorecardTable';
 
 const LineChart = dynamic(() => import('@/app/components/charts/Charts').then((mod) => mod.LineChart), { ssr: false });
 
-const sectionTitle = (title: string) => (
-  <div data-word-heading="2" data-word-pt="14" style={{ fontSize: '14px', fontWeight: 800, color: '#1e293b', margin: '16px 0 10px 0', borderBottom: '1px solid #e2e8f0', paddingBottom: '6px' }}>
+const sectionTitle = (title: string, large = false) => (
+  <div
+    data-word-heading="2"
+    data-word-pt={large ? '18' : '14'}
+    style={{ fontSize: large ? '20px' : '14px', fontWeight: 800, color: '#1e293b', margin: '16px 0 10px 0', borderBottom: '1px solid #e2e8f0', paddingBottom: '6px' }}
+  >
     {title}
   </div>
 );
@@ -23,9 +27,11 @@ type Props = {
   executiveSummary?: string;
   /** Shown after the charts. */
   children?: ReactNode;
+  /** Larger section title, for reports that give each quality category its own page. */
+  largeTitle?: boolean;
 };
 
-export default function ValuationBalanceSheetQualityPreview({ monthly, className, description, executiveSummary, children }: Props) {
+export default function ValuationBalanceSheetQualityPreview({ monthly, className, description, executiveSummary, children, largeTitle = false }: Props) {
   const { checks } = buildBalanceSheetQuality(monthly);
   const [currentRatio, debtToEquity, equityRatio, integrityGap] = checks;
 
@@ -35,7 +41,7 @@ export default function ValuationBalanceSheetQualityPreview({ monthly, className
 
   return (
     <div className={className}>
-      {sectionTitle('Balance Sheet Quality')}
+      {sectionTitle('Balance Sheet Quality', largeTitle)}
       {executiveSummary && (
         <div className="sde-executive-summary">
           <div className="sde-executive-summary-title">Executive Summary</div>

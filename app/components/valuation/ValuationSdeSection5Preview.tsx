@@ -53,6 +53,8 @@ type Props = {
   hideReportHeader?: boolean;
   /** Content shown at the end of a page, keyed by its selection key (e.g. `sde_revenueQuality`). */
   categoryFooters?: Partial<Record<string, React.ReactNode>>;
+  /** Starts each quality category after the first on a new page, under a larger title. */
+  separateCategoryPages?: boolean;
 };
 
 /** The Cash Proof's tax return conclusion, or nothing when no returns are in the cash proof. */
@@ -83,11 +85,18 @@ function TaxReturnRevenueNote({ companyId }: { companyId: string }) {
   );
 }
 
-const sectionTitle = (title: string) => (
-  <div data-word-heading="2" data-word-pt="14" style={{ fontSize: '14px', fontWeight: 800, color: '#1e293b', margin: '16px 0 10px 0', borderBottom: '1px solid #e2e8f0', paddingBottom: '6px' }}>
+const sectionTitle = (title: string, large = false) => (
+  <div
+    data-word-heading="2"
+    data-word-pt={large ? '18' : '14'}
+    style={{ fontSize: large ? '20px' : '14px', fontWeight: 800, color: '#1e293b', margin: '16px 0 10px 0', borderBottom: '1px solid #e2e8f0', paddingBottom: '6px' }}
+  >
     {title}
   </div>
 );
+
+/** Quality categories in report order, by selection key. */
+const QUALITY_CATEGORY_KEYS = ['sde_revenueQuality', 'sde_customerQuality', 'sde_cashFlowQuality', 'sde_workingCapital', 'sde_balanceSheetQuality'];
 
 function ExecutiveSummary({ children, hideTitle = false }: { children: React.ReactNode; hideTitle?: boolean }) {
   return (
@@ -300,7 +309,11 @@ function QoeWaterfallChart({
 }
 
 export default function ValuationSdeSection5Preview(props: Props) {
-  const { model, monthly, selections, companyName, latestFinancialSource, sdeExecutiveFinancialSummaryApi, sdeRecommendationsApi, currency, locale, variant = 'sde', adjustmentSummary, qualityOfEarningsStatements, companyId, reportSubtitle, reportTitle = 'Corelytics Valuation Report', hideReportHeader = false, categoryFooters } = props;
+  const { model, monthly, selections, companyName, latestFinancialSource, sdeExecutiveFinancialSummaryApi, sdeRecommendationsApi, currency, locale, variant = 'sde', adjustmentSummary, qualityOfEarningsStatements, companyId, reportSubtitle, reportTitle = 'Corelytics Valuation Report', hideReportHeader = false, categoryFooters, separateCategoryPages = false } = props;
+  const firstCategory = QUALITY_CATEGORY_KEYS.find((key) => selections[key]);
+  const categoryClass = (key: string) =>
+    separateCategoryPages && key !== firstCategory ? 'valuation-print-category valuation-section-print-page' : 'valuation-print-category';
+  const categoryTitle = (title: string) => sectionTitle(title, separateCategoryPages);
   const isQoe = variant === 'qoe';
   const fmt = model.formatDollars;
   const compact = (value: number) => formatMoneyCompact(value, { currency, locale });
@@ -853,8 +866,8 @@ export default function ValuationSdeSection5Preview(props: Props) {
         )}
 
         {selections.sde_revenueQuality && (
-          <div className="valuation-print-category">
-            {sectionTitle('Revenue Quality')}
+          <div className={categoryClass('sde_revenueQuality')}>
+            {categoryTitle('Revenue Quality')}
             <ExecutiveSummary>
               Revenue quality is assessed through cash conversion, collection trends, concentration proxy, and receivables growth. The latest DSO is {model.revenueQualityInsights.currentDso.toFixed(1)} days and the average 12-month revenue-to-cash gap is {model.revenueQualityInsights.avgGap12.toFixed(1)}%, highlighting principal reliability signals.
             </ExecutiveSummary>
@@ -1002,8 +1015,8 @@ export default function ValuationSdeSection5Preview(props: Props) {
         )}
 
         {selections.sde_customerQuality && (
-          <div className="valuation-print-category">
-            {sectionTitle('Customer Quality')}
+          <div className={categoryClass('sde_customerQuality')}>
+            {categoryTitle('Customer Quality')}
             <ExecutiveSummary>
               {model.customerQualityInsights.hasData
                 ? `Customer concentration is measured across ${model.customerQualityInsights.customerCount.toLocaleString()} customers, with the top customer representing ${model.customerQualityInsights.top1Pct.toFixed(1)}% of trailing-12-month revenue. Review the concentration flags and trend charts to identify customer-retention risk.`
@@ -1076,8 +1089,8 @@ export default function ValuationSdeSection5Preview(props: Props) {
         )}
 
         {selections.sde_cashFlowQuality && (
-          <div className="valuation-print-category">
-            {sectionTitle('Cash Flow Quality')}
+          <div className={categoryClass('sde_cashFlowQuality')}>
+            {categoryTitle('Cash Flow Quality')}
             <ExecutiveSummary>{cashFlowSummary}</ExecutiveSummary>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: '10px', marginBottom: '10px' }}>
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
@@ -1221,8 +1234,8 @@ export default function ValuationSdeSection5Preview(props: Props) {
             </div>
           );
           return (
-            <div className="valuation-print-category">
-              {sectionTitle('Working Capital')}
+            <div className={categoryClass('sde_workingCapital')}>
+              {categoryTitle('Working Capital')}
               <ExecutiveSummary>
                 Current operating working capital is {fmt(wc.currentWc)}, comprising {fmt(latestWc?.ar || 0)} of accounts receivable, {fmt(latestWc?.inventory || 0)} of inventory, less {fmt(Math.abs(latestWc?.ap || 0))} of accounts payable and {fmt(Math.abs(latestWc?.accruedOpLiabilities || 0))} of other current liabilities. It averages {wc.avgWcIntensity12.toFixed(1)}% of revenue over the last 12 months{operatingWcChange !== null ? ` and is ${fmt(Math.abs(operatingWcChange))} ${operatingWcChange >= 0 ? 'higher' : 'lower'} than one year ago` : ''}. {latestBalance ? `Total current assets are ${fmt(latestBalance.currentAssets)} against ${fmt(latestBalance.currentLiabilities)} of current liabilities${currentRatio !== null ? `, a ${currentRatio.toFixed(2)}x current ratio` : ''}. ` : ''}The latest cash conversion cycle is {wc.currentCcc.toFixed(1)} days, made up of {latestWc?.dso.toFixed(1) || '0.0'} days sales outstanding, {latestWc?.dio.toFixed(1) || '0.0'} days inventory outstanding, and {latestWc?.dpo.toFixed(1) || '0.0'} days payables outstanding. This is {Math.abs(wc.cccTrend12).toFixed(1)} days {wc.cccTrend12 >= 0 ? 'slower' : 'faster'} than a year ago; the accompanying cash, balance-sheet, and inventory trends show whether that change is funded by liquidity, receivables, inventory, or supplier terms.
               </ExecutiveSummary>
@@ -1297,7 +1310,8 @@ export default function ValuationSdeSection5Preview(props: Props) {
         {selections.sde_balanceSheetQuality && (
           <ValuationBalanceSheetQualityPreview
             monthly={monthly}
-            className="valuation-print-category"
+            className={categoryClass('sde_balanceSheetQuality')}
+            largeTitle={separateCategoryPages}
             executiveSummary={balanceSheetSummary(buildBalanceSheetQuality(monthly), fmt)}
           >
             {categoryFooters?.sde_balanceSheetQuality}

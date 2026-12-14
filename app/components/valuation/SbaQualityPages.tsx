@@ -64,6 +64,7 @@ export default function SbaQualityPages({ qualityPages, selections, companyId, c
       companyId={companyId}
       hideReportHeader
       categoryFooters={footers}
+      separateCategoryPages
     />
   );
 }

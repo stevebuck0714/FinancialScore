@@ -60,8 +60,22 @@ export type SbaFigure = {
   leftFormat: SbaFigureFormat;
   rightFormat?: SbaFigureFormat;
 };
+/** The report's three parts; Word numbers each part's pages A1, B1, C1, … */
+export type SbaReportPart = 'A' | 'B' | 'C';
+export const SBA_REPORT_PARTS: Record<SbaReportPart, { title: string; intro?: string }> = {
+  A: { title: 'Section A. Executive Overview' },
+  B: {
+    title: 'Section B. Company and Financial Analysis',
+    intro: 'This section documents the engagement scope and procedures, reconciles the financial sources, and presents the company and financial analyses behind the Executive Overview.',
+  },
+  C: { title: 'Section C. Exhibits' },
+};
+/** The Engagement Summary opens Section B, after its table of contents. */
+export const SBA_ENGAGEMENT_SUMMARY_TITLE = 'B.1 Engagement Summary';
+
 export type SbaSection = {
   id: string;
+  part: SbaReportPart;
   title: string;
   /** Text shown above the tables. Sections without tables show only this. */
   narrative?: SbaNarrative[];
@@ -71,7 +85,7 @@ export type SbaSection = {
   discussion?: SbaDiscussion;
   /** Shows each table with its own figures and discussion, in this order, instead of all tables then all figures. */
   groups?: SbaGroup[];
-  /** Section 8: the SDE valuation quality pages, built in the browser from these inputs. */
+  /** Exhibit J: the SDE valuation quality pages, built in the browser from these inputs. */
   qualityPages?: { inputs: SbaQualityPagesInput; pages: SbaQualityPage[] };
 };
 /** `id` is the SDE valuation selection key for the page. */
@@ -1129,7 +1143,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
         status === 'Reconciled'
           ? 'The proof of cash for the TTM reconciles to the books.'
           : status === 'Explained'
-            ? 'The proof of cash for the TTM reconciles to the books, with the remaining differences explained in Section 9.'
+            ? 'The proof of cash for the TTM reconciles to the books, with the remaining differences explained in the Cash Proof in Section A.'
             : 'The proof of cash for the TTM is in progress.';
       const sampled = samplesIn(ttm);
       const tied = sampled.filter((s) => s.status === 'TIED' || s.status === 'CLEARED').length;
@@ -1240,7 +1254,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     }
     if (books[ttm.key].complete) {
       const b = books[ttm.key];
-      let text = `Tax returns cover fiscal years only, so TTM revenue of ${money(b.revenue)} is tested against bank deposits in the Cash Proof in Section 9.`;
+      let text = `Tax returns cover fiscal years only, so TTM revenue of ${money(b.revenue)} is tested against bank deposits in the Cash Proof in Section A.`;
       const latestFy = [...fiscal].reverse().find((p) => books[p.key].complete);
       const pretaxParts = [latestFy && `${money(books[latestFy.key].pretax)} for ${latestFy.label}`, `${money(b.pretax)} for the TTM`].filter(Boolean);
       text += ` The books report pretax income of ${joinAnd(pretaxParts as string[])}`;
@@ -1400,7 +1414,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
       heading: 'Adjustments to the income statements',
       segments: [
         paragraphOf(
-          `The historical income statements (Table 5), the common-size cost structure, the ratio analysis and industry comparison in Section 3, and interviews with [names and titles of management interviewed] were reviewed to determine whether adjustments were needed to better reflect the ongoing earnings of the Company and its comparability to industry norms.`,
+          `The historical income statements (Table 5), the common-size cost structure, the ratio analysis and industry comparison in Section B.4, and interviews with [names and titles of management interviewed] were reviewed to determine whether adjustments were needed to better reflect the ongoing earnings of the Company and its comparability to industry norms.`,
         ),
         paragraphOf(
           'Normalizing adjustments, also referred to as quality of earnings adjustments, reflect the economic results of operations that a prospective buyer with reasonable knowledge of the relevant facts might expect. They are not intended to present restated historical results or forecasts of future results. Types of normalizing adjustments include:',
@@ -2042,7 +2056,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     const ocfAll = full.length > 0 && cashFlow.length === full.length;
     if (!cashFlow.length) cashFlow.push(text('Monthly cash flow is not available for a period with complete books.'));
     else if (ocfAll && !concerns.some((c) => c.startsWith('Operations used'))) strengths.push(`Operations generated positive cash flow in every period with complete books.`);
-    cashFlow.push(text('Operating cash flow is net income plus depreciation and amortization, adjusted for changes in receivables, inventory and payables, as shown under Cash Flow Quality in section 8.'));
+    cashFlow.push(text('Operating cash flow is net income plus depreciation and amortization, adjusted for changes in receivables, inventory and payables, as shown under Cash Flow Quality in Exhibit J.'));
     mdaNarrative.push({ heading: 'Cash flow', segments: cashFlow });
 
     mdaNarrative.push({
@@ -2241,16 +2255,23 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
   const transactionText = tracker?.transactionType || tracker?.engagementType;
   const introduction: SbaNarrative[] = [
     {
-      heading: 'Purpose',
+      heading: '',
+      segments: [
+        para(
+          'This report provides a narrative explanation of the evidence, procedures and calculations used to arrive at the adjusted earnings metric, together with our observations. Sufficient information is provided to permit the intended users to understand the data, reasoning and analyses underlying the adjusted earnings metric.',
+        ),
+      ],
+    },
+  ];
+  const purposeNarrative: SbaNarrative[] = [
+    {
+      heading: '',
       segments: [
         para(
           `The purpose of our quality of earnings engagement is to provide an objective view of the degree to which the earnings of ${input.company.name} are cash or non-cash, recurring or non-recurring, and predictable, and to provide an adjusted earnings metric, earnings before interest, taxes, depreciation and amortization (EBITDA), based on our findings as of ${asOf}.`,
         ),
         para(
           `A quality of earnings report gives ${lenderName} and the other intended users a clear picture of historical earnings and trends by adjusting reported income and EBITDA for non-recurring and non-operating revenue and expense items. The analysis assists the intended users in determining the sustainability and accuracy of the Company's earnings. The engagement also includes a Cash Proof, which tests reported revenue and expenses against bank deposits and disbursements for the review period.`,
-        ),
-        para(
-          'This report provides a narrative explanation of the evidence, procedures and calculations used to arrive at the adjusted earnings metric, together with our observations. Sufficient information is provided to permit the intended users to understand the data, reasoning and analyses underlying the adjusted earnings metric.',
         ),
         ...(tracker?.preparedUnder ? [para(`The engagement was performed under ${tracker.preparedUnder}.`)] : []),
       ],
@@ -2298,7 +2319,7 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
           `Our analysis began with the receipt of financial and operating information about the Company, including the general ledger from ${accountingSystemLabel(input.company.accountingSystem)}, bank statements, tax returns and the other documents summarized in Exhibits A and H.`,
         ),
         para(
-          "We reviewed this information together with information in the public domain, including the Company's website and the industry sources summarized in Section 1. We also held discussions with the Company's owner and management. These sources, together with the analyses described later in this report, form the basis of our comments on the Company and its industry.",
+          "We reviewed this information together with information in the public domain, including the Company's website and the industry sources summarized in Section B.7. We also held discussions with the Company's owner and management. These sources, together with the analyses described later in this report, form the basis of our comments on the Company and its industry.",
         ),
         para(
           'We then analyzed this information, calculated adjusted EBITDA and performed the quality of earnings analysis using generally accepted approaches and methods, and tested the books against bank activity through the Cash Proof.',
@@ -2309,14 +2330,14 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
 
   // ---------- Exhibit I ----------
   const limitingConditions = [
-    "Financial statements, general ledger detail, bank statements, tax returns and other information provided by the Company's management were accepted as accurate and complete without independent verification, except to the extent tested in the Cash Proof (Section 9).",
+    "Financial statements, general ledger detail, bank statements, tax returns and other information provided by the Company's management were accepted as accurate and complete without independent verification, except to the extent tested in the Cash Proof (Section A).",
     "This report is not an audit, review or compilation, and we express no opinion or other form of assurance on the Company's financial statements.",
-    'The report is valid only for the purpose and intended users stated in the Introduction and may not be used for any other purpose or by any other party without our written consent.',
+    'The report is valid only for the purpose and intended users stated in Section B.2, Purpose, and may not be used for any other purpose or by any other party without our written consent.',
     `Amounts are presented as of the dates and for the periods stated. We have no obligation to update the report for events or information that come to our attention after ${monthDayYear(input.reportDate)}.`,
     'Normalization adjustments reflect our understanding of the Company\'s operations and the supporting evidence available at the report date. Adjustments shown as pending are conditional on receipt of their supporting documentation.',
     'We assumed that the Company complies with applicable federal, state and local laws and regulations, including tax and environmental requirements, unless stated otherwise in this report.',
-    'We assumed that the Company has no undisclosed liabilities, litigation or contingencies other than those listed in the Company Disclosures in Section 2.',
-    'Industry, market and competitor information in Section 1 was obtained from public sources believed to be reliable but was not independently verified.',
+    'We assumed that the Company has no undisclosed liabilities, litigation or contingencies other than those listed in the Company Disclosures in Section B.8.',
+    'Industry, market and competitor information in Section B.7 was obtained from public sources believed to be reliable but was not independently verified.',
     "This report is not a valuation of the Company or its assets and does not express an opinion on the purchase price, the loan amount or the borrower's ability to repay.",
     'Possession of this report does not carry with it the right of publication. No part of this report may be disseminated through advertising, public relations or other media without our prior written consent.',
   ];
@@ -3153,38 +3174,12 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     letter,
     periods: periods.map((p) => ({ key: p.key, label: p.label })),
     sections: numberFigures([
-      { id: 'sba-intro', title: 'Introduction', narrative: introduction, tables: [] },
-      { id: 'sba-background', title: '1. Company background and market position', narrative: backgroundNarrative, tables: competitors },
-      {
-        id: 'sba-1',
-        title: '2. Glossary and company disclosures',
-        tables: [
-          { id: 'glossary', title: 'Glossary of terms', columns: ['Other terms', 'Definition'], numeric: [], nowrap: [0], rows: GLOSSARY.map(([term, definition]) => ({ cells: [term, definition] })) },
-          {
-            id: 'disclosures',
-            title: 'Company disclosures',
-            columns: ['Disclosure', 'Status', 'Explanation'],
-            numeric: [],
-            nowrap: [1],
-            widths: DISCLOSURE_WIDTHS,
-            rows: DISCLOSURE_ITEMS.map((item) => {
-              const value = normalizeDisclosureValue(input.disclosures[item.key]);
-              return { cells: [item.label, value.status === 'YES' ? 'Yes' : 'None', value.notes.trim() || NONE] };
-            }),
-          },
-        ],
-      },
-      { id: 'sba-mda', title: '3. Management discussion and analysis', narrative: mdaNarrative, tables: [] },
-      {
-        id: 'sba-3',
-        title: '4. Financial source reconciliation',
-        tables: [sourceReconciliation],
-        discussion: { title: discussionOf(sourceReconciliation), paragraphs: reconciliationDiscussion },
-      },
-      { id: 'sba-2', title: '5. Credit summary', tables: [creditSummary], discussion: { title: discussionOf(creditSummary), paragraphs: creditDiscussion } },
+      { id: 'sba-intro', part: 'A', title: 'Introduction', narrative: introduction, tables: [] },
+      { id: 'sba-2', part: 'A', title: 'Credit summary', tables: [creditSummary], discussion: { title: discussionOf(creditSummary), paragraphs: creditDiscussion } },
       {
         id: 'sba-4',
-        title: '6. Earnings normalization',
+        part: 'A',
+        title: 'Earnings Normalization',
         narrative: normalizationNarrative,
         tables: [normalization],
         figures: present([bridgeFigure]),
@@ -3197,8 +3192,33 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
         ],
       },
       {
+        id: 'sba-5',
+        part: 'A',
+        title: 'Cash Proof',
+        tables: [receiptsBridge, disbursementsBridge, coverage],
+        groups: [
+          [receiptsBridge, receiptsFindings],
+          [disbursementsBridge, expenseFindings],
+          [coverage, coverageFindings],
+        ].map(([table, findings]) => ({
+          tableId: (table as SbaTable).id,
+          figureIds: [],
+          discussion: { title: discussionOf(table as SbaTable), findings: findings as string[], paragraphs: [] },
+        })),
+      },
+      { id: 'sba-purpose', part: 'B', title: 'B.2 Purpose', narrative: purposeNarrative, tables: [] },
+      {
+        id: 'sba-3',
+        part: 'B',
+        title: 'B.3 Financial source reconciliation',
+        tables: [sourceReconciliation],
+        discussion: { title: discussionOf(sourceReconciliation), paragraphs: reconciliationDiscussion },
+      },
+      { id: 'sba-mda', part: 'B', title: 'B.4 Management discussion and analysis', narrative: mdaNarrative, tables: [] },
+      {
         id: 'sba-financials',
-        title: '7. Financial executive summary',
+        part: 'B',
+        title: 'B.5 Financial Statement Analysis',
         tables: [incomeSummary, balanceSummary],
         figures: present([monthlyTrendFigure, costMixFigure]),
         groups: [
@@ -3222,36 +3242,44 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
           },
         ],
       },
+      { id: 'sba-6', part: 'B', title: 'B.6 Post-close earnings sustainability', tables: [sustainability] },
+      { id: 'sba-background', part: 'B', title: 'B.7 Company background and market position', narrative: backgroundNarrative, tables: competitors },
+      {
+        id: 'sba-1',
+        part: 'B',
+        title: 'B.8 Glossary and company disclosures',
+        tables: [
+          { id: 'glossary', title: 'Glossary of terms', columns: ['Other terms', 'Definition'], numeric: [], nowrap: [0], rows: GLOSSARY.map(([term, definition]) => ({ cells: [term, definition] })) },
+          {
+            id: 'disclosures',
+            title: 'Company disclosures',
+            columns: ['Disclosure', 'Status', 'Explanation'],
+            numeric: [],
+            nowrap: [1],
+            widths: DISCLOSURE_WIDTHS,
+            rows: DISCLOSURE_ITEMS.map((item) => {
+              const value = normalizeDisclosureValue(input.disclosures[item.key]);
+              return { cells: [item.label, value.status === 'YES' ? 'Yes' : 'None', value.notes.trim() || NONE] };
+            }),
+          },
+        ],
+      },
+      { id: 'sba-ab', part: 'C', title: 'Exhibits A and B. Source register and financial controls', tables: [sourceRegister, historicalControls] },
+      { id: 'sba-cd', part: 'C', title: 'Exhibits C and D. Adjustments and statement coverage', tables: [adjustmentRegister, statementTotals, statementActivity, tieOuts] },
+      { id: 'sba-ef', part: 'C', title: 'Exhibits E and F. Receipts and disbursements', tables: [receiptsControls, expenseControls] },
+      { id: 'sba-g', part: 'C', title: 'Exhibit G. Exceptions and procedures', tables: [exceptionSummary, matching, exceptionLog] },
+      { id: 'sba-h', part: 'C', title: 'Exhibit H. Operating evidence', tables: [operatingEvidence] },
+      { id: 'sba-i', part: 'C', title: 'Exhibit I. Assumptions and limiting conditions', narrative: limitingNarrative, tables: [] },
       {
         id: 'sba-quality',
-        title: '8. Quality of earnings indicators',
+        part: 'C',
+        title: 'Exhibit J. Quality of earnings indicators',
         tables: [],
         qualityPages: quality?.pages ? { inputs: quality.pages, pages: qualityPages } : undefined,
         narrative: quality?.pages
           ? undefined
           : [{ heading: '', segments: [{ type: 'paragraph', text: 'Quality indicators are not available because the monthly financial data for the review period could not be loaded.' }] }],
       },
-      {
-        id: 'sba-5',
-        title: '9. Cash Proof',
-        tables: [receiptsBridge, disbursementsBridge, coverage],
-        groups: [
-          [receiptsBridge, receiptsFindings],
-          [disbursementsBridge, expenseFindings],
-          [coverage, coverageFindings],
-        ].map(([table, findings]) => ({
-          tableId: (table as SbaTable).id,
-          figureIds: [],
-          discussion: { title: discussionOf(table as SbaTable), findings: findings as string[], paragraphs: [] },
-        })),
-      },
-      { id: 'sba-6', title: '10. Post-close earnings sustainability', tables: [sustainability] },
-      { id: 'sba-ab', title: 'Exhibits A and B. Source register and financial controls', tables: [sourceRegister, historicalControls] },
-      { id: 'sba-cd', title: 'Exhibits C and D. Adjustments and statement coverage', tables: [adjustmentRegister, statementTotals, statementActivity, tieOuts] },
-      { id: 'sba-ef', title: 'Exhibits E and F. Receipts and disbursements', tables: [receiptsControls, expenseControls] },
-      { id: 'sba-g', title: 'Exhibit G. Exceptions and procedures', tables: [exceptionSummary, matching, exceptionLog] },
-      { id: 'sba-h', title: 'Exhibit H. Operating evidence', tables: [operatingEvidence] },
-      { id: 'sba-i', title: 'Exhibit I. Assumptions and limiting conditions', narrative: limitingNarrative, tables: [] },
     ]),
   });
 }

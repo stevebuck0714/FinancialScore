@@ -727,7 +727,62 @@ export type WordSection = {
   orientation: WordPageOrientation;
   /** Leaves the branded page header off this section's pages. */
   hideHeader?: boolean;
+  /** Printed before the page number in the branded footer, e.g. "B" for pages B1, B2, … */
+  pageNumberPrefix?: string;
+  /** Starts this section's page numbering again at 1. */
+  restartPageNumbering?: boolean;
 };
+
+/** Word bookmark names allow letters, digits and underscores, starting with a letter. */
+export function wordBookmarkName(id: string): string {
+  return `s_${id.replace(/[^A-Za-z0-9_]/g, '_')}`.slice(0, 40);
+}
+
+/**
+ * A report part's title, e.g. "Section A. Executive Overview", with an optional opening paragraph. The title is
+ * bookmarked so a table of contents can cite its page.
+ */
+export async function createReportPartHeading(title: string, options: { bookmark?: string; intro?: string } = {}): Promise<Paragraph[]> {
+  const D = await import('docx');
+  const text = new D.TextRun({ text: title, size: 36, bold: true, color: '0F172A' });
+  return [
+    new D.Paragraph({
+      heading: D.HeadingLevel.HEADING_1,
+      keepNext: true,
+      spacing: { before: 0, after: 200 },
+      children: [options.bookmark ? new D.Bookmark({ id: options.bookmark, children: [text] }) : text],
+    }),
+    ...(options.intro ? [new D.Paragraph({ spacing: { after: 200 }, children: [new D.TextRun({ text: options.intro, size: 22, color: '1E293B' })] })] : []),
+  ];
+}
+
+export type PrefixedContentsEntry = { text: string; bookmark: string; pagePrefix: string; level: 1 | 2 };
+
+/**
+ * A table of contents whose page numbers carry their part's prefix, e.g. "B3". Word's built-in table of contents
+ * cannot add a prefix, so each entry is a link plus a page reference to its heading's bookmark; Word fills in the
+ * numbers when fields update.
+ */
+export async function createPrefixedTableOfContents(entries: PrefixedContentsEntry[]): Promise<Paragraph[]> {
+  const D = await import('docx');
+  const rightTab = Math.round((8.5 - 2 * PAGE_MARGIN_INCHES) * 1440);
+  return [
+    new D.Paragraph({ keepNext: true, keepLines: true, spacing: { before: 240, after: 200 }, children: [new D.TextRun({ text: 'Table of Contents', bold: true, size: 30, color: '0F172A' })] }),
+    ...entries.map(
+      (entry) =>
+        new D.Paragraph({
+          tabStops: [{ type: D.TabStopType.RIGHT, position: rightTab, leader: D.LeaderType.DOT }],
+          indent: entry.level === 2 ? { left: 360 } : undefined,
+          spacing: { before: entry.level === 1 ? 160 : 40, after: 40 },
+          children: [
+            new D.InternalHyperlink({ anchor: entry.bookmark, children: [new D.TextRun({ text: entry.text, bold: entry.level === 1 })] }),
+            new D.TextRun({ children: [new D.Tab(), entry.pagePrefix], bold: entry.level === 1 }),
+            new D.PageReference(entry.bookmark),
+          ],
+        }),
+    ),
+  ];
+}
 
 export type QoeReportCover = {
   reportDate: string;
@@ -998,6 +1053,7 @@ async function buildDocument(sections: WordSection[], options: { title: string; 
             orientation: section.orientation === 'landscape' ? D.PageOrientation.LANDSCAPE : D.PageOrientation.PORTRAIT,
           },
           margin: { top: margin, right: margin, bottom: margin, left: margin, header: 360, footer: 360 },
+          ...(section.restartPageNumbering ? { pageNumbers: { start: 1 } } : {}),
         },
       },
       ...(options.qoeBranding
@@ -1019,7 +1075,16 @@ async function buildDocument(sections: WordSection[], options: { title: string; 
             new D.Paragraph({
               alignment: D.AlignmentType.RIGHT,
               children: options.qoeBranding
-                ? [new D.TextRun({ children: ['Venturis Financial, LLC/Corelytics   Page ', D.PageNumber.CURRENT, ' of ', D.PageNumber.TOTAL_PAGES], size: 16, color: '64748B' })]
+                ? [
+                    new D.TextRun({
+                      // A prefixed page number restarts with each part, so a document page total would not match it.
+                      children: section.pageNumberPrefix
+                        ? [`Venturis Financial, LLC/Corelytics   Page ${section.pageNumberPrefix}`, D.PageNumber.CURRENT]
+                        : ['Venturis Financial, LLC/Corelytics   Page ', D.PageNumber.CURRENT, ' of ', D.PageNumber.TOTAL_PAGES],
+                      size: 16,
+                      color: '64748B',
+                    }),
+                  ]
                 : [new D.TextRun({ children: ['Page ', D.PageNumber.CURRENT], size: 16, color: '64748B' })],
             }),
           ],
@@ -1069,7 +1134,7 @@ export function safeWordFileName(title: string): string {
 export async function elementToWordSection(
   root: HTMLElement,
   orientation: WordPageOrientation,
-  toc?: { heading: string; hideHeading?: boolean },
+  toc?: { heading: string; hideHeading?: boolean; bookmark?: string },
 ): Promise<WordSection> {
   const previous = { width: root.style.width, maxWidth: root.style.maxWidth, maxHeight: root.style.maxHeight, overflow: root.style.overflowY };
   root.style.width = `${contentWidthPx(orientation)}px`;
@@ -1084,10 +1149,11 @@ export async function elementToWordSection(
     const blocks = await walkChildren(root, { D, maxWidthPx: pageContentWidthPx, pageContentWidthPx, fullReport: !!toc });
     if (!toc) return { blocks, orientation };
     /** Word leaves hidden text out of the table of contents, so a hidden heading is drawn as tiny white text instead. */
+    const headingText = toc.hideHeading ? new D.TextRun({ text: toc.heading, size: 2, color: 'FFFFFF' }) : new D.TextRun(toc.heading);
     const heading = new D.Paragraph({
       heading: D.HeadingLevel.HEADING_1,
       spacing: toc.hideHeading ? { before: 0, after: 0, line: 20, lineRule: D.LineRuleType.EXACT } : undefined,
-      children: [toc.hideHeading ? new D.TextRun({ text: toc.heading, size: 2, color: 'FFFFFF' }) : new D.TextRun(toc.heading)],
+      children: [toc.bookmark ? new D.Bookmark({ id: toc.bookmark, children: [headingText] }) : headingText],
     });
     return { blocks: [heading, ...blocks], orientation };
   } finally {

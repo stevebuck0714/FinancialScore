@@ -3,23 +3,29 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { formatEstDateLabel } from '@/lib/time/eastern';
 import {
+  SBA_ENGAGEMENT_SUMMARY_TITLE,
   SBA_QOE_REPORT_TITLE,
+  SBA_REPORT_PARTS,
   type SbaQoeReport as SbaQoeReportModel,
   type SbaDiscussion,
   type SbaEngagementGroup,
   type SbaFigure,
   type SbaNarrative,
+  type SbaReportPart,
   type SbaSection,
   type SbaTable,
   type SbaTransmittalLetter,
 } from '@/lib/qoe/sba-report';
 import {
-  createQoeReportFrontMatter,
+  createPrefixedTableOfContents,
+  createReportPartHeading,
   elementToWordSection,
   exportElementToWord,
   exportWordSections,
   safeWordFileName,
   waitForChartsToRender,
+  wordBookmarkName,
+  type PrefixedContentsEntry,
   type WordPageOrientation,
   type WordSection,
 } from '@/lib/valuation/exportValuationWord';
@@ -28,9 +34,10 @@ import { SbaQoeFigure } from './SbaQoeFigure';
 import SbaQualityPages from './SbaQualityPages';
 
 const LETTER_ID = 'sba-letter';
-const LETTER_TITLE = 'Transmittal Letter';
+const LETTER_TITLE = 'Transmittal Letter – QoE and Cash Proof';
 const INTRO_ID = 'sba-intro';
-const PORTRAIT_SECTIONS = new Set([LETTER_ID, INTRO_ID, 'sba-1', 'sba-mda', 'sba-quality']);
+const PORTRAIT_SECTIONS = new Set([LETTER_ID, INTRO_ID, 'sba-purpose', 'sba-1', 'sba-mda', 'sba-quality']);
+const PART_ORDER: SbaReportPart[] = ['A', 'B', 'C'];
 const orientationFor = (sectionId: string): WordPageOrientation => (PORTRAIT_SECTIONS.has(sectionId) ? 'portrait' : 'landscape');
 const OPEN_CELL = /^(Open|Pending|Not provided|Not tracked)\b/;
 const ENGAGEMENT_ID = 'sba-engagement';
@@ -130,11 +137,11 @@ function EngagementSummaryTable({ groups }: { groups: SbaEngagementGroup[] }) {
   );
 }
 
-/** The combined engagement and cover details, shown before the table of contents. */
+/** The combined engagement and cover details, opening Section B after its table of contents. */
 function EngagementSummaryView({ groups }: { groups: SbaEngagementGroup[] }) {
   return (
     <div className="valuation-section-print-page" style={{ fontFamily: 'Arial, sans-serif', color: '#1e293b', background: '#fff', padding: '8px 12px' }}>
-      <div style={{ color: '#0f172a', fontSize: '20px', fontWeight: 800, margin: '0 0 8px' }}>Engagement Summary</div>
+      <div style={{ color: '#0f172a', fontSize: '20px', fontWeight: 800, margin: '0 0 8px' }}>{SBA_ENGAGEMENT_SUMMARY_TITLE}</div>
       <EngagementSummaryTable groups={groups} />
     </div>
   );
@@ -212,7 +219,7 @@ function NarrativeView({ narrative }: { narrative: SbaNarrative }) {
 
 type SectionContext = { companyId: string; companyName: string };
 
-/** Section 8's quality pages render charts and fetch the Cash Proof tax returns; Word waits for both. */
+/** Exhibit J's quality pages render charts and fetch the Cash Proof tax returns; Word waits for both. */
 async function waitForSectionReady(root: HTMLElement): Promise<void> {
   const started = Date.now();
   while (root.querySelector('[data-report-loading]') && Date.now() - started < 45000) {
@@ -383,9 +390,9 @@ function LetterView({ letter }: { letter: SbaTransmittalLetter }) {
         )}
         <LetterP>
           {cashProof?.status === 'LOCKED'
-            ? `The cash proof was completed and locked${cashProof.lockedAt ? ` on ${formatEstDateLabel(cashProof.lockedAt, { year: 'numeric', month: 'long', day: 'numeric' })}` : ''}. Its results are presented in Section 9 of this report.`
+            ? `The cash proof was completed and locked${cashProof.lockedAt ? ` on ${formatEstDateLabel(cashProof.lockedAt, { year: 'numeric', month: 'long', day: 'numeric' })}` : ''}. Its results are presented in Section A of this report.`
             : cashProof
-              ? 'The cash proof is in progress; its current results are presented in Section 9 of this report.'
+              ? 'The cash proof is in progress; its current results are presented in Section A of this report.'
               : 'A cash proof has not been started for this engagement.'}
         </LetterP>
         {letter.openItems.length ? (
@@ -525,33 +532,66 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
         const root = fullReportRef.current;
         if (!root) throw new Error('SBA QoE report did not render');
         await waitForSectionReady(root);
+        const included = report.sections.filter((s) => isSectionIncluded(s.id));
+        const sections: WordSection[] = [];
+        // Each part's pages are numbered with its letter, starting again at 1.
+        let currentPart: SbaReportPart | null = null;
+        const pushSection = (part: SbaReportPart, wordSection: WordSection) => {
+          sections.push({ ...wordSection, pageNumberPrefix: part, restartPageNumbering: part !== currentPart });
+          currentPart = part;
+        };
+
         const letterElement = isSectionIncluded(LETTER_ID) ? root.querySelector<HTMLElement>(`[data-sba-section="${LETTER_ID}"]`) : null;
-        const sections: WordSection[] = letterElement ? [await elementToWordSection(letterElement, orientationFor(LETTER_ID), { heading: LETTER_TITLE })] : [];
-        // The Engagement Summary and table of contents follow the Introduction, or open the report when it is left out.
-        let frontMatterAdded = false;
-        const addFrontMatter = async (after: WordSection | null) => {
-          frontMatterAdded = true;
+        if (letterElement) pushSection('A', await elementToWordSection(letterElement, orientationFor(LETTER_ID), { heading: LETTER_TITLE }));
+
+        // Section B opens with its title, its table of contents and the Engagement Summary.
+        const partBookmark = (part: SbaReportPart) => wordBookmarkName(`part_${part}`);
+        const firstOfPart = (part: SbaReportPart) => included.find((s) => s.part === part && s.id !== INTRO_ID)?.id;
+        const firstExhibitId = firstOfPart('C');
+        const contents: PrefixedContentsEntry[] = [
+          { text: SBA_REPORT_PARTS.B.title, bookmark: partBookmark('B'), pagePrefix: 'B', level: 1 },
+          { text: SBA_ENGAGEMENT_SUMMARY_TITLE, bookmark: wordBookmarkName(ENGAGEMENT_ID), pagePrefix: 'B', level: 2 },
+          ...included.filter((s) => s.part === 'B').map((s): PrefixedContentsEntry => ({ text: s.title, bookmark: wordBookmarkName(s.id), pagePrefix: 'B', level: 2 })),
+          ...(firstExhibitId ? [{ text: SBA_REPORT_PARTS.C.title, bookmark: partBookmark('C'), pagePrefix: 'C', level: 1 } as PrefixedContentsEntry] : []),
+          ...included.filter((s) => s.part === 'C').map((s): PrefixedContentsEntry => ({ text: s.title, bookmark: wordBookmarkName(s.id), pagePrefix: 'C', level: 2 })),
+        ];
+        const addSectionBOpening = async () => {
+          pushSection('B', {
+            orientation: 'portrait',
+            blocks: [
+              ...(await createReportPartHeading(SBA_REPORT_PARTS.B.title, { bookmark: partBookmark('B'), intro: SBA_REPORT_PARTS.B.intro })),
+              ...(await createPrefixedTableOfContents(contents)),
+            ],
+          });
           const engagementElement = root.querySelector<HTMLElement>(`[data-sba-section="${ENGAGEMENT_ID}"]`);
           if (engagementElement) {
-            const engagement = await elementToWordSection(engagementElement, 'portrait');
-            if (after) after.blocks.push(...engagement.blocks);
-            else sections.push(engagement);
+            // The Engagement Summary draws its own title.
+            pushSection('B', await elementToWordSection(engagementElement, 'portrait', { heading: SBA_ENGAGEMENT_SUMMARY_TITLE, hideHeading: true, bookmark: wordBookmarkName(ENGAGEMENT_ID) }));
           }
-          const [, ...tocSections] = await createQoeReportFrontMatter({ ...report.cover, hideWordmark: true, inline: true, tocSectionsOnly: true });
-          sections.push(...tocSections.map((tocSection) => ({ ...tocSection, hideHeader: true })));
         };
-        for (const [index, section] of report.sections.filter((s) => isSectionIncluded(s.id)).entries()) {
+
+        const firstOverviewId = firstOfPart('A');
+        let sectionBAdded = false;
+        for (const [index, section] of included.entries()) {
           if (cancelled) return;
           setDownloadAllIndex(index + 1);
+          if (section.part !== 'A' && !sectionBAdded) {
+            sectionBAdded = true;
+            await addSectionBOpening();
+          }
           const element = root.querySelector<HTMLElement>(`[data-sba-section="${section.id}"]`);
           if (!element) continue;
-          if (!frontMatterAdded && section.id !== INTRO_ID) await addFrontMatter(null);
           // The Introduction renders its own title under the logo.
-          const wordSection = await elementToWordSection(element, orientationFor(section.id), { heading: section.title, hideHeading: section.id === INTRO_ID });
-          sections.push(wordSection);
-          if (section.id === INTRO_ID) await addFrontMatter(wordSection);
+          const wordSection = await elementToWordSection(element, orientationFor(section.id), {
+            heading: section.title,
+            hideHeading: section.id === INTRO_ID,
+            bookmark: wordBookmarkName(section.id),
+          });
+          if (section.id === firstOverviewId) wordSection.blocks.unshift(...(await createReportPartHeading(SBA_REPORT_PARTS.A.title, { bookmark: partBookmark('A') })));
+          if (section.id === firstExhibitId) wordSection.blocks.unshift(...(await createReportPartHeading(SBA_REPORT_PARTS.C.title, { bookmark: partBookmark('C') })));
+          pushSection(section.part, wordSection);
         }
-        if (!frontMatterAdded) await addFrontMatter(null);
+        if (!sectionBAdded) await addSectionBOpening();
         const title = fileTitle();
         await exportWordSections(sections, { title, fileName: safeWordFileName(title), qoeBranding: true });
       } catch (error) {
@@ -572,7 +612,7 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [downloadAllIndex === null, report]);
 
-  const cards: SbaSection[] = report ? [{ id: LETTER_ID, title: LETTER_TITLE, tables: [] }, ...report.sections] : [];
+  const cards: SbaSection[] = report ? [{ id: LETTER_ID, part: 'A', title: LETTER_TITLE, tables: [] }, ...report.sections] : [];
   const previewSection = preview ? cards.find((s) => s.id === preview.sectionId) ?? null : null;
   const includedCount = cards.filter((card) => isSectionIncluded(card.id)).length;
 
@@ -655,7 +695,11 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
         </div>
 
         <div style={{ padding: '20px', display: 'grid', gap: '12px', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
-          {cards.map((section) => (
+          {PART_ORDER.flatMap((part) => [
+            <div key={`part-${part}`} style={{ gridColumn: '1 / -1', fontSize: '18px', fontWeight: 800, color: '#0f172a', borderBottom: '2px solid #1F70C1', padding: '6px 0 4px', marginTop: part === 'A' ? 0 : '10px' }}>
+              {SBA_REPORT_PARTS[part].title}
+            </div>,
+            ...cards.filter((card) => card.part === part).map((section) => (
             <div key={section.id} style={{ border: '1px solid #dbe5ef', borderRadius: '12px', padding: '14px 16px', background: '#ffffff', boxShadow: '0 1px 2px rgba(15, 23, 42, 0.05)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                 <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '16px', fontWeight: 800, color: '#1e293b', cursor: 'pointer' }}>
@@ -707,7 +751,8 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
                 </div>
               )}
             </div>
-          ))}
+            )),
+          ])}
         </div>
       </div>
 
