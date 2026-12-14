@@ -1,4 +1,4 @@
-import type { IndustryBriefQuarterlyValue, IndustryBriefSourceRecord } from '@/lib/industry-brief/types';
+import type { IndustryBriefQuarterlyValue, IndustryBriefSourceRecord, IndustryOutlookItem } from '@/lib/industry-brief/types';
 import { emptyAiUsageCounts, recordAiUsage, usageFromResponse } from '@/lib/ai-usage/record';
 import { normalizeIndustrySectorCategory } from '@/lib/performance-analytics/industry-sector-category';
 
@@ -502,8 +502,11 @@ function blsHistory(series: any, unit: string): Array<{ date: string; value: num
 }
 
 export async function collectBlsIndustryBriefSources(context: CompanySourceContext): Promise<IndustryBriefSourceRecord[]> {
+  return collectBlsSeries(blsSeriesForContext(context));
+}
+
+async function collectBlsSeries(seriesDefinitions: BlsSeriesDefinition[]): Promise<IndustryBriefSourceRecord[]> {
   const year = new Date().getUTCFullYear();
-  const seriesDefinitions = blsSeriesForContext(context);
   const response = await retrySource('BLS source scan', 2, () => fetchWithTimeout(
     'https://api.bls.gov/publicAPI/v2/timeseries/data/',
     {
@@ -547,6 +550,48 @@ export async function collectBlsIndustryBriefSources(context: CompanySourceConte
   });
   if (records.length === 0) throw new Error(`BLS source scan returned no observations for ${seriesDefinitions.map((series) => series.seriesId).join(', ')}.`);
   return records;
+}
+
+function needsQuarterlyHistory(item: IndustryOutlookItem): boolean {
+  return (item.provider === 'FRED' || item.provider === 'BLS') && !item.quarterly?.length;
+}
+
+/**
+ * Adds quarterly history, unit and decimals to FRED and BLS signals saved before briefs collected them.
+ * Returns null when every signal already has quarterly history.
+ */
+export async function attachQuarterlySignalHistory(items: IndustryOutlookItem[]): Promise<IndustryOutlookItem[] | null> {
+  const missing = items.filter(needsQuarterlyHistory);
+  if (missing.length === 0) return null;
+  const missingIds = new Set(missing.map((item) => item.id));
+  const fredDefinitions = new Map<string, FredSeriesDefinition>();
+  [...DEFAULT_FRED_SERIES, ...BAKERY_FRED_SERIES, ...FRED_CANDIDATES].forEach((series) => {
+    if (missingIds.has(series.id) && !fredDefinitions.has(series.id)) fredDefinitions.set(series.id, series);
+  });
+  const blsDefinitions = new Map<string, BlsSeriesDefinition>();
+  [...DEFAULT_BLS_SERIES, ...BLS_CANDIDATES].forEach((series) => {
+    if (missingIds.has(series.id) && !blsDefinitions.has(series.id)) blsDefinitions.set(series.id, series);
+  });
+
+  const [fredResults, blsResult] = await Promise.all([
+    fredApiKey()
+      ? Promise.allSettled(Array.from(fredDefinitions.values()).map((series) => collectFredSeries(series)))
+      : Promise.resolve([]),
+    blsDefinitions.size > 0
+      ? collectBlsSeries(Array.from(blsDefinitions.values())).catch(() => [] as IndustryBriefSourceRecord[])
+      : Promise.resolve([] as IndustryBriefSourceRecord[]),
+  ]);
+  const fetched = new Map<string, IndustryBriefSourceRecord>();
+  fredResults.forEach((result) => {
+    if (result.status === 'fulfilled') fetched.set(result.value.id, result.value);
+  });
+  blsResult.forEach((record) => fetched.set(record.id, record));
+  if (fetched.size === 0) return null;
+
+  return items.map((item) => {
+    const record = needsQuarterlyHistory(item) ? fetched.get(item.id) : undefined;
+    return record ? { ...item, unit: record.unit, decimals: record.decimals, quarterly: record.quarterly } : item;
+  });
 }
 
 type PerplexityScanKind = 'product-channel' | 'competitor-opportunity';

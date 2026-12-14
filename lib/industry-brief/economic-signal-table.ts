@@ -82,20 +82,23 @@ export function buildEconomicSignalTable(items: unknown[], quarterCount = 8, max
     .map((item) => (item && typeof item === 'object' ? (item as Record<string, unknown>) : {}))
     .filter((item) => {
       const provider = String(item.provider || '').toLowerCase();
-      return (provider === 'fred' || provider === 'bls') && Array.isArray(item.quarterly) && item.quarterly.length > 0;
+      return provider === 'fred' || provider === 'bls';
     })
     .slice(0, maxRows);
-  if (signals.length === 0) return null;
+  const quarterlyOf = (item: Record<string, unknown>) =>
+    Array.isArray(item.quarterly) ? (item.quarterly as IndustryBriefQuarterlyValue[]) : [];
 
   const latestQuarter = signals
-    .map((item) => (item.quarterly as IndustryBriefQuarterlyValue[]).at(-1)?.quarter || '')
+    .map((item) => quarterlyOf(item).at(-1)?.quarter || '')
+    .filter(Boolean)
     .sort()
-    .at(-1) as string;
+    .at(-1);
+  if (!latestQuarter) return null;
   const quarters = Array.from({ length: quarterCount }, (_, index) => shiftQuarter(latestQuarter, index - (quarterCount - 1)));
 
   let hasPartial = false;
   const rows = signals.map((item): EconomicSignalTableRow => {
-    const quarterly = item.quarterly as IndustryBriefQuarterlyValue[];
+    const quarterly = quarterlyOf(item);
     const unit = String(item.unit || '');
     const decimals = typeof item.decimals === 'number' ? item.decimals : undefined;
     const cells = quarters.map((key) => {
@@ -108,7 +111,7 @@ export function buildEconomicSignalTable(items: unknown[], quarterCount = 8, max
       title: String(item.title || item.category || 'Economic signal'),
       unit: displayUnit(unit),
       source: String(item.provider || ''),
-      latestReading: latestReadingLabel(quarterly),
+      latestReading: latestReadingLabel(quarterly) || String(item.publishedAt || ''),
       cells,
       change: changeLabel(quarterly, unit, decimals),
     };

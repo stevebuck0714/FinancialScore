@@ -3,6 +3,7 @@ import { requireAuth, validateCompanyAccess } from '@/lib/tenant-security';
 import {
   INDUSTRY_BRIEF_DATA_VERSION,
   readCachedIndustryBrief,
+  readCachedIndustryBriefWithSignalHistory,
 } from '@/lib/industry-brief/cache';
 import { enqueueIndustryBriefJob, getIndustryBriefJob } from '@/lib/industry-brief/jobs';
 import { processIndustryBriefJobForCompany } from '@/lib/industry-brief/job-processor';
@@ -39,7 +40,7 @@ export async function GET(request: NextRequest) {
     }
 
     if (!force && !refreshStatus) {
-      const cached = await readCachedIndustryBrief(companyId);
+      const cached = await readCachedIndustryBriefWithSignalHistory(companyId);
       if (cached) return NextResponse.json(cached);
     }
 

@@ -1,5 +1,5 @@
 import { hashCacheParts, readDerivedApiCache, writeDerivedApiCache } from '@/lib/derived-api-cache';
-import { collectIndustryBriefSources } from '@/lib/industry-brief/sources';
+import { attachQuarterlySignalHistory, collectIndustryBriefSources } from '@/lib/industry-brief/sources';
 import type { DailyIndustryBrief, IndustryBriefSourceRecord } from '@/lib/industry-brief/types';
 
 export const INDUSTRY_BRIEF_CACHE_NAMESPACE = 'daily-industry-brief';
@@ -7,7 +7,7 @@ export const INDUSTRY_BRIEF_DATA_VERSION = 'v23-layered-company-context';
 export const INDUSTRY_BRIEF_CACHE_TTL_SECONDS = 36 * 60 * 60;
 
 const SOURCE_CACHE_NAMESPACE = 'daily-industry-brief-sources';
-const SOURCE_DATA_VERSION = 'v14-layered-company-context';
+const SOURCE_DATA_VERSION = 'v15-quarterly-signal-history';
 const SOURCE_CACHE_TTL_SECONDS = 36 * 60 * 60;
 
 export type IndustryBriefSourceContext = {
@@ -48,6 +48,25 @@ export async function readCachedIndustryBrief(companyId: string): Promise<DailyI
     cacheKey: industryBriefCacheKey(companyId),
     dataVersion: INDUSTRY_BRIEF_DATA_VERSION,
   });
+}
+
+/** Reads the cached brief, first adding quarterly signal history to briefs cached before it was collected. */
+export async function readCachedIndustryBriefWithSignalHistory(companyId: string): Promise<DailyIndustryBrief | null> {
+  const brief = await readCachedIndustryBrief(companyId);
+  if (!brief || !Array.isArray(brief.industryOutlook)) return brief;
+  try {
+    const industryOutlook = await attachQuarterlySignalHistory(brief.industryOutlook);
+    if (!industryOutlook) return brief;
+    const updated = { ...brief, industryOutlook };
+    await writeCachedIndustryBrief(companyId, updated);
+    return updated;
+  } catch (error) {
+    console.warn('Daily Industry Brief quarterly signal history backfill failed:', {
+      companyId,
+      error: String(error instanceof Error ? error.message : error).slice(0, 500),
+    });
+    return brief;
+  }
 }
 
 export async function writeCachedIndustryBrief(companyId: string, brief: DailyIndustryBrief): Promise<void> {
