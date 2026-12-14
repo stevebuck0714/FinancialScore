@@ -238,8 +238,8 @@ const EbitdaSaveAllButton = dynamic(
   () => import('./components/valuation/EbitdaAdjustmentsPanel').then((m) => m.EbitdaSaveAllButton),
   { ssr: false },
 );
-const EbitdaAccountList = dynamic(
-  () => import('./components/valuation/EbitdaAdjustmentsPanel').then((m) => m.EbitdaAccountList),
+const EbitdaWorkspace = dynamic(
+  () => import('./components/valuation/EbitdaAccountWorkspace').then((m) => m.EbitdaWorkspace),
   { ssr: false },
 );
 const EbitdaAdjustmentSummary = dynamic(
@@ -25152,7 +25152,12 @@ function FinancialScorePage() {
                 )}
                 {sdeModuleTab === 'ebitda-adjustments' && (
                 <>
-                <EbitdaAdjustmentsProvider companyId={selectedCompanyId || null} onLineItemTotalsChange={setEbitdaLineItemTotals}>
+                <EbitdaAdjustmentsProvider
+                  companyId={selectedCompanyId || null}
+                  onLineItemTotalsChange={setEbitdaLineItemTotals}
+                  onSaveSettings={() => document.getElementById('valuation-save-settings-btn')?.click()}
+                  saveStatus={valuationSaveStatus}
+                >
                 <div style={{ background: 'white', borderRadius: '10px', padding: '16px', marginBottom: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
                     <h2 style={{ fontSize: '20px', fontWeight: '600', color: '#1e293b', margin: 0 }}>
@@ -25164,8 +25169,8 @@ function FinancialScorePage() {
                     />
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr minmax(360px, 1.4fr)', gap: '12px', alignItems: 'start' }}>
-                    <div style={{ gridColumn: 1, gridRow: 3, border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
+                  <EbitdaWorkspace>
+                    <div style={{ order: 5, border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
                       <div style={{ fontSize: '13px', fontWeight: '700', color: '#334155', marginBottom: '8px' }}>EBITDA, Trailing 12 Months</div>
                       {[
                         ['Net Income', formatDollars(ttmNetIncomeAfterTax)],
@@ -25186,7 +25191,7 @@ function FinancialScorePage() {
                       })}
                     </div>
 
-                    <div style={{ gridColumn: 1, gridRow: 1, border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
+                    <div style={{ order: 1, border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
                       <div style={{ fontSize: '13px', fontWeight: '700', color: '#334155', marginBottom: '8px' }}>1. Owner Compensation Adjustment</div>
                       <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '8px' }}>Replace owner pay with market salary.</div>
                       {([
@@ -25332,7 +25337,7 @@ function FinancialScorePage() {
                         );
                       })}
                     </div>
-                    <div style={{ gridColumn: 2, gridRow: 1, border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
+                    <div style={{ order: 2, border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
                       <div style={{ fontSize: '13px', fontWeight: '700', color: '#334155', marginBottom: '6px' }}>2. Personal / Discretionary Expenses</div>
                       {([
                         ['personal travel', effectivePersonalTravel, 'personalTravel'],
@@ -25383,7 +25388,7 @@ function FinancialScorePage() {
                       </div>
                     </div>
 
-                    <div style={{ gridColumn: 2, gridRow: 3, border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
+                    <div style={{ order: 6, border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
                       <div style={{ fontSize: '13px', fontWeight: '700', color: '#334155', marginBottom: '8px' }}>QoE Adjustments</div>
                       {[
                         ['1. Owner Compensation Adjustment', formatDollars(qoeOwnerSalaryAdjustment)],
@@ -25408,7 +25413,7 @@ function FinancialScorePage() {
                       </div>
                     </div>
 
-                    <div style={{ gridColumn: 1, gridRow: 2, border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
+                    <div style={{ order: 3, border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
                       <div style={{ fontSize: '13px', fontWeight: '700', color: '#334155', marginBottom: '6px' }}>3. Non-Recurring Expenses</div>
                       <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '8px' }}>One-time items.</div>
                       {([
@@ -25459,7 +25464,7 @@ function FinancialScorePage() {
                         <span style={{ fontWeight: 700 }}>{formatDollars(nonRecurringExpenseAdj)}</span>
                       </div>
                     </div>
-                    <div style={{ gridColumn: 2, gridRow: 2, border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
+                    <div style={{ order: 4, border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
                       <div style={{ fontSize: '13px', fontWeight: '700', color: '#334155', marginBottom: '6px' }}>4. One-Time Revenue</div>
                       <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '8px' }}>Remove revenue that will not repeat.</div>
                       {([
@@ -25508,8 +25513,7 @@ function FinancialScorePage() {
                         <span style={{ fontWeight: 700 }}>{formatDollars(oneTimeRevenueAdj)}</span>
                       </div>
                     </div>
-                    <EbitdaAccountList />
-                  </div>
+                  </EbitdaWorkspace>
 
                   <div style={{ marginTop: '12px' }}>
                     <EbitdaHelperBar />

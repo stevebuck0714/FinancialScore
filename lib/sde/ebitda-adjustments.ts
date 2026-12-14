@@ -101,6 +101,8 @@ type AccountListEntry = {
   sdeAdjustmentLineItem: string | null;
   /** Signed period activity per `historyMonths` entry; only when `history` is requested. */
   history?: number[];
+  /** Signed period activity per LTM month; income statement accounts only. */
+  ltmMonthly?: number[];
 };
 
 // Lookup tables for classifying mapped accounts into the 5 user-facing
@@ -537,6 +539,7 @@ export async function loadEbitdaAdjustments(
       history: historyCount > 0 && !isBs
         ? historyMonths.map((m) => normalizeNumber(monthMap?.get(m) ?? 0))
         : undefined,
+      ltmMonthly: isBs ? undefined : ltmMonths.map((m) => normalizeNumber(monthMap?.get(m) ?? 0)),
     };
   });
 

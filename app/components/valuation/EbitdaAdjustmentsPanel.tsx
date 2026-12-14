@@ -6,6 +6,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import {
@@ -33,7 +34,7 @@ import QoeAdjustmentSummary from './QoeAdjustmentSummary';
 
 export type SdeBucket = CatalogSdeBucket;
 
-type AdjustmentAccount = {
+export type AdjustmentAccount = {
   mappingId: string;
   accountId: string | null;
   accountCode: string | null;
@@ -49,7 +50,7 @@ type AdjustmentAccount = {
   lineItem?: string | null;
 };
 
-type OwnerAdjustmentMode = 'PERCENT' | 'AMOUNT';
+export type OwnerAdjustmentMode = 'PERCENT' | 'AMOUNT';
 type OwnerModeEdit = { mode: OwnerAdjustmentMode; amount: number | null };
 
 type LineItemDetail = {
@@ -71,7 +72,7 @@ type BucketDetail = {
 
 type AccountCategory = 'Revenue' | 'Expense' | 'Asset' | 'Liability' | 'Equity' | 'Other';
 
-type AccountListEntry = {
+export type AccountListEntry = {
   mappingId: string;
   accountId: string | null;
   accountCode: string | null;
@@ -82,6 +83,7 @@ type AccountListEntry = {
   sdeAdjustmentBucket: SdeBucket | null;
   sdeAdjustmentLineItem: string | null;
   history?: number[];
+  ltmMonthly?: number[];
 };
 
 type EbitdaAdjustmentsApiResponse = {
@@ -176,7 +178,7 @@ export type LineItemAssignmentTotals = Partial<Record<SdeBucket, Record<string, 
 let activeMoneyCurrency = DEFAULT_BASE_CURRENCY;
 let activeMoneyLocale: string | null = null;
 
-const fmtMoney = (n: number): string => {
+export const fmtMoney = (n: number): string => {
   const v = Number(n) || 0;
   return formatMoney(v, { currency: activeMoneyCurrency, locale: activeMoneyLocale, decimals: 0 });
 };
@@ -226,7 +228,23 @@ type ContextValue = {
   setAssignPickerOpen: (b: SdeBucket | null) => void;
   refreshUnassignedMappings: () => Promise<void>;
   handleSave: () => Promise<boolean>;
+  /** Account open in the transaction detail panel. */
+  selectedMappingId: string | null;
+  setSelectedMappingId: (mappingId: string | null) => void;
+  accountSearch: string;
+  setAccountSearch: (search: string) => void;
+  /** Income and expense accounts in the order the account list shows them, after search. */
+  railAccounts: AccountListEntry[];
+  /** Account just assigned; its line item is highlighted briefly. */
+  flashMappingId: string | null;
+  /** True when this account has edits that have not been saved. */
+  isMappingDirty: (mappingId: string) => boolean;
+  /** Same save as the page's Save Changes button: account edits, then valuation settings. */
+  savePage: () => Promise<boolean>;
+  pageSaveStatus: PageSaveStatus;
 };
+
+export type PageSaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
 const Ctx = createContext<ContextValue | null>(null);
 
@@ -257,8 +275,11 @@ export const EbitdaAdjustmentsProvider: React.FC<{
    * duplicating the aggregation logic.
    */
   onLineItemTotalsChange?: (totals: LineItemAssignmentTotals) => void;
+  /** Persists the page's valuation settings; runs after account edits save. */
+  onSaveSettings?: () => void;
+  saveStatus?: PageSaveStatus;
   children: React.ReactNode;
-}> = ({ companyId, onLiveTotalsChange, onLineItemTotalsChange, children }) => {
+}> = ({ companyId, onLiveTotalsChange, onLineItemTotalsChange, onSaveSettings, saveStatus = 'idle', children }) => {
   const money = useCompanyMoneyFormatter(companyId);
   useEffect(() => {
     activeMoneyCurrency = money.currency;
@@ -277,6 +298,15 @@ export const EbitdaAdjustmentsProvider: React.FC<{
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [unassignedMappings, setUnassignedMappings] = useState<ContextValue['unassignedMappings']>(null);
   const [assignPickerOpen, setAssignPickerOpen] = useState<SdeBucket | null>(null);
+  const [selectedMappingId, setSelectedMappingId] = useState<string | null>(null);
+  const [accountSearch, setAccountSearch] = useState('');
+  const [flash, setFlash] = useState<{ mappingId: string; seq: number } | null>(null);
+
+  useEffect(() => {
+    if (!flash) return;
+    const timer = setTimeout(() => setFlash(null), 2500);
+    return () => clearTimeout(timer);
+  }, [flash]);
 
   const applyApi = useCallback((json: EbitdaAdjustmentsApiResponse) => {
     setApi(json);
@@ -388,8 +418,14 @@ export const EbitdaAdjustmentsProvider: React.FC<{
       setBucketEdits((prev) => ({ ...prev, [mappingId]: bucket }));
       setLineItemEdits((prev) => ({ ...prev, [mappingId]: lineItem }));
       setAssignPickerOpen(null);
+      setFlash((prev) => ({ mappingId, seq: (prev?.seq ?? 0) + 1 }));
     },
     [],
+  );
+
+  const railAccounts = useMemo(
+    () => filterRailAccounts(api?.allAccounts ?? [], accountSearch),
+    [api, accountSearch],
   );
 
   const effectiveBucket = useCallback(
@@ -518,6 +554,30 @@ export const EbitdaAdjustmentsProvider: React.FC<{
     }
   }, [companyId, api, ownerPctEdits, ownerModeEdits, noteEdits, bucketEdits, lineItemEdits, refreshApi]);
 
+  const isMappingDirty = useCallback(
+    (mappingId: string) =>
+      [bucketEdits, lineItemEdits, ownerPctEdits, ownerModeEdits, noteEdits].some((edits) =>
+        Object.prototype.hasOwnProperty.call(edits, mappingId),
+      ),
+    [bucketEdits, lineItemEdits, ownerPctEdits, ownerModeEdits, noteEdits],
+  );
+
+  useEffect(() => {
+    if (dirtyCount === 0) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirtyCount]);
+
+  const savePage = useCallback(async () => {
+    if (dirtyCount > 0 && !(await handleSave())) return false;
+    onSaveSettings?.();
+    return true;
+  }, [dirtyCount, handleSave, onSaveSettings]);
+
   const bucketByKey = useMemo(() => {
     const map = new Map<SdeBucket, BucketDetail>();
     for (const b of api?.buckets || []) map.set(b.bucket, b);
@@ -632,6 +692,15 @@ export const EbitdaAdjustmentsProvider: React.FC<{
       setAssignPickerOpen,
       refreshUnassignedMappings,
       handleSave,
+      selectedMappingId,
+      setSelectedMappingId,
+      accountSearch,
+      setAccountSearch,
+      railAccounts,
+      flashMappingId: flash?.mappingId ?? null,
+      isMappingDirty,
+      savePage,
+      pageSaveStatus: saveStatus,
     }),
     [
       api,
@@ -662,6 +731,13 @@ export const EbitdaAdjustmentsProvider: React.FC<{
       effectiveLineItem,
       refreshUnassignedMappings,
       handleSave,
+      selectedMappingId,
+      accountSearch,
+      railAccounts,
+      flash,
+      isMappingDirty,
+      savePage,
+      saveStatus,
     ],
   );
 
@@ -1104,14 +1180,29 @@ function isAccountRailCategory(category: AccountCategory): category is AccountRa
   return category === 'Revenue' || category === 'Expense';
 }
 
-const BUCKET_CHIP_LABELS: Record<SdeBucket, string> = {
+function filterRailAccounts(accounts: AccountListEntry[], search: string): AccountListEntry[] {
+  const q = search.trim().toLowerCase();
+  const matches = (a: AccountListEntry) =>
+    !q ||
+    a.accountName.toLowerCase().includes(q) ||
+    (a.accountCode || '').toLowerCase().includes(q) ||
+    (a.accountId || '').toLowerCase().includes(q) ||
+    (a.targetField || '').toLowerCase().includes(q);
+  const byName = (a: AccountListEntry, b: AccountListEntry) =>
+    a.accountName.localeCompare(b.accountName, undefined, { sensitivity: 'base', numeric: true });
+  return CATEGORY_ORDER.flatMap((cat) =>
+    accounts.filter((a) => (a.category || 'Other') === cat && matches(a)).sort(byName),
+  );
+}
+
+export const BUCKET_CHIP_LABELS: Record<SdeBucket, string> = {
   OWNER_COMP: 'Owner Comp',
   PERSONAL: 'Personal',
   NON_RECURRING: 'Non-Recurring',
   ONE_TIME_REVENUE: 'One-Time Rev',
 };
 
-const BUCKET_CHIP_COLORS: Record<SdeBucket, { bg: string; fg: string }> = {
+export const BUCKET_CHIP_COLORS: Record<SdeBucket, { bg: string; fg: string }> = {
   OWNER_COMP: { bg: '#dbeafe', fg: '#1e40af' },
   PERSONAL: { bg: '#fce7f3', fg: '#9d174d' },
   NON_RECURRING: { bg: '#fef3c7', fg: '#92400e' },
@@ -1120,12 +1211,10 @@ const BUCKET_CHIP_COLORS: Record<SdeBucket, { bg: string; fg: string }> = {
 
 export const EbitdaAccountList: React.FC = () => {
   const ctx = useEbitdaCtx();
-  const [search, setSearch] = useState('');
   const [collapsed, setCollapsed] = useState<Record<AccountRailCategory, boolean>>({
     Revenue: false,
     Expense: false,
   });
-  const [pickerForRow, setPickerForRow] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const handleExport = async () => {
@@ -1143,18 +1232,9 @@ export const EbitdaAccountList: React.FC = () => {
 
   const allAccounts = ctx.api?.allAccounts;
   const accounts = useMemo(() => allAccounts ?? [], [allAccounts]);
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const base = accounts.filter((a) => isAccountRailCategory((a.category || 'Other') as AccountCategory));
-    if (!q) return base;
-    return base.filter(
-      (a) =>
-        a.accountName.toLowerCase().includes(q) ||
-        (a.accountCode || '').toLowerCase().includes(q) ||
-        (a.accountId || '').toLowerCase().includes(q) ||
-        (a.targetField || '').toLowerCase().includes(q),
-    );
-  }, [accounts, search]);
+  const filtered = ctx.railAccounts;
+  const selectedId = ctx.selectedMappingId;
+  const listRef = useRef<HTMLDivElement | null>(null);
 
   const grouped = useMemo(() => {
     const map = new Map<AccountRailCategory, AccountListEntry[]>();
@@ -1166,6 +1246,19 @@ export const EbitdaAccountList: React.FC = () => {
     }
     return map;
   }, [filtered]);
+
+  const selectedCategory = selectedId ? accounts.find((a) => a.mappingId === selectedId)?.category ?? null : null;
+
+  // Keep the selected row visible when it changes from the detail panel's previous/next controls.
+  useEffect(() => {
+    if (!selectedId) return;
+    const frame = requestAnimationFrame(() => {
+      listRef.current
+        ?.querySelector(`[data-mapping-id="${CSS.escape(selectedId)}"]`)
+        ?.scrollIntoView({ block: 'nearest' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [selectedId]);
 
   const totals = useMemo(() => {
     const out: Record<AccountRailCategory, { count: number; total: number }> = {
@@ -1189,13 +1282,12 @@ export const EbitdaAccountList: React.FC = () => {
         border: '1px solid #e2e8f0',
         borderRadius: '8px',
         padding: '10px',
-        gridColumnStart: 3,
-        gridRowStart: 1,
-        gridRowEnd: 'span 3',
         display: 'flex',
         flexDirection: 'column',
         minHeight: 0,
-        maxHeight: '980px',
+        height: '100%',
+        boxSizing: 'border-box',
+        background: 'white',
       }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '6px' }}>
@@ -1224,12 +1316,12 @@ export const EbitdaAccountList: React.FC = () => {
       </div>
       {exportError && <div style={{ fontSize: '10px', color: '#b91c1c', marginBottom: '6px' }}>{exportError}</div>}
       <div style={{ fontSize: '10px', color: '#64748b', marginBottom: '8px' }}>
-        Click a row to assign it to an EBITDA adjustment bucket. Edits queue until you click Save Changes.
+        Click an account to see its transactions and assign it to an adjustment. Edits queue until you click Save Changes.
       </div>
       <input
         type="text"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
+        value={ctx.accountSearch}
+        onChange={(e) => ctx.setAccountSearch(e.target.value)}
         placeholder="Search account name, code, or target field…"
         style={{
           width: '100%',
@@ -1243,6 +1335,7 @@ export const EbitdaAccountList: React.FC = () => {
       />
 
       <div
+        ref={listRef}
         style={{
           flex: 1,
           minHeight: 0,
@@ -1263,7 +1356,7 @@ export const EbitdaAccountList: React.FC = () => {
             const list = grouped.get(cat) ?? [];
             if (list.length === 0) return null;
             const t = totals[cat];
-            const isCollapsed = collapsed[cat];
+            const isCollapsed = collapsed[cat] && selectedCategory !== cat;
             const displayCategory = cat === 'Revenue' ? 'Income' : cat;
             return (
               <div key={cat} style={{ borderBottom: '1px solid #e2e8f0' }}>
@@ -1294,21 +1387,24 @@ export const EbitdaAccountList: React.FC = () => {
                   <div>
                     {list.map((a) => {
                       const eff = ctx.effectiveBucket(a.mappingId, a.sdeAdjustmentBucket);
-                      const isOpen = pickerForRow === a.mappingId;
+                      const isSelected = selectedId === a.mappingId;
                       const dirty =
                         eff !== a.sdeAdjustmentBucket &&
                         Object.prototype.hasOwnProperty.call(ctx.bucketEdits, a.mappingId);
                       return (
                         <div
                           key={a.mappingId}
+                          data-mapping-id={a.mappingId}
                           style={{
-                            padding: '5px 8px',
+                            padding: '5px 8px 5px 5px',
                             borderBottom: '1px dashed #f1f5f9',
-                            background: dirty ? '#fefce8' : 'transparent',
+                            borderLeft: `3px solid ${isSelected ? '#2563eb' : 'transparent'}`,
+                            background: isSelected ? '#eff6ff' : dirty ? '#fefce8' : 'transparent',
                           }}
                         >
                           <button
-                            onClick={() => setPickerForRow(isOpen ? null : a.mappingId)}
+                            onClick={() => ctx.setSelectedMappingId(isSelected ? null : a.mappingId)}
+                            aria-pressed={isSelected}
                             style={{
                               width: '100%',
                               display: 'grid',
@@ -1364,106 +1460,6 @@ export const EbitdaAccountList: React.FC = () => {
                               </span>
                             )}
                           </div>
-                          {isOpen && (
-                            <div
-                              style={{
-                                marginTop: '4px',
-                                padding: '6px',
-                                background: 'white',
-                                border: '1px solid #cbd5e1',
-                                borderRadius: '4px',
-                                display: 'flex',
-                                flexDirection: 'column',
-                                gap: '6px',
-                              }}
-                            >
-                              {SDE_BUCKETS.map((b) => {
-                                const lineItems = SDE_LINE_ITEMS[b];
-                                const effLine = ctx.effectiveLineItem(a.mappingId, a.sdeAdjustmentLineItem);
-                                return (
-                                  <div
-                                    key={b}
-                                    style={{
-                                      borderLeft: `3px solid ${BUCKET_CHIP_COLORS[b].bg}`,
-                                      paddingLeft: '5px',
-                                    }}
-                                  >
-                                    <div
-                                      style={{
-                                        fontSize: '10px',
-                                        fontWeight: 700,
-                                        color: BUCKET_CHIP_COLORS[b].fg,
-                                        textTransform: 'uppercase',
-                                        letterSpacing: '0.04em',
-                                        marginBottom: '2px',
-                                      }}
-                                    >
-                                      {SDE_BUCKET_SHORT_LABELS[b]}
-                                    </div>
-                                    <div
-                                      style={{
-                                        display: 'grid',
-                                        gridTemplateColumns: 'repeat(2, 1fr)',
-                                        gap: '2px',
-                                      }}
-                                    >
-                                      {lineItems.map((li) => {
-                                        const isCurrent = eff === b && effLine === li.key;
-                                        return (
-                                          <button
-                                            key={li.key}
-                                            onClick={() => {
-                                              ctx.handleAssign(a.mappingId, b, li.key);
-                                              setPickerForRow(null);
-                                            }}
-                                            disabled={isCurrent}
-                                            title={`${SDE_BUCKET_SHORT_LABELS[b]} → ${li.label}`}
-                                            style={{
-                                              padding: '2px 5px',
-                                              fontSize: '11px',
-                                              fontWeight: 600,
-                                              color: isCurrent ? '#94a3b8' : BUCKET_CHIP_COLORS[b].fg,
-                                              background: isCurrent ? '#f1f5f9' : BUCKET_CHIP_COLORS[b].bg,
-                                              border: '1px solid #e2e8f0',
-                                              borderRadius: '2px',
-                                              cursor: isCurrent ? 'not-allowed' : 'pointer',
-                                              textAlign: 'left',
-                                              overflow: 'hidden',
-                                              textOverflow: 'ellipsis',
-                                              whiteSpace: 'nowrap',
-                                            }}
-                                          >
-                                            {isCurrent ? '✓ ' : '+ '}{li.label}
-                                          </button>
-                                        );
-                                      })}
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                              {eff && (
-                                <button
-                                  onClick={() => {
-                                    ctx.handleUnassign(a.mappingId);
-                                    setPickerForRow(null);
-                                  }}
-                                  style={{
-                                    padding: '3px 6px',
-                                    fontSize: '10px',
-                                    fontWeight: 600,
-                                    color: '#dc2626',
-                                    background: 'white',
-                                    border: '1px solid #fecaca',
-                                    borderRadius: '3px',
-                                    cursor: 'pointer',
-                                    textAlign: 'left',
-                                  }}
-                                >
-                                  × Unassign from all
-                                </button>
-                              )}
-                            </div>
-                          )}
                         </div>
                       );
                     })}
@@ -1474,6 +1470,65 @@ export const EbitdaAccountList: React.FC = () => {
           })
         )}
       </div>
+    </div>
+  );
+};
+
+/** Bucket → line item buttons for one account; picking one queues the assignment. */
+export const EbitdaAssignmentPicker: React.FC<{ account: AccountListEntry; onPicked?: () => void }> = ({ account, onPicked }) => {
+  const ctx = useEbitdaCtx();
+  const eff = ctx.effectiveBucket(account.mappingId, account.sdeAdjustmentBucket);
+  const effLine = ctx.effectiveLineItem(account.mappingId, account.sdeAdjustmentLineItem);
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '6px' }}>
+      {SDE_BUCKETS.map((b) => (
+        <div key={b} style={{ borderLeft: `3px solid ${BUCKET_CHIP_COLORS[b].bg}`, paddingLeft: '5px' }}>
+          <div
+            style={{
+              fontSize: '10px',
+              fontWeight: 700,
+              color: BUCKET_CHIP_COLORS[b].fg,
+              textTransform: 'uppercase',
+              letterSpacing: '0.04em',
+              marginBottom: '2px',
+            }}
+          >
+            {SDE_BUCKET_SHORT_LABELS[b]}
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+            {SDE_LINE_ITEMS[b].map((li) => {
+              const isCurrent = eff === b && effLine === li.key;
+              return (
+                <button
+                  key={li.key}
+                  onClick={() => {
+                    ctx.handleAssign(account.mappingId, b, li.key);
+                    onPicked?.();
+                  }}
+                  disabled={isCurrent}
+                  title={`${SDE_BUCKET_SHORT_LABELS[b]} → ${li.label}`}
+                  style={{
+                    padding: '2px 5px',
+                    fontSize: '11px',
+                    fontWeight: 600,
+                    color: isCurrent ? '#94a3b8' : BUCKET_CHIP_COLORS[b].fg,
+                    background: isCurrent ? '#f1f5f9' : BUCKET_CHIP_COLORS[b].bg,
+                    border: '1px solid #e2e8f0',
+                    borderRadius: '2px',
+                    cursor: isCurrent ? 'not-allowed' : 'pointer',
+                    textAlign: 'left',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {isCurrent ? '✓ ' : '+ '}{li.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
     </div>
   );
 };
@@ -1592,10 +1647,30 @@ export const EbitdaLineItemAccounts: React.FC<{
 }> = ({ bucket, lineItem, manualAmount, onClearManual, manualMonth, onChangeManualMonth, manualNote, onChangeManualNote }) => {
   const ctx = useEbitdaCtx();
   const accounts = collectLineAccounts(ctx, bucket, lineItem);
+  const [expanded, setExpanded] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const flashId = ctx.flashMappingId;
+  const holdsFlash = Boolean(flashId) && accounts.some((a) => a.mappingId === flashId);
+  const holdsSelection = accounts.some((a) => a.mappingId === ctx.selectedMappingId);
+  const showRows = expanded || holdsFlash || holdsSelection;
+
+  useEffect(() => {
+    if (!holdsFlash || !flashId) return;
+    const frame = requestAnimationFrame(() => {
+      containerRef.current
+        ?.querySelector(`[data-mapping-id="${CSS.escape(flashId)}"]`)
+        ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [holdsFlash, flashId]);
 
   const hasManual = Math.abs(Number(manualAmount) || 0) >= 0.5;
   const ltmMonths = ctx.api?.ltmWindow?.months ?? [];
   if (accounts.length === 0 && !hasManual) return null;
+  const accountsAdjustment = accounts.reduce(
+    (s, a) => s + (a.ltm * (ctx.ownerPctEdits[a.mappingId] ?? a.ownerPercent)) / 100,
+    0,
+  );
 
   const inputStyle: React.CSSProperties = {
     width: '100%',
@@ -1633,6 +1708,7 @@ export const EbitdaLineItemAccounts: React.FC<{
 
   return (
     <div
+      ref={containerRef}
       style={{
         marginTop: '2px',
         marginBottom: '4px',
@@ -1642,6 +1718,33 @@ export const EbitdaLineItemAccounts: React.FC<{
       }}
     >
       {accounts.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setExpanded(!showRows)}
+          aria-expanded={showRows}
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            padding: '1px 0',
+            background: 'transparent',
+            border: 'none',
+            cursor: 'pointer',
+            fontSize: '11px',
+            color: '#64748b',
+            textAlign: 'left',
+          }}
+        >
+          <span>
+            <span style={{ marginRight: '4px' }}>{showRows ? '▾' : '▸'}</span>
+            {accounts.length} account{accounts.length === 1 ? '' : 's'}
+          </span>
+          <span style={{ fontFamily: 'monospace', color: accountsAdjustment >= 0.5 ? '#059669' : '#94a3b8' }}>
+            {fmtMoney(accountsAdjustment)}
+          </span>
+        </button>
+      )}
+      {accounts.length > 0 && showRows && (
         <div style={{ display: 'grid', gridTemplateColumns: rowGrid, gap: '6px', fontSize: '10px', color: '#94a3b8', textAlign: 'right' }}>
           <span />
           <span>LTM</span>
@@ -1700,13 +1803,16 @@ export const EbitdaLineItemAccounts: React.FC<{
           style={noteInputStyle}
         />
       )}
-      {accounts.map((a) => {
+      {showRows && accounts.map((a) => {
         const pct = ctx.ownerPctEdits[a.mappingId] ?? a.ownerPercent;
         const ownerAmt = (a.ltm * pct) / 100;
         const mode = ctx.effectiveOwnerMode(a.mappingId, a.ownerMode);
+        const isSelected = ctx.selectedMappingId === a.mappingId;
+        const isFlashing = flashId === a.mappingId;
         return (
           <React.Fragment key={a.mappingId}>
           <div
+            data-mapping-id={a.mappingId}
             style={{
               display: 'grid',
               gridTemplateColumns: rowGrid,
@@ -1714,14 +1820,29 @@ export const EbitdaLineItemAccounts: React.FC<{
               fontSize: '12px',
               color: '#475569',
               alignItems: 'center',
+              borderRadius: '3px',
+              background: isFlashing ? '#fef08a' : isSelected ? '#eff6ff' : 'transparent',
+              boxShadow: isSelected ? 'inset 3px 0 0 #2563eb' : 'none',
+              transition: 'background 0.6s ease',
             }}
           >
             <span
-              title={`${a.accountCode || a.accountId || ''} ${a.accountName}`}
+              role="button"
+              tabIndex={0}
+              onClick={() => ctx.setSelectedMappingId(a.mappingId)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  ctx.setSelectedMappingId(a.mappingId);
+                }
+              }}
+              title={`Show transactions for ${a.accountCode || a.accountId || ''} ${a.accountName}`}
               style={{
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
+                cursor: 'pointer',
+                paddingLeft: isSelected ? '5px' : 0,
               }}
             >
               <span style={{ color: '#94a3b8', fontFamily: 'monospace', marginRight: '3px' }}>
