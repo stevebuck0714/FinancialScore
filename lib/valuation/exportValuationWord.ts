@@ -106,7 +106,7 @@ function isChartElement(el: Element): boolean {
   return rect.width >= 80 && rect.height >= 40;
 }
 
-/** Images such as logos marked `data-word-natural-size` keep their on-screen size and are left-aligned instead of filling the page width. */
+/** Images such as logos marked `data-word-natural-size` keep their on-screen size and follow the surrounding text alignment instead of filling the page width. */
 function isNaturalSize(el: Element): boolean {
   return el.hasAttribute('data-word-natural-size');
 }
@@ -661,7 +661,7 @@ async function walkElement(el: Element, parentCtx: Ctx): Promise<Block[]> {
     if (run) {
       out.push(
         new D.Paragraph({
-          alignment: isNaturalSize(el) ? D.AlignmentType.LEFT : D.AlignmentType.CENTER,
+          alignment: isNaturalSize(el) ? alignmentFor(D, getComputedStyle(el)) : D.AlignmentType.CENTER,
           spacing: { before: 60, after: 120 },
           ...boxFormatting(ctx),
           children: [run],
@@ -754,6 +754,12 @@ export async function createReportPartHeading(title: string, options: { bookmark
     }),
     ...(options.intro ? [new D.Paragraph({ spacing: { after: 200 }, children: [new D.TextRun({ text: options.intro, size: 22, color: '1E293B' })] })] : []),
   ];
+}
+
+/** An empty paragraph that pushes the content after it down the page, e.g. on a cover page. */
+export async function createVerticalSpace(twipsBefore: number): Promise<Paragraph> {
+  const D = await import('docx');
+  return new D.Paragraph({ spacing: { before: twipsBefore, after: 0 }, children: [] });
 }
 
 export type PrefixedContentsEntry = { text: string; bookmark: string; pagePrefix: string; level: 1 | 2 };
@@ -1009,7 +1015,16 @@ export async function createValuationReportCover(cover: {
   };
 }
 
-async function buildDocument(sections: WordSection[], options: { title: string; qoeBranding?: boolean; creator?: string; updateFieldsOnOpen?: boolean }): Promise<Blob> {
+type WordDocumentOptions = {
+  title: string;
+  qoeBranding?: boolean;
+  creator?: string;
+  updateFieldsOnOpen?: boolean;
+  /** Left-justified footer text, e.g. the SBA loan number; the page number stays at the right margin. */
+  footerLeftText?: string;
+};
+
+async function buildDocument(sections: WordSection[], options: WordDocumentOptions): Promise<Blob> {
   const D = await import('docx');
   const filled = sections.filter((s) => s.blocks.length);
   if (!filled.length) throw new Error('The report had no content to export yet.');
@@ -1073,19 +1088,25 @@ async function buildDocument(sections: WordSection[], options: { title: string; 
         default: new D.Footer({
           children: [
             new D.Paragraph({
-              alignment: D.AlignmentType.RIGHT,
-              children: options.qoeBranding
-                ? [
-                    new D.TextRun({
-                      // A prefixed page number restarts with each part, so a document page total would not match it.
-                      children: section.pageNumberPrefix
-                        ? [`Venturis Financial, LLC/Corelytics   Page ${section.pageNumberPrefix}`, D.PageNumber.CURRENT]
-                        : ['Venturis Financial, LLC/Corelytics   Page ', D.PageNumber.CURRENT, ' of ', D.PageNumber.TOTAL_PAGES],
-                      size: 16,
-                      color: '64748B',
-                    }),
-                  ]
-                : [new D.TextRun({ children: ['Page ', D.PageNumber.CURRENT], size: 16, color: '64748B' })],
+              alignment: options.footerLeftText ? D.AlignmentType.LEFT : D.AlignmentType.RIGHT,
+              tabStops: options.footerLeftText
+                ? [{ type: D.TabStopType.RIGHT, position: (section.orientation === 'landscape' ? 15840 : 12240) - 2 * margin }]
+                : undefined,
+              children: [
+                ...(options.footerLeftText ? [new D.TextRun({ text: options.footerLeftText, size: 16, color: '64748B' }), new D.TextRun({ children: [new D.Tab()] })] : []),
+                ...(options.qoeBranding
+                  ? [
+                      new D.TextRun({
+                        // A prefixed page number restarts with each part, so a document page total would not match it.
+                        children: section.pageNumberPrefix
+                          ? [`Venturis Financial, LLC/Corelytics   Page ${section.pageNumberPrefix}`, D.PageNumber.CURRENT]
+                          : ['Venturis Financial, LLC/Corelytics   Page ', D.PageNumber.CURRENT, ' of ', D.PageNumber.TOTAL_PAGES],
+                        size: 16,
+                        color: '64748B',
+                      }),
+                    ]
+                  : [new D.TextRun({ children: ['Page ', D.PageNumber.CURRENT], size: 16, color: '64748B' })]),
+              ],
             }),
           ],
         }),
@@ -1229,7 +1250,7 @@ export async function createTableOfContentsSection(): Promise<WordSection> {
 /** Combines converted sections into one .docx and downloads it. */
 export async function exportWordSections(
   sections: WordSection[],
-  options: { title: string; fileName: string; qoeBranding?: boolean; creator?: string; updateFieldsOnOpen?: boolean },
+  options: WordDocumentOptions & { fileName: string },
 ): Promise<void> {
   triggerDownload(await buildDocument(sections, options), options.fileName);
 }
@@ -1237,7 +1258,7 @@ export async function exportWordSections(
 /** Lays `root` out at Word page width, converts it to an editable .docx, and downloads it. */
 export async function exportElementToWord(
   root: HTMLElement,
-  options: { title: string; fileName: string; orientation: WordPageOrientation; qoeBranding?: boolean }
+  options: { title: string; fileName: string; orientation: WordPageOrientation; qoeBranding?: boolean; footerLeftText?: string }
 ): Promise<void> {
   await exportWordSections([await elementToWordSection(root, options.orientation)], options);
 }

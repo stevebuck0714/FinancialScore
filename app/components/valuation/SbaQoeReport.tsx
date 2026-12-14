@@ -19,6 +19,7 @@ import {
 import {
   createPrefixedTableOfContents,
   createReportPartHeading,
+  createVerticalSpace,
   elementToWordSection,
   exportElementToWord,
   exportWordSections,
@@ -29,14 +30,16 @@ import {
   type WordPageOrientation,
   type WordSection,
 } from '@/lib/valuation/exportValuationWord';
-import { CorelyticsLogo } from './CorelyticsLogo';
 import { SbaQoeFigure } from './SbaQoeFigure';
+import { CorelyticsLogo } from './CorelyticsLogo';
 import SbaQualityPages from './SbaQualityPages';
 
 const LETTER_ID = 'sba-letter';
 const LETTER_TITLE = 'Transmittal Letter – QoE and Cash Proof';
-const INTRO_ID = 'sba-intro';
-const PORTRAIT_SECTIONS = new Set([LETTER_ID, INTRO_ID, 'sba-purpose', 'sba-1', 'sba-mda', 'sba-quality']);
+const COVER_ID = 'sba-cover';
+const COVER_TITLE = 'Cover Page';
+const COVER_REPORT_NAME = 'SBA Quality of Earnings Report with Cash Proof';
+const PORTRAIT_SECTIONS = new Set([LETTER_ID, COVER_ID, 'sba-purpose', 'sba-1', 'sba-mda', 'sba-quality']);
 const PART_ORDER: SbaReportPart[] = ['A', 'B', 'C'];
 const orientationFor = (sectionId: string): WordPageOrientation => (PORTRAIT_SECTIONS.has(sectionId) ? 'portrait' : 'landscape');
 const OPEN_CELL = /^(Open|Pending|Not provided|Not tracked)\b/;
@@ -229,7 +232,6 @@ async function waitForSectionReady(root: HTMLElement): Promise<void> {
 }
 
 function SectionView({ section, selections, showTitle, context }: { section: SbaSection; selections: Record<string, boolean>; showTitle: boolean; context: SectionContext }) {
-  const isIntro = section.id === INTRO_ID;
   const tables = section.tables.filter((table) => selections[table.id] !== false);
   const figures = (section.figures ?? []).filter((figure) => selections[figure.id] !== false);
   const hasContent = tables.length > 0 || figures.length > 0 || !!section.qualityPages;
@@ -274,8 +276,7 @@ function SectionView({ section, selections, showTitle, context }: { section: Sba
   );
   return (
     <div style={{ fontFamily: 'Arial, sans-serif', color: '#1e293b', background: '#fff', padding: '8px 12px' }}>
-      {isIntro && <CorelyticsLogo />}
-      {(showTitle || isIntro) && (
+      {showTitle && (
         <h2 style={{ fontSize: '20px', fontWeight: 700, color: '#0f172a', borderBottom: '2px solid #1F70C1', padding: '0 0 4px', margin: '0 0 14px' }}>
           {section.title}
         </h2>
@@ -350,9 +351,7 @@ function LetterView({ letter }: { letter: SbaTransmittalLetter }) {
   return (
     <div style={letterPage}>
       <section data-report-section={LETTER_TITLE}>
-        <div className="valuation-rich-print-hide" style={{ fontSize: '20px', fontWeight: 700, color: '#0f172a', borderBottom: '2px solid #1F70C1', padding: '0 0 4px', margin: '0 0 10px' }}>
-          {LETTER_TITLE}
-        </div>
+        <CorelyticsLogo />
         <LetterP>{letter.date}</LetterP>
         <div style={{ margin: '0 0 8px' }}>
           <div>{letter.addressee}</div>
@@ -406,10 +405,36 @@ function LetterView({ letter }: { letter: SbaTransmittalLetter }) {
           express an opinion or any other form of assurance on them. This report is intended solely for the use of {letter.addressee} in
           connection with the proposed transaction and should not be used for any other purpose.
         </LetterP>
+        <LetterP>
+          This report provides a narrative explanation of the evidence, procedures and calculations used to arrive at the adjusted
+          earnings metric, together with our observations. Sufficient information is provided to permit the intended users to understand
+          the data, reasoning and analyses underlying the adjusted earnings metric.
+        </LetterP>
         <LetterP>Sincerely,</LetterP>
         <LetterP style={{ margin: '24px 0 0' }}>{letter.signer}</LetterP>
         <LetterP>Corelytics</LetterP>
       </section>
+    </div>
+  );
+}
+
+const loanNumberFooter = (report: SbaQoeReportModel) => (report.cover.sbaLoanNumber ? `SBA Loan Number: ${report.cover.sbaLoanNumber}` : undefined);
+
+function CoverView({ preparedFor, sbaLoanNumber, date }: { preparedFor: string; sbaLoanNumber: string; date: string }) {
+  const line: CSSProperties = { fontSize: '16px', color: '#334155', margin: '0 0 8px' };
+  return (
+    <div style={{ ...letterPage, padding: '290px 32px 24px', textAlign: 'center' }}>
+      <div style={{ display: 'flex', justifyContent: 'center' }}>
+        <CorelyticsLogo />
+      </div>
+      <div style={{ fontSize: '32px', fontWeight: 800, color: '#0f172a', margin: '16px 0 20px' }}>{COVER_REPORT_NAME}</div>
+      <p style={line}>
+        <strong>Prepared for:</strong> {preparedFor || '—'}
+      </p>
+      <p style={line}>
+        <strong>SBA Loan Number:</strong> {sbaLoanNumber || '—'}
+      </p>
+      <p style={line}>{date}</p>
     </div>
   );
 }
@@ -471,7 +496,12 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
 
   useEffect(() => {
     if (!preview || preview.mode === 'view' || !report) return;
-    const section = preview.sectionId === LETTER_ID ? { id: LETTER_ID, title: LETTER_TITLE } : report.sections.find((s) => s.id === preview.sectionId);
+    const section =
+      preview.sectionId === LETTER_ID
+        ? { id: LETTER_ID, title: LETTER_TITLE }
+        : preview.sectionId === COVER_ID
+          ? { id: COVER_ID, title: COVER_TITLE }
+          : report.sections.find((s) => s.id === preview.sectionId);
     let cancelled = false;
     const timer = window.setTimeout(async () => {
       if (cancelled || !cardRef.current || !section) return;
@@ -484,7 +514,7 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
       }
       try {
         const title = fileTitle(section.title);
-        await exportElementToWord(cardRef.current, { title, fileName: safeWordFileName(title), orientation: orientationFor(section.id), qoeBranding: true });
+        await exportElementToWord(cardRef.current, { title, fileName: safeWordFileName(title), orientation: orientationFor(section.id), qoeBranding: true, footerLeftText: loanNumberFooter(report) });
       } catch (error) {
         console.error('Failed to export SBA QoE section to Word:', error);
         alert('Unable to export this section to Word. Please try again.');
@@ -515,7 +545,7 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
 
   const startDownloadAll = () => {
     if (exportingId || !report) return;
-    if (![LETTER_ID, ...report.sections.map((s) => s.id)].some(isSectionIncluded)) {
+    if (![LETTER_ID, COVER_ID, ...report.sections.map((s) => s.id)].some(isSectionIncluded)) {
       alert('Select at least one section to download.');
       return;
     }
@@ -542,11 +572,17 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
         };
 
         const letterElement = isSectionIncluded(LETTER_ID) ? root.querySelector<HTMLElement>(`[data-sba-section="${LETTER_ID}"]`) : null;
-        if (letterElement) pushSection('A', await elementToWordSection(letterElement, orientationFor(LETTER_ID), { heading: LETTER_TITLE }));
+        if (letterElement) pushSection('A', await elementToWordSection(letterElement, orientationFor(LETTER_ID), { heading: LETTER_TITLE, hideHeading: true }));
+        const coverElement = isSectionIncluded(COVER_ID) ? root.querySelector<HTMLElement>(`[data-sba-section="${COVER_ID}"]`) : null;
+        if (coverElement) {
+          const coverSection = await elementToWordSection(coverElement, orientationFor(COVER_ID), { heading: COVER_TITLE, hideHeading: true });
+          coverSection.blocks.splice(1, 0, await createVerticalSpace(4300));
+          pushSection('A', coverSection);
+        }
 
         // Section B opens with its title, its table of contents and the Engagement Summary.
         const partBookmark = (part: SbaReportPart) => wordBookmarkName(`part_${part}`);
-        const firstOfPart = (part: SbaReportPart) => included.find((s) => s.part === part && s.id !== INTRO_ID)?.id;
+        const firstOfPart = (part: SbaReportPart) => included.find((s) => s.part === part)?.id;
         const firstExhibitId = firstOfPart('C');
         const contents: PrefixedContentsEntry[] = [
           { text: SBA_REPORT_PARTS.B.title, bookmark: partBookmark('B'), pagePrefix: 'B', level: 1 },
@@ -581,10 +617,8 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
           }
           const element = root.querySelector<HTMLElement>(`[data-sba-section="${section.id}"]`);
           if (!element) continue;
-          // The Introduction renders its own title under the logo.
           const wordSection = await elementToWordSection(element, orientationFor(section.id), {
             heading: section.title,
-            hideHeading: section.id === INTRO_ID,
             bookmark: wordBookmarkName(section.id),
           });
           if (section.id === firstOverviewId) wordSection.blocks.unshift(...(await createReportPartHeading(SBA_REPORT_PARTS.A.title, { bookmark: partBookmark('A') })));
@@ -593,7 +627,7 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
         }
         if (!sectionBAdded) await addSectionBOpening();
         const title = fileTitle();
-        await exportWordSections(sections, { title, fileName: safeWordFileName(title), qoeBranding: true });
+        await exportWordSections(sections, { title, fileName: safeWordFileName(title), qoeBranding: true, footerLeftText: loanNumberFooter(report) });
       } catch (error) {
         console.error('Failed to export the SBA QoE report to Word:', error);
         alert('Unable to export the SBA QoE report to Word. Please try again.');
@@ -612,7 +646,9 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [downloadAllIndex === null, report]);
 
-  const cards: SbaSection[] = report ? [{ id: LETTER_ID, part: 'A', title: LETTER_TITLE, tables: [] }, ...report.sections] : [];
+  const cards: SbaSection[] = report
+    ? [{ id: LETTER_ID, part: 'A', title: LETTER_TITLE, tables: [] }, { id: COVER_ID, part: 'A', title: COVER_TITLE, tables: [] }, ...report.sections]
+    : [];
   const previewSection = preview ? cards.find((s) => s.id === preview.sectionId) ?? null : null;
   const includedCount = cards.filter((card) => isSectionIncluded(card.id)).length;
 
@@ -793,6 +829,8 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
             </div>
             {previewSection.id === LETTER_ID && report ? (
               <LetterView letter={report.letter} />
+            ) : previewSection.id === COVER_ID && report ? (
+              <CoverView preparedFor={report.cover.preparedFor || report.letter.addressee} sbaLoanNumber={report.cover.sbaLoanNumber} date={report.cover.reportDate} />
             ) : (
               <SectionView section={previewSection} selections={selections} showTitle context={sectionContext} />
             )}
@@ -808,6 +846,11 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
           {isSectionIncluded(LETTER_ID) && (
             <div data-sba-section={LETTER_ID}>
               <LetterView letter={report.letter} />
+            </div>
+          )}
+          {isSectionIncluded(COVER_ID) && (
+            <div data-sba-section={COVER_ID}>
+              <CoverView preparedFor={report.cover.preparedFor || report.letter.addressee} sbaLoanNumber={report.cover.sbaLoanNumber} date={report.cover.reportDate} />
             </div>
           )}
           {report.sections.filter((section) => isSectionIncluded(section.id)).map((section) => (

@@ -2253,16 +2253,6 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
   })();
   const para = (text: string): BusinessOverviewNarrativeSegment => ({ type: 'paragraph', text });
   const transactionText = tracker?.transactionType || tracker?.engagementType;
-  const introduction: SbaNarrative[] = [
-    {
-      heading: '',
-      segments: [
-        para(
-          'This report provides a narrative explanation of the evidence, procedures and calculations used to arrive at the adjusted earnings metric, together with our observations. Sufficient information is provided to permit the intended users to understand the data, reasoning and analyses underlying the adjusted earnings metric.',
-        ),
-      ],
-    },
-  ];
   const purposeNarrative: SbaNarrative[] = [
     {
       heading: '',
@@ -3174,7 +3164,6 @@ export function buildSbaQoeReport(input: SbaQoeReportInput): SbaQoeReport {
     letter,
     periods: periods.map((p) => ({ key: p.key, label: p.label })),
     sections: numberFigures([
-      { id: 'sba-intro', part: 'A', title: 'Introduction', narrative: introduction, tables: [] },
       { id: 'sba-2', part: 'A', title: 'Credit summary', tables: [creditSummary], discussion: { title: discussionOf(creditSummary), paragraphs: creditDiscussion } },
       {
         id: 'sba-4',
