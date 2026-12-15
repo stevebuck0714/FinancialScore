@@ -73,6 +73,7 @@ const lineLabels: Record<string, string> = {
   autoLeases: 'Auto leases',
   mealsEntertainment: 'Meals & entertainment',
   clubDues: 'Club dues',
+  rentToMarket: 'Rent adjusted to market',
   personalOther: 'Other personal expense',
   legalSettlements: 'Legal settlements',
   majorRepairs: 'Major repairs',
@@ -96,6 +97,7 @@ const lineItemTargetFields: Record<string, string> = {
   autoLeases: 'autoTravel',
   mealsEntertainment: 'mealsEntertainment',
   clubDues: 'otherExpense',
+  rentToMarket: 'rent',
   personalOther: 'otherExpense',
   legalSettlements: 'professionalFees',
   majorRepairs: 'otherExpense',
@@ -111,7 +113,7 @@ const lineItemTargetFields: Record<string, string> = {
 
 const lineItemKeysByBucket: Record<SdeBucket, string[]> = {
   OWNER_COMP: ['ownerSalary', 'ownersDraw', 'marketReplacementSalary', 'ownerCompOther'],
-  PERSONAL: ['personalTravel', 'familyPayroll', 'autoLeases', 'mealsEntertainment', 'clubDues', 'personalOther'],
+  PERSONAL: ['personalTravel', 'familyPayroll', 'autoLeases', 'mealsEntertainment', 'clubDues', 'rentToMarket', 'personalOther'],
   NON_RECURRING: ['legalSettlements', 'majorRepairs', 'consulting', 'erpInstall', 'relocation', 'nonRecurringOther'],
   ONE_TIME_REVENUE: ['assetSales', 'insuranceProceeds', 'oneTimeContract', 'oneTimeRevenueOther'],
 };

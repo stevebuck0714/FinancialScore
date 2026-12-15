@@ -272,6 +272,7 @@ import toast, { Toaster } from 'react-hot-toast';
 import { formatMoney, formatMoneyCompact, formatSignedMoney } from '@/lib/format/currency';
 import { resolveDisplayCurrency } from '@/lib/constants/currencies';
 import PageCurrencyBadge from './components/PageCurrencyBadge';
+import DollarInput from './components/valuation/DollarInput';
 
 // Constants (now imported from ./constants)
 
@@ -4010,6 +4011,8 @@ function FinancialScorePage() {
     autoLeases?: number;
     mealsEntertainment?: number;
     clubDues?: number;
+    /** Signed: positive adds back above-market rent, negative deducts for below-market rent. */
+    rentToMarket?: number;
     personalOther?: number;
     legalSettlements?: number;
     majorRepairs?: number;
@@ -23677,6 +23680,7 @@ function FinancialScorePage() {
                     const effectiveAutoLeases = (ebitdaLineItemTotals.PERSONAL?.autoLeases ?? 0) + (sdeManualInputs.autoLeases ?? autoLeases);
                     const effectiveMealsEntertainment = (ebitdaLineItemTotals.PERSONAL?.mealsEntertainment ?? 0) + (sdeManualInputs.mealsEntertainment ?? mealsAndEntertainmentAdj);
                     const effectiveClubDues = (ebitdaLineItemTotals.PERSONAL?.clubDues ?? 0) + (sdeManualInputs.clubDues ?? clubDues);
+                    const effectiveRentToMarket = (ebitdaLineItemTotals.PERSONAL?.rentToMarket ?? 0) + (sdeManualInputs.rentToMarket ?? 0);
                     const effectivePersonalOther = (ebitdaLineItemTotals.PERSONAL?.personalOther ?? 0) + (sdeManualInputs.personalOther ?? 0);
                     const personalDiscretionaryAdj =
                       effectivePersonalTravel +
@@ -23684,6 +23688,7 @@ function FinancialScorePage() {
                       effectiveAutoLeases +
                       effectiveMealsEntertainment +
                       effectiveClubDues +
+                      effectiveRentToMarket +
                       effectivePersonalOther;
 
                     const assetSales = sumTtmByKeywords(['assetsale', 'gainonsale'], ['revenue']);
@@ -24201,9 +24206,10 @@ function FinancialScorePage() {
             };
 
             const parseInputDollars = (raw: string): number => {
-              const cleaned = raw.replace(/[^0-9-]/g, '');
-              if (!cleaned || cleaned === '-') return 0;
-              return Math.round(Number(cleaned) || 0);
+              const digits = raw.replace(/[^0-9]/g, '');
+              if (!digits) return 0;
+              const negative = /^\s*\(|-/.test(raw);
+              return Math.round(Number(digits) || 0) * (negative ? -1 : 1);
             };
 
             // SDE analysis values (TTM from active company's monthly master data)
@@ -24259,6 +24265,7 @@ function FinancialScorePage() {
             const effectiveAutoLeases = (ebitdaLineItemTotals.PERSONAL?.autoLeases ?? 0) + (sdeManualInputs.autoLeases ?? autoLeases);
             const effectiveMealsEntertainment = (ebitdaLineItemTotals.PERSONAL?.mealsEntertainment ?? 0) + (sdeManualInputs.mealsEntertainment ?? mealsAndEntertainmentAdj);
             const effectiveClubDues = (ebitdaLineItemTotals.PERSONAL?.clubDues ?? 0) + (sdeManualInputs.clubDues ?? clubDues);
+            const effectiveRentToMarket = (ebitdaLineItemTotals.PERSONAL?.rentToMarket ?? 0) + (sdeManualInputs.rentToMarket ?? 0);
             const effectivePersonalOther = (ebitdaLineItemTotals.PERSONAL?.personalOther ?? 0) + (sdeManualInputs.personalOther ?? 0);
             const personalDiscretionaryAdj =
               effectivePersonalTravel +
@@ -24266,6 +24273,7 @@ function FinancialScorePage() {
               effectiveAutoLeases +
               effectiveMealsEntertainment +
               effectiveClubDues +
+              effectiveRentToMarket +
               effectivePersonalOther;
 
             const assetSales = sumTtmByKeywords(['assetsale', 'gainonsale'], ['revenue']);
@@ -25345,17 +25353,18 @@ function FinancialScorePage() {
                         ['auto leases', effectiveAutoLeases, 'autoLeases'],
                         ['meals & entertainment', effectiveMealsEntertainment, 'mealsEntertainment'],
                         ['club dues', effectiveClubDues, 'clubDues'],
+                        ['rent to market', effectiveRentToMarket, 'rentToMarket'],
                         ['Other', effectivePersonalOther, 'personalOther'],
                       ] as Array<[string, any, string]>).map(([label, value, key]) => (
                         <React.Fragment key={String(label)}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px', color: '#475569', padding: '3px 0' }}>
                             <span>{label}</span>
-                            <input
-                              type="text"
-                              inputMode="numeric"
-                              value={formatInputDollars(Number(value) || 0)}
-                              onChange={(e) => {
-                                const parsed = parseInputDollars(e.target.value);
+                            <DollarInput
+                              value={Number(value) || 0}
+                              format={formatInputDollars}
+                              parse={parseInputDollars}
+                              title={key === 'rentToMarket' ? 'Rent paid minus market rent. Enter a negative amount when rent is below market.' : undefined}
+                              onValueChange={(parsed) => {
                                 const assignedAmount = ebitdaLineItemTotals.PERSONAL?.[String(key)] ?? 0;
                                 setSdeManualInputs((prev) => ({ ...prev, [String(key)]: parsed - assignedAmount }));
                               }}
@@ -25366,10 +25375,16 @@ function FinancialScorePage() {
                                 border: '1px solid #cbd5e1',
                                 borderRadius: '4px',
                                 fontSize: '12px',
-                                fontWeight: 600
+                                fontWeight: 600,
+                                color: Number(value) < 0 ? '#dc2626' : undefined,
                               }}
                             />
                           </div>
+                          {key === 'rentToMarket' && (
+                            <div style={{ fontSize: '11px', color: '#64748b', padding: '0 0 3px' }}>
+                              Rent paid minus market rent. Negative when rent is below market (lowers SDE).
+                            </div>
+                          )}
                           <EbitdaLineItemAccounts
                             bucket="PERSONAL"
                             lineItem={String(key)}
@@ -25730,6 +25745,7 @@ function FinancialScorePage() {
                         autoLeases: effectiveAutoLeases,
                         mealsEntertainment: effectiveMealsEntertainment,
                         clubDues: effectiveClubDues,
+                        rentToMarket: effectiveRentToMarket,
                         personalOther: effectivePersonalOther,
                       },
                       NON_RECURRING: {

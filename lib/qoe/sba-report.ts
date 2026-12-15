@@ -718,6 +718,11 @@ const ADJUSTMENT_COPY: Record<string, AdjustmentCopy> = {
     why: 'The memberships serve the owner personally and would not be continued by a buyer.',
     prompt: 'List the memberships and confirm they have no business purpose.',
   },
+  rentToMarket: {
+    what: 'the difference between rent paid and market rent',
+    why: 'The premises are leased from the owner or a related party at a rate that differs from market, so rent is restated to what a buyer would pay an unrelated landlord.',
+    prompt: 'Provide the lease, the related-party relationship and the source of the market rent (broker opinion of value or appraisal).',
+  },
   legalSettlements: {
     what: 'legal settlement and related costs',
     why: 'The settlement resolved a specific matter that is not expected to recur.',

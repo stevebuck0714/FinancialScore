@@ -45,6 +45,7 @@ export const SDE_LINE_ITEMS: Record<SdeBucket, AdjustmentLineItem[]> = {
     { key: 'autoLeases', label: 'auto leases' },
     { key: 'mealsEntertainment', label: 'meals & entertainment' },
     { key: 'clubDues', label: 'club dues' },
+    { key: 'rentToMarket', label: 'rent to market' },
     { key: 'personalOther', label: 'Other' },
   ],
   NON_RECURRING: [

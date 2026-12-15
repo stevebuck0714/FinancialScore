@@ -164,6 +164,7 @@ export function buildSdeValuationPreviewModel(params: {
   const effectiveAutoLeases = assigned('PERSONAL', 'autoLeases') + (sdeManualInputs.autoLeases ?? autoLeases);
   const effectiveMealsEntertainment = assigned('PERSONAL', 'mealsEntertainment') + (sdeManualInputs.mealsEntertainment ?? mealsAndEntertainmentAdj);
   const effectiveClubDues = assigned('PERSONAL', 'clubDues') + (sdeManualInputs.clubDues ?? clubDues);
+  const effectiveRentToMarket = assigned('PERSONAL', 'rentToMarket') + (sdeManualInputs.rentToMarket ?? 0);
   const effectivePersonalOther = assigned('PERSONAL', 'personalOther') + (sdeManualInputs.personalOther ?? 0);
   const personalDiscretionaryAdj =
     effectivePersonalTravel +
@@ -171,6 +172,7 @@ export function buildSdeValuationPreviewModel(params: {
     effectiveAutoLeases +
     effectiveMealsEntertainment +
     effectiveClubDues +
+    effectiveRentToMarket +
     effectivePersonalOther;
 
   const assetSales = sumTtmByKeywords(['assetsale', 'gainonsale'], ['revenue']);
@@ -205,6 +207,7 @@ export function buildSdeValuationPreviewModel(params: {
     { label: 'auto leases', value: effectiveAutoLeases },
     { label: 'meals & entertainment', value: effectiveMealsEntertainment },
     { label: 'club dues', value: effectiveClubDues },
+    { label: 'rent to market', value: effectiveRentToMarket },
     { label: 'Other', value: effectivePersonalOther },
   ];
   const nonRecurringRows = [
@@ -343,6 +346,7 @@ export function buildSdeValuationPreviewModel(params: {
         autoLeases: effectiveAutoLeases,
         mealsEntertainment: effectiveMealsEntertainment,
         clubDues: effectiveClubDues,
+        rentToMarket: effectiveRentToMarket,
         personalOther: effectivePersonalOther,
       },
       NON_RECURRING: {

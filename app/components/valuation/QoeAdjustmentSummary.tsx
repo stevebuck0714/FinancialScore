@@ -46,18 +46,21 @@ function AccountSentence({
   );
 }
 
+/** A line's effect on earnings: positive raises them. Signed lines (rent to market) can be negative. */
+const earningsEffect = (line: QoeSummaryLine, amount: number) => (line.effect === 'add' ? amount : -amount);
+
 function OtherSentence({ other, line, fmt }: { other: QoeSummaryOtherEntry; line: QoeSummaryLine; fmt: (n: number) => string }) {
-  const verb = line.effect === 'add' ? 'added back' : 'deducted';
+  const verb = earningsEffect(line, other.amount) >= 0 ? 'added back' : 'deducted';
   return (
     <div style={{ fontSize: '12px', color: '#334155', lineHeight: 1.55, padding: '4px 0 4px 12px' }}>
       {other.source === 'manual' ? (
         <>
-          <strong style={{ color: '#0f172a' }}>Manual entry</strong> — <strong>{fmt(other.amount)}</strong> {verb}, not tied to a
+          <strong style={{ color: '#0f172a' }}>Manual entry</strong> — <strong>{fmt(Math.abs(other.amount))}</strong> {verb}, not tied to a
           specific account{other.month ? `, posted in ${formatMonthShort(other.month)}` : ''}.
         </>
       ) : (
         <>
-          <strong style={{ color: '#0f172a' }}>Detected from account names</strong> — <strong>{fmt(other.amount)}</strong> {verb}{' '}
+          <strong style={{ color: '#0f172a' }}>Detected from account names</strong> — <strong>{fmt(Math.abs(other.amount))}</strong> {verb}{' '}
           from accounts whose names match this item.
         </>
       )}
@@ -93,8 +96,8 @@ export default function QoeAdjustmentSummary({
               <div key={line.key} style={{ marginTop: '6px', breakInside: 'avoid' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', fontWeight: 700, color: '#334155' }}>
                   <span>{capitalize(line.label)}</span>
-                  <span style={{ color: line.effect === 'add' ? '#059669' : '#dc2626' }}>
-                    {line.effect === 'add' ? '+' : '−'}
+                  <span style={{ color: earningsEffect(line, line.total) >= 0 ? '#059669' : '#dc2626' }}>
+                    {earningsEffect(line, line.total) >= 0 ? '+' : '−'}
                     {fmt(Math.abs(line.total))}
                   </span>
                 </div>
