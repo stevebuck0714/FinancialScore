@@ -21,7 +21,7 @@ type StatusFilter = TransactionExceptionStatus | 'ALL';
 const pill = (c: { bg: string; fg: string; border: string }) => ({
   padding: '1px 8px',
   borderRadius: '999px',
-  fontSize: '11px',
+  fontSize: '13px',
   fontWeight: 700,
   background: c.bg,
   color: c.fg,
@@ -101,7 +101,7 @@ export default function CashProofTransactionMatchCard({
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
         <div>
           <div style={cardTitleStyle}>Book-to-Bank Matching</div>
-          <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px', lineHeight: 1.5 }}>
+          <div style={{ fontSize: '14px', color: '#475569', marginTop: '2px', lineHeight: 1.5 }}>
             Matched {formatEstDateTime(match.runAt)}. {match.totals.matchedBankLines.toLocaleString()} of{' '}
             {match.totals.bankLines.toLocaleString()} bank transactions matched to the books
             {matchedPct !== null ? ` (${matchedPct.toFixed(1)}% of bank dollars)` : ''}. Line-level bank data covers{' '}
@@ -118,7 +118,7 @@ export default function CashProofTransactionMatchCard({
               {SEVERITY_LABELS[s]} {openBySeverity.get(s)}
             </span>
           ))}
-          {open.length === 0 && <span style={{ fontSize: '12px', color: '#047857', fontWeight: 600 }}>No open exceptions</span>}
+          {open.length === 0 && <span style={{ fontSize: '14px', color: '#047857', fontWeight: 600 }}>No open exceptions</span>}
         </div>
       </div>
 
@@ -154,7 +154,7 @@ export default function CashProofTransactionMatchCard({
       )}
 
       <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginTop: '12px' }}>
-        <div style={{ fontSize: '13px', fontWeight: 600, color: '#1e293b', marginRight: '4px' }}>Transaction Exceptions</div>
+        <div style={{ fontSize: '15px', fontWeight: 600, color: '#1e293b', marginRight: '4px' }}>Transaction Exceptions</div>
         <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as StatusFilter)} style={{ ...inputStyle, width: 150 }}>
           {(['OPEN', 'CLEARED', 'AUTO_RESOLVED'] as const).map((s) => (
             <option key={s} value={s}>
@@ -181,7 +181,7 @@ export default function CashProofTransactionMatchCard({
               </option>
             ))}
         </select>
-        <label style={{ fontSize: '12px', color: '#475569', display: 'flex', alignItems: 'center', gap: '4px' }}>
+        <label style={{ fontSize: '14px', color: '#475569', display: 'flex', alignItems: 'center', gap: '4px' }}>
           From
           <select
             value={fromMonth}
@@ -198,7 +198,7 @@ export default function CashProofTransactionMatchCard({
             ))}
           </select>
         </label>
-        <label style={{ fontSize: '12px', color: '#475569', display: 'flex', alignItems: 'center', gap: '4px' }}>
+        <label style={{ fontSize: '14px', color: '#475569', display: 'flex', alignItems: 'center', gap: '4px' }}>
           To
           <select
             value={toMonth}
@@ -257,7 +257,7 @@ export default function CashProofTransactionMatchCard({
       </div>
 
       {rows.length === 0 ? (
-        <div style={{ fontSize: '12px', color: '#64748b', padding: '10px 0' }}>No exceptions match these filters.</div>
+        <div style={{ fontSize: '14px', color: '#64748b', padding: '10px 0' }}>No exceptions match these filters.</div>
       ) : (
         <div style={{ overflow: 'auto', maxHeight: 480, border: '1px solid #e2e8f0', borderRadius: '8px', marginTop: '8px' }}>
           <table style={{ borderCollapse: 'separate', borderSpacing: 0, width: '100%' }}>
@@ -303,7 +303,7 @@ export default function CashProofTransactionMatchCard({
                     </td>
                   )}
                   <td style={{ ...tdStyle, textAlign: 'center' }}>
-                    <span style={{ ...pill(SEVERITY_COLORS[e.severity]), fontSize: '10px', padding: '1px 6px' }}>{SEVERITY_LABELS[e.severity]}</span>
+                    <span style={{ ...pill(SEVERITY_COLORS[e.severity]), fontSize: '12px', padding: '1px 6px' }}>{SEVERITY_LABELS[e.severity]}</span>
                   </td>
                   <td style={{ ...tdStyle, textAlign: 'left' }}>{TRANSACTION_EXCEPTION_TYPES[e.type]?.label || e.type}</td>
                   <td style={{ ...tdStyle, textAlign: 'left' }}>{accountName(e.bankAccountId)}</td>
@@ -312,7 +312,7 @@ export default function CashProofTransactionMatchCard({
                       <button
                         onClick={() => onView({ accountId: e.bankAccountId!, month: e.month! })}
                         title="View this account-month's transactions"
-                        style={{ background: 'none', border: 'none', padding: 0, color: '#2751d0', cursor: 'pointer', fontSize: '12px' }}
+                        style={{ background: 'none', border: 'none', padding: 0, color: '#2751d0', cursor: 'pointer', fontSize: '14px' }}
                       >
                         {e.type === 'TOTALS_MISMATCH' || e.type === 'BANK_FEES_INTEREST' || e.type === 'RECON_CONFLICT'
                           ? formatMonthLabel(e.month)
@@ -353,7 +353,7 @@ export default function CashProofTransactionMatchCard({
                       <span style={{ whiteSpace: 'normal' }}>{e.status === 'CLEARED' ? e.resolutionNote : 'Open'}</span>
                     )}
                     {e.status === 'CLEARED' && e.resolvedAt && (
-                      <div style={{ fontSize: '10px', color: '#64748b', marginTop: '2px' }}>Cleared {formatEstDateTime(e.resolvedAt)}</div>
+                      <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>Cleared {formatEstDateTime(e.resolvedAt)}</div>
                     )}
                   </td>
                 </tr>

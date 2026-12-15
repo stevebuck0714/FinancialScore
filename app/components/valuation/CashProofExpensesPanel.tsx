@@ -14,7 +14,7 @@ type Money = (value: number | null | undefined) => string;
 type Run = (label: string, body: Record<string, unknown>) => Promise<boolean>;
 
 const sectionHeading: CSSProperties = cardTitleStyle;
-const subHeading: CSSProperties = { ...cardTitleStyle, fontSize: '13px', marginBottom: '6px' };
+const subHeading: CSSProperties = { ...cardTitleStyle, fontSize: '15px', marginBottom: '6px' };
 const emptyAdjustment = { month: '', bankAccountId: '', category: '' as ExpenseAdjustmentCategory | '', amount: '', description: '' };
 
 export default function CashProofExpensesPanel({
@@ -59,7 +59,7 @@ export default function CashProofExpensesPanel({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
           <div>
             <div style={sectionHeading}>Disbursements to Expenses</div>
-            <p style={{ fontSize: '12px', color: '#475569', margin: '6px 0 0', lineHeight: 1.5, maxWidth: 820 }}>
+            <p style={{ fontSize: '14px', color: '#475569', margin: '6px 0 0', lineHeight: 1.5, maxWidth: 820 }}>
               Do the payments out of the bank support the costs in the books? Cash paid out each month is opening cash plus
               deposits less closing cash. Payments that are not operating costs (transfers between company accounts, loan
               payments, owner draws, asset purchases, taxes) are removed in Non-Operating Payments and Adjustments below. A
@@ -67,7 +67,7 @@ export default function CashProofExpensesPanel({
               {recon.tolerancePct}% of reported cost of goods sold plus operating expenses (excluding interest and
               depreciation). Reported costs well below the payments suggest missing or understated expenses.
             </p>
-            <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', marginTop: '8px', fontSize: '12px', color: '#334155' }}>
+            <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', marginTop: '8px', fontSize: '14px', color: '#334155' }}>
               {recon.periods.map((p) => (
                 <span key={p.key} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                   <strong>{p.label}</strong>
@@ -83,12 +83,12 @@ export default function CashProofExpensesPanel({
               ))}
             </div>
           </div>
-          <div style={{ fontSize: '11px', color: '#64748b', whiteSpace: 'nowrap' }}>
+          <div style={{ fontSize: '13px', color: '#64748b', whiteSpace: 'nowrap' }}>
             Tolerance {recon.tolerancePct}% of reported costs per fiscal year.
           </div>
         </div>
 
-        <div style={{ ...sectionHeading, fontSize: '13px', marginTop: '14px', marginBottom: '8px' }}>Cash Paid Out by Month</div>
+        <div style={{ ...sectionHeading, fontSize: '15px', marginTop: '14px', marginBottom: '8px' }}>Cash Paid Out by Month</div>
         <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '8px' }}>
           <table style={{ borderCollapse: 'separate', borderSpacing: 0, width: '100%' }}>
             <thead>
@@ -140,7 +140,7 @@ export default function CashProofExpensesPanel({
             </tbody>
           </table>
         </div>
-        <div style={{ fontSize: '11px', color: '#64748b', marginTop: '8px' }}>
+        <div style={{ fontSize: '14px', color: '#475569', marginTop: '8px', lineHeight: 1.5 }}>
           Deposits are the statement figures entered in Deposits to Revenue. Opening and closing cash are the book balances in
           Month-End Book Cash by Account; the balance before the first month is estimated from the balance sheet. An asterisk
           marks a month with statements still missing. Monthly differences are usually timing; the fiscal year totals below are
@@ -150,7 +150,7 @@ export default function CashProofExpensesPanel({
 
       <div style={cardStyle}>
         <div style={sectionHeading}>Non-Operating Payments and Adjustments</div>
-        <p style={{ fontSize: '12px', color: '#475569', margin: '6px 0 10px', lineHeight: 1.5, maxWidth: 820 }}>
+        <p style={{ fontSize: '14px', color: '#475569', margin: '6px 0 10px', lineHeight: 1.5, maxWidth: 820 }}>
           {data.bookPayments.supported
             ? 'Every payment out of these accounts is traced in the books to the account it was posted against. Transfers between company accounts, loan payments, owner draws, asset purchases, income and sales tax, and refunds are removed automatically. Enter by hand anything the books do not show, such as business costs paid from a personal card.'
             : 'These books do not show the other side of each payment, so non-operating payments are entered by hand: transfers between company accounts, loan payments, owner draws, asset purchases, income and sales tax, and refunds. Also add business costs paid from outside the tested accounts.'}
@@ -176,7 +176,7 @@ export default function CashProofExpensesPanel({
         <div style={subHeading}>Entered by Hand</div>
         {canEdit && (
           <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: '10px' }}>
-            <label style={{ fontSize: '11px', color: '#475569', width: 120 }}>
+            <label style={{ fontSize: '13px', color: '#475569', width: 120 }}>
               Month
               <select
                 value={adjustment.month}
@@ -191,7 +191,7 @@ export default function CashProofExpensesPanel({
                 ))}
               </select>
             </label>
-            <label style={{ fontSize: '11px', color: '#475569', width: 200 }}>
+            <label style={{ fontSize: '13px', color: '#475569', width: 200 }}>
               Account
               <select
                 value={adjustment.bankAccountId}
@@ -206,7 +206,7 @@ export default function CashProofExpensesPanel({
                 ))}
               </select>
             </label>
-            <label style={{ fontSize: '11px', color: '#475569', width: 300 }}>
+            <label style={{ fontSize: '13px', color: '#475569', width: 300 }}>
               Category
               <select
                 value={adjustment.category}
@@ -223,7 +223,7 @@ export default function CashProofExpensesPanel({
                 ))}
               </select>
             </label>
-            <label style={{ fontSize: '11px', color: '#475569', width: 120 }}>
+            <label style={{ fontSize: '13px', color: '#475569', width: 120 }}>
               Amount
               <input
                 value={adjustment.amount}
@@ -232,7 +232,7 @@ export default function CashProofExpensesPanel({
                 style={{ ...inputStyle, marginTop: '4px', textAlign: 'right' }}
               />
             </label>
-            <label style={{ fontSize: '11px', color: '#475569', flex: 1, minWidth: 180 }}>
+            <label style={{ fontSize: '13px', color: '#475569', flex: 1, minWidth: 180 }}>
               Description
               <input
                 value={adjustment.description}
@@ -258,7 +258,7 @@ export default function CashProofExpensesPanel({
           </div>
         )}
         {data.expenseAdjustments.length === 0 ? (
-          <div style={{ fontSize: '12px', color: '#64748b' }}>Nothing entered by hand.</div>
+          <div style={{ fontSize: '14px', color: '#64748b' }}>Nothing entered by hand.</div>
         ) : (
           <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '8px' }}>
             <table style={{ borderCollapse: 'separate', borderSpacing: 0, width: '100%' }}>
@@ -363,7 +363,7 @@ export default function CashProofExpensesPanel({
                   <td key={p.key} style={tdStyle}>
                     <RevenueStatusBadge status={p.status} />
                     {p.missingDeposits > 0 && (
-                      <div style={{ fontSize: '10px', color: '#64748b', marginTop: '2px' }}>{p.missingDeposits} statement(s) missing</div>
+                      <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>{p.missingDeposits} statement(s) missing</div>
                     )}
                   </td>
                 ))}
@@ -371,7 +371,7 @@ export default function CashProofExpensesPanel({
             </tbody>
           </table>
         </div>
-        <div style={{ fontSize: '11px', color: '#64748b', marginTop: '8px' }}>
+        <div style={{ fontSize: '14px', color: '#475569', marginTop: '8px', lineHeight: 1.5 }}>
           A fiscal year reconciles when the difference is within {recon.tolerancePct}% of reported costs. A larger difference
           needs a written explanation before the cash proof can be locked. A negative difference means the books show less cost
           than the bank payments support.
@@ -383,7 +383,7 @@ export default function CashProofExpensesPanel({
               const draft = noteDrafts[p.key] ?? p.note ?? '';
               return (
                 <div key={p.key} style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px 12px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: 600, color: '#1e293b' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: 600, color: '#1e293b' }}>
                     {p.label} <RevenueStatusBadge status={p.status} />
                     <span style={{ fontWeight: 400, color: '#64748b' }}>
                       {p.difference === null

@@ -40,10 +40,10 @@ export default function CashProofStatementScanCard({
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
         <div>
           <div style={{ ...cardTitleStyle, cursor: 'pointer', userSelect: 'none' }} onClick={() => setExpanded(!expanded)}>
-            <span style={{ color: '#64748b', fontSize: '14px', marginRight: '6px' }}>{expanded ? '▾' : '▸'}</span>
+            <span style={{ color: '#64748b', fontSize: '16px', marginRight: '6px' }}>{expanded ? '▾' : '▸'}</span>
             Statement Reading
           </div>
-          <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
+          <div style={{ fontSize: '14px', color: '#475569', marginTop: '2px', lineHeight: 1.5 }}>
             {scan.results.length} file{scan.results.length === 1 ? '' : 's'} read {formatEstDateTime(scan.scannedAt)}.{' '}
             {attention > 0 ? `${attention} need${attention === 1 ? 's' : ''} attention.` : 'Nothing needs attention.'} Figures already
             entered are never overwritten.
@@ -56,7 +56,7 @@ export default function CashProofStatementScanCard({
               style={{
                 padding: '1px 8px',
                 borderRadius: '999px',
-                fontSize: '11px',
+                fontSize: '13px',
                 fontWeight: 700,
                 background: SCAN_STATUS[s].colors.bg,
                 color: SCAN_STATUS[s].colors.fg,
@@ -111,7 +111,7 @@ export default function CashProofStatementScanCard({
                       style={{
                         padding: '1px 6px',
                         borderRadius: '999px',
-                        fontSize: '10px',
+                        fontSize: '12px',
                         fontWeight: 700,
                         background: SCAN_STATUS[r.status].colors.bg,
                         color: SCAN_STATUS[r.status].colors.fg,

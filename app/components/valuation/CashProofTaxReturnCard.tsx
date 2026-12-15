@@ -38,7 +38,7 @@ function Badge({ colors, label }: { colors: { bg: string; fg: string; border: st
         display: 'inline-block',
         padding: '1px 6px',
         borderRadius: '999px',
-        fontSize: '10px',
+        fontSize: '12px',
         fontWeight: 700,
         background: colors.bg,
         color: colors.fg,
@@ -77,34 +77,44 @@ export default function CashProofTaxReturnCard({
   const amountCell = (y: TaxReturnComparison, field: AmountField, topBorder: boolean) => {
     const value = y.entry?.[field] ?? null;
     const isEditing = editing?.key === y.key && editing.field === field;
+    const shown = value === null ? '' : value.toLocaleString('en-US', { maximumFractionDigits: 2 });
     return (
       <td
         key={y.key}
-        onDoubleClick={() => canEdit && setEditing({ key: y.key, field, value: value === null ? '' : String(value) })}
-        title={canEdit ? 'Double-click to enter the figure from the return.' : undefined}
         style={{
           ...tdStyle,
-          cursor: canEdit ? 'text' : 'default',
           color: value === null ? '#94a3b8' : tdStyle.color,
           borderTop: topBorder ? '2px solid #e2e8f0' : undefined,
         }}
       >
-        {isEditing ? (
+        {canEdit ? (
           <input
-            autoFocus
-            value={editing.value}
-            onChange={(e) => setEditing({ ...editing, value: e.target.value })}
+            inputMode="decimal"
+            placeholder="Enter amount"
+            disabled={!!busy && !isEditing}
+            value={isEditing ? editing.value : shown}
+            onFocus={() => setEditing({ key: y.key, field, value: value === null ? '' : String(value) })}
+            onChange={(e) => setEditing({ key: y.key, field, value: e.target.value })}
             onKeyDown={(e) => {
-              if (e.key === 'Escape') setEditing(null);
+              if (e.key === 'Escape') {
+                setEditing(null);
+                (e.target as HTMLInputElement).blur();
+              }
               if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
             }}
             onBlur={async () => {
+              if (!isEditing) return;
               const next = editing.value.trim();
               setEditing(null);
               if (next === (value === null ? '' : String(value))) return;
               await save(y.key, { [field]: next === '' ? null : next });
             }}
-            style={{ ...inputStyle, width: 120, textAlign: 'right' }}
+            style={{
+              ...inputStyle,
+              width: 150,
+              textAlign: 'right',
+              fontStyle: value !== null && y.entry?.source === 'entered' && !isEditing ? 'italic' : undefined,
+            }}
           />
         ) : value === null ? (
           '—'
@@ -133,7 +143,7 @@ export default function CashProofTaxReturnCard({
             value={y.entry?.form || ''}
             disabled={!!busy}
             onChange={(e) => save(y.key, { form: e.target.value || null })}
-            style={{ ...inputStyle, padding: '3px 6px', fontSize: '11px' }}
+            style={{ ...inputStyle, padding: '3px 6px', fontSize: '13px' }}
           >
             <option value="">Select…</option>
             {TAX_RETURN_FORM_ORDER.map((f) => (
@@ -157,7 +167,7 @@ export default function CashProofTaxReturnCard({
             disabled={!!busy}
             title="Cash-basis returns are compared with customer receipts from the bank; accrual-basis returns with book revenue"
             onChange={(e) => save(y.key, { basis: e.target.value })}
-            style={{ ...inputStyle, padding: '3px 6px', fontSize: '11px' }}
+            style={{ ...inputStyle, padding: '3px 6px', fontSize: '13px' }}
           >
             {Object.entries(TAX_RETURN_BASIS_LABELS).map(([value, label]) => (
               <option key={value} value={value}>
@@ -196,7 +206,7 @@ export default function CashProofTaxReturnCard({
         <>
           <Badge colors={TAX_RETURN_STATUS_COLORS[y.status]} label={TAX_RETURN_STATUS_LABELS[y.status]} />
           {y.status === 'INCOMPLETE' && (
-            <div style={{ fontSize: '10px', color: '#64748b', marginTop: '4px', maxWidth: 220, whiteSpace: 'normal', lineHeight: 1.4 }}>
+            <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px', maxWidth: 220, whiteSpace: 'normal', lineHeight: 1.4 }}>
               {y.comparedTo === 'DEPOSITS'
                 ? `${y.missingDeposits} statement${y.missingDeposits === 1 ? '' : 's'} in ${y.label} still missing deposits. Enter them in Deposits to Revenue, or set the method to Accrual if the return was filed on the accrual basis.`
                 : `No revenue in the books for ${y.label}. Refresh Book Balances, or set the method to Cash if the return was filed on the cash basis.`}
@@ -215,7 +225,7 @@ export default function CashProofTaxReturnCard({
               value={docId}
               disabled={!!busy}
               onChange={(e) => save(y.key, { dataRoomDocumentId: e.target.value || null })}
-              style={{ ...inputStyle, padding: '3px 6px', fontSize: '11px', maxWidth: 200 }}
+              style={{ ...inputStyle, padding: '3px 6px', fontSize: '13px', maxWidth: 200 }}
             >
               <option value="">No file linked</option>
               {data.taxReturnDocuments.map((d) => (
@@ -273,20 +283,20 @@ export default function CashProofTaxReturnCard({
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
         <div>
           <div style={sectionHeading}>Tax Return Revenue</div>
-          <p style={{ fontSize: '12px', color: '#475569', margin: '6px 0 0', lineHeight: 1.5 }}>
+          <p style={{ fontSize: '14px', color: '#475569', margin: '6px 0 0', lineHeight: 1.5 }}>
             Gross receipts from each fiscal year&apos;s business income tax return, compared with revenue in the books and
             with customer receipts from the bank. Read Tax Returns fills in the figures from returns in the Data Room{' '}
             <strong>Tax</strong> folder. Cash-basis returns are tested against bank deposits; accrual-basis returns against
             the books.
           </p>
         </div>
-        <div style={{ fontSize: '11px', color: '#64748b', whiteSpace: 'nowrap' }}>
+        <div style={{ fontSize: '13px', color: '#64748b', whiteSpace: 'nowrap' }}>
           Tolerance {tolerancePct}% of tax return revenue per fiscal year.
         </div>
       </div>
 
       {years.length === 0 ? (
-        <div style={{ fontSize: '12px', color: '#64748b', marginTop: '10px' }}>
+        <div style={{ fontSize: '14px', color: '#64748b', marginTop: '10px' }}>
           The review period has no complete fiscal year to compare with a tax return.
         </div>
       ) : (
@@ -337,8 +347,9 @@ export default function CashProofTaxReturnCard({
           </table>
         </div>
       )}
-      <div style={{ fontSize: '11px', color: '#64748b', marginTop: '8px' }}>
-        Double-click a gross receipts or returns cell to enter it by hand (shown in italics). A fiscal year reconciles when
+      <div style={{ fontSize: '14px', color: '#475569', marginTop: '8px', lineHeight: 1.5 }}>
+        Type gross receipts and returns and allowances from page 1 of the return into each year&apos;s boxes; figures entered by
+        hand show in italics. A fiscal year reconciles when
         the tested difference is within {tolerancePct}% of tax return revenue. A larger difference needs a written explanation
         before the cash proof can be locked; a year with no return entered does not block locking but prints as not provided.
       </div>
@@ -351,7 +362,7 @@ export default function CashProofTaxReturnCard({
             const variancePct = y.comparedTo === 'DEPOSITS' ? y.depositsVariancePct : y.bookVariancePct;
             return (
               <div key={y.key} style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px 12px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: 600, color: '#1e293b' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: 600, color: '#1e293b' }}>
                   {y.label} <Badge colors={TAX_RETURN_STATUS_COLORS[y.status]} label={TAX_RETURN_STATUS_LABELS[y.status]} />
                   <span style={{ fontWeight: 400, color: '#64748b' }}>
                     {difference === null
@@ -397,8 +408,8 @@ export default function CashProofTaxReturnCard({
         <div style={{ marginTop: '14px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
             <div>
-              <div style={{ ...sectionHeading, fontSize: '13px' }}>Tax Return Reading</div>
-              <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
+              <div style={{ ...sectionHeading, fontSize: '15px' }}>Tax Return Reading</div>
+              <div style={{ fontSize: '14px', color: '#475569', marginTop: '2px', lineHeight: 1.5 }}>
                 {scan.results.length} file{scan.results.length === 1 ? '' : 's'} read {formatEstDateTime(scan.scannedAt)}.{' '}
                 {attention > 0 ? `${attention} need${attention === 1 ? 's' : ''} attention.` : 'Nothing needs attention.'} Figures
                 already entered are never overwritten. Change a year&apos;s form in the Form row above; to read a year again, press

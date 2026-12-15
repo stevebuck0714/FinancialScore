@@ -29,7 +29,7 @@ export function RevenueStatusBadge({ status }: { status: RevenueReconciliationPe
         display: 'inline-block',
         padding: '1px 6px',
         borderRadius: '999px',
-        fontSize: '10px',
+        fontSize: '12px',
         fontWeight: 700,
         background: c.bg,
         color: c.fg,
@@ -42,8 +42,8 @@ export function RevenueStatusBadge({ status }: { status: RevenueReconciliationPe
 }
 
 const sectionHeading: CSSProperties = cardTitleStyle;
-const subHeading: CSSProperties = { ...cardTitleStyle, fontSize: '13px', marginBottom: '6px' };
-const linkButton: CSSProperties = { background: 'none', border: 'none', padding: 0, color: '#2751d0', cursor: 'pointer', fontSize: '12px' };
+const subHeading: CSSProperties = { ...cardTitleStyle, fontSize: '15px', marginBottom: '6px' };
+const linkButton: CSSProperties = { background: 'none', border: 'none', padding: 0, color: '#2751d0', cursor: 'pointer', fontSize: '14px' };
 const shortDate = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}/${iso.slice(0, 4)}`;
 
 type AutoAdjustment = Omit<CashProofResponse['bookDeposits']['adjustments'][number], 'category'> & { category: string };
@@ -67,7 +67,7 @@ export function AutoAdjustmentsTable({
   money: Money;
 }) {
   const [openKey, setOpenKey] = useState<string | null>(null);
-  if (adjustments.length === 0) return <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '12px' }}>{emptyText}</div>;
+  if (adjustments.length === 0) return <div style={{ fontSize: '14px', color: '#64748b', marginBottom: '12px' }}>{emptyText}</div>;
   return (
     <div style={{ overflow: 'auto', maxHeight: 420, border: '1px solid #e2e8f0', borderRadius: '8px', marginBottom: '14px' }}>
       <table style={{ borderCollapse: 'separate', borderSpacing: 0, width: '100%' }}>
@@ -192,13 +192,13 @@ export default function CashProofDepositsPanel({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
           <div>
             <div style={sectionHeading}>Deposits to Revenue</div>
-            <p style={{ fontSize: '12px', color: '#475569', margin: '6px 0 0', lineHeight: 1.5, maxWidth: 820 }}>
+            <p style={{ fontSize: '14px', color: '#475569', margin: '6px 0 0', lineHeight: 1.5, maxWidth: 820 }}>
               Do the bank deposits support the revenue in the books? Each account&apos;s monthly deposits come from its statements.
               Deposits that are not customer payments (transfers between company accounts, loans, owner money) are removed in
               Non-Revenue Deposits and Adjustments below. A fiscal year passes when the remaining customer receipts, adjusted for
               receivables, are within {recon.tolerancePct}% of reported revenue.
             </p>
-            <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', marginTop: '8px', fontSize: '12px', color: '#334155' }}>
+            <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', marginTop: '8px', fontSize: '14px', color: '#334155' }}>
               {recon.periods.map((p) => (
                 <span key={p.key} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                   <strong>{p.label}</strong>
@@ -214,15 +214,15 @@ export default function CashProofDepositsPanel({
               ))}
             </div>
           </div>
-          <div style={{ fontSize: '11px', color: '#64748b', whiteSpace: 'nowrap' }}>
+          <div style={{ fontSize: '13px', color: '#64748b', whiteSpace: 'nowrap' }}>
             Tolerance {recon.tolerancePct}% of reported revenue per fiscal year.
             {data.summary.depositMonthsMissing > 0 ? ` ${data.summary.depositMonthsMissing} statement(s) still missing deposits.` : ''}
           </div>
         </div>
 
-        <div style={{ ...sectionHeading, fontSize: '13px', marginTop: '14px', marginBottom: '8px' }}>Statement Deposits by Account</div>
+        <div style={{ ...sectionHeading, fontSize: '15px', marginTop: '14px', marginBottom: '8px' }}>Statement Deposits by Account</div>
         {accounts.length === 0 ? (
-          <div style={{ fontSize: '12px', color: '#64748b' }}>No bank accounts are included in the cash proof.</div>
+          <div style={{ fontSize: '14px', color: '#64748b' }}>No bank accounts are included in the cash proof.</div>
         ) : (
           <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '8px' }}>
             <table style={{ borderCollapse: 'separate', borderSpacing: 0, width: '100%' }}>
@@ -244,13 +244,13 @@ export default function CashProofDepositsPanel({
                         {account.accountName}
                       </div>
                       {Object.keys(account.deposits).length === 0 && (
-                        <div style={{ fontSize: '10px', fontWeight: 400, color: '#b45309', whiteSpace: 'normal', marginTop: '2px' }}>
+                        <div style={{ fontSize: '12px', fontWeight: 400, color: '#b45309', whiteSpace: 'normal', marginTop: '2px' }}>
                           {account.accountLast4
                             ? `No statement figures for x${account.accountLast4} yet.`
                             : 'No bank statements for this account. If it is cash on hand, exclude it in Month-End Book Cash by Account.'}
                         </div>
                       )}
-                      <div style={{ fontSize: '10px', fontWeight: 400, color: '#64748b', marginTop: '4px' }}>Deposits in this account are:</div>
+                      <div style={{ fontSize: '12px', fontWeight: 400, color: '#64748b', marginTop: '4px' }}>Deposits in this account are:</div>
                       <select
                         value={account.depositsCategory || ''}
                         disabled={!canEdit || !!busy}
@@ -263,7 +263,7 @@ export default function CashProofDepositsPanel({
                             depositsCategory: e.target.value || null,
                           })
                         }
-                        style={{ ...inputStyle, marginTop: '2px', padding: '3px 6px', fontSize: '11px', fontWeight: 400 }}
+                        style={{ ...inputStyle, marginTop: '2px', padding: '3px 6px', fontSize: '13px', fontWeight: 400 }}
                       >
                         <option value="">Customer receipts (remove exceptions below)</option>
                         {NON_REVENUE_CATEGORIES.map((c) => (
@@ -376,7 +376,7 @@ export default function CashProofDepositsPanel({
             </table>
           </div>
         )}
-        <div style={{ fontSize: '11px', color: '#64748b', marginTop: '8px' }}>
+        <div style={{ fontSize: '14px', color: '#475569', marginTop: '8px', lineHeight: 1.5 }}>
           Blue cells are sampled months. Double-click any other month to enter total deposits from its statement. Accounts
           set to &quot;All non-revenue&quot; have every deposit removed automatically, with no adjustment rows needed. An asterisk
           marks a month with statements still missing. Monthly differences are usually timing; the fiscal year totals below are
@@ -386,7 +386,7 @@ export default function CashProofDepositsPanel({
 
       <div style={cardStyle}>
         <div style={sectionHeading}>Non-Revenue Deposits and Adjustments</div>
-        <p style={{ fontSize: '12px', color: '#475569', margin: '6px 0 10px', lineHeight: 1.5, maxWidth: 820 }}>
+        <p style={{ fontSize: '14px', color: '#475569', margin: '6px 0 10px', lineHeight: 1.5, maxWidth: 820 }}>
           {data.bookDeposits.supported
             ? 'Every deposit into these accounts is traced in the books to the account it was posted against. Transfers between company accounts, loans, owner money, sales tax, and other non-revenue deposits are removed automatically, and card fees netted from deposits are added back. Months the books do not cover are read from the bank transactions instead. Enter something by hand only when neither shows it, such as cash sales kept in the safe.'
             : 'These books do not show the other side of each deposit, so deposits are read from the bank transactions. A deposit that matches a withdrawal from another company account, loan money, bank interest, and refunds are removed automatically; owner money and unusually large deposits are listed under Suggested for you to confirm. Enter by hand what the bank cannot show: card fees netted from deposits, sales tax, client funds, and customer receipts that never reached the tested accounts.'}
@@ -421,7 +421,7 @@ export default function CashProofDepositsPanel({
         {data.bankDeposits.suggestions.length > 0 && (
           <>
             <div style={subHeading}>Suggested from Bank Transactions</div>
-            <div style={{ fontSize: '12px', color: '#475569', marginBottom: '6px' }}>
+            <div style={{ fontSize: '14px', color: '#475569', marginBottom: '6px' }}>
               These may not be customer payments. Nothing changes until you add one; it is then listed under Entered by Hand.
             </div>
             <div style={{ overflow: 'auto', maxHeight: 360, border: '1px solid #e2e8f0', borderRadius: '8px', marginBottom: '14px' }}>
@@ -502,7 +502,7 @@ export default function CashProofDepositsPanel({
         <div style={subHeading}>Entered by Hand</div>
         {canEdit && (
           <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: '10px' }}>
-            <label style={{ fontSize: '11px', color: '#475569', width: 120 }}>
+            <label style={{ fontSize: '13px', color: '#475569', width: 120 }}>
               Month
               <select
                 value={adjustment.month}
@@ -517,7 +517,7 @@ export default function CashProofDepositsPanel({
                 ))}
               </select>
             </label>
-            <label style={{ fontSize: '11px', color: '#475569', width: 200 }}>
+            <label style={{ fontSize: '13px', color: '#475569', width: 200 }}>
               Account
               <select
                 value={adjustment.bankAccountId}
@@ -532,7 +532,7 @@ export default function CashProofDepositsPanel({
                 ))}
               </select>
             </label>
-            <label style={{ fontSize: '11px', color: '#475569', width: 300 }}>
+            <label style={{ fontSize: '13px', color: '#475569', width: 300 }}>
               Category
               <select
                 value={adjustment.category}
@@ -549,7 +549,7 @@ export default function CashProofDepositsPanel({
                 ))}
               </select>
             </label>
-            <label style={{ fontSize: '11px', color: '#475569', width: 120 }}>
+            <label style={{ fontSize: '13px', color: '#475569', width: 120 }}>
               Amount
               <input
                 value={adjustment.amount}
@@ -558,7 +558,7 @@ export default function CashProofDepositsPanel({
                 style={{ ...inputStyle, marginTop: '4px', textAlign: 'right' }}
               />
             </label>
-            <label style={{ fontSize: '11px', color: '#475569', flex: 1, minWidth: 180 }}>
+            <label style={{ fontSize: '13px', color: '#475569', flex: 1, minWidth: 180 }}>
               Description
               <input
                 value={adjustment.description}
@@ -584,7 +584,7 @@ export default function CashProofDepositsPanel({
           </div>
         )}
         {data.revenueAdjustments.length === 0 ? (
-          <div style={{ fontSize: '12px', color: '#64748b' }}>Nothing entered by hand.</div>
+          <div style={{ fontSize: '14px', color: '#64748b' }}>Nothing entered by hand.</div>
         ) : (
           <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '8px' }}>
             <table style={{ borderCollapse: 'separate', borderSpacing: 0, width: '100%' }}>
@@ -689,7 +689,7 @@ export default function CashProofDepositsPanel({
                   <td key={p.key} style={tdStyle}>
                     <RevenueStatusBadge status={p.status} />
                     {p.missingDeposits > 0 && (
-                      <div style={{ fontSize: '10px', color: '#64748b', marginTop: '2px' }}>{p.missingDeposits} statement(s) missing</div>
+                      <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>{p.missingDeposits} statement(s) missing</div>
                     )}
                   </td>
                 ))}
@@ -697,7 +697,7 @@ export default function CashProofDepositsPanel({
             </tbody>
           </table>
         </div>
-        <div style={{ fontSize: '11px', color: '#64748b', marginTop: '8px' }}>
+        <div style={{ fontSize: '14px', color: '#475569', marginTop: '8px', lineHeight: 1.5 }}>
           A fiscal year reconciles when the difference is within {recon.tolerancePct}% of reported revenue. A larger difference
           needs a written explanation before the cash proof can be locked.
         </div>
@@ -708,7 +708,7 @@ export default function CashProofDepositsPanel({
               const draft = noteDrafts[p.key] ?? p.note ?? '';
               return (
                 <div key={p.key} style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px 12px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: 600, color: '#1e293b' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: 600, color: '#1e293b' }}>
                     {p.label} <RevenueStatusBadge status={p.status} />
                     <span style={{ fontWeight: 400, color: '#64748b' }}>
                       {p.difference === null

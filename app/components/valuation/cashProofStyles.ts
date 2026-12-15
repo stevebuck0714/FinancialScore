@@ -13,7 +13,7 @@ export const cardTitleStyle: CSSProperties = { fontSize: '21px', fontWeight: 600
 export const buttonStyle = (variant: 'primary' | 'secondary' = 'secondary', disabled = false): CSSProperties => ({
   padding: '7px 12px',
   borderRadius: '6px',
-  fontSize: '12px',
+  fontSize: '13px',
   fontWeight: 600,
   cursor: disabled ? 'not-allowed' : 'pointer',
   opacity: disabled ? 0.55 : 1,
@@ -27,13 +27,13 @@ export const inputStyle: CSSProperties = {
   padding: '6px 8px',
   border: '1px solid #cbd5e1',
   borderRadius: '6px',
-  fontSize: '12px',
+  fontSize: '14px',
   boxSizing: 'border-box',
 };
 
 export const thStyle: CSSProperties = {
   padding: '8px',
-  fontSize: '11px',
+  fontSize: '13px',
   fontWeight: 700,
   color: '#475569',
   textAlign: 'right',
@@ -44,7 +44,7 @@ export const thStyle: CSSProperties = {
 
 export const tdStyle: CSSProperties = {
   padding: '6px 8px',
-  fontSize: '12px',
+  fontSize: '14px',
   color: '#1e293b',
   textAlign: 'right',
   borderBottom: '1px solid #f1f5f9',

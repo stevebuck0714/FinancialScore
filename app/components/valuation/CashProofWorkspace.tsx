@@ -57,7 +57,7 @@ function StatusBadge({ status }: { status: CashProofSampleView['status'] }) {
         display: 'inline-block',
         padding: '1px 6px',
         borderRadius: '999px',
-        fontSize: '10px',
+        fontSize: '12px',
         fontWeight: 700,
         background: c.bg,
         color: c.fg,
@@ -205,7 +205,7 @@ export default function CashProofWorkspace({
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
       <div>
         <h2 style={{ fontSize: '20px', fontWeight: 600, color: '#1e293b', margin: 0 }}>Cash Proof</h2>
-        <p style={{ fontSize: '13px', color: '#475569', margin: '6px 0 0', lineHeight: 1.5 }}>
+        <p style={{ fontSize: '15px', color: '#475569', margin: '6px 0 0', lineHeight: 1.5 }}>
           SBA cash verification. Month-end book cash for each bank account comes from the accounting system, and a
           sample of months is tied to bank statements uploaded to the Data Room <strong>Bank Statements</strong> folder.
           Deposits from every statement are then reconciled to reported revenue and to the income tax return. Read
@@ -289,7 +289,7 @@ export default function CashProofWorkspace({
     return (
       <div style={cardStyle}>
         {header}
-        <div style={{ marginTop: '16px', fontSize: '13px', color: '#64748b' }}>Loading cash proof…</div>
+        <div style={{ marginTop: '16px', fontSize: '15px', color: '#64748b' }}>Loading cash proof…</div>
       </div>
     );
   }
@@ -298,7 +298,7 @@ export default function CashProofWorkspace({
     return (
       <div style={cardStyle}>
         {header}
-        <div style={{ marginTop: '12px', color: '#b91c1c', fontSize: '12px' }}>{error}</div>
+        <div style={{ marginTop: '12px', color: '#b91c1c', fontSize: '14px' }}>{error}</div>
       </div>
     );
   }
@@ -307,17 +307,17 @@ export default function CashProofWorkspace({
     return (
       <div style={cardStyle}>
         {header}
-        {error && <div style={{ marginTop: '12px', color: '#b91c1c', fontSize: '12px' }}>{error}</div>}
+        {error && <div style={{ marginTop: '12px', color: '#b91c1c', fontSize: '14px' }}>{error}</div>}
         <div style={{ marginTop: '16px', padding: '16px', border: '1px dashed #cbd5e1', borderRadius: '8px', background: '#f8fafc' }}>
-          <div style={{ fontSize: '14px', fontWeight: 600, color: '#1e293b', marginBottom: '6px' }}>Start a cash proof</div>
-          <div style={{ fontSize: '12px', color: '#475569', marginBottom: '12px', lineHeight: 1.5 }}>
+          <div style={{ fontSize: '16px', fontWeight: 600, color: '#1e293b', marginBottom: '6px' }}>Start a cash proof</div>
+          <div style={{ fontSize: '14px', color: '#475569', marginBottom: '12px', lineHeight: 1.5 }}>
             The review period covers the trailing 24 months
             {data?.latestFinancialMonth ? ` through ${formatMonthLabel(data.latestFinancialMonth)}` : ''}, extended to include
             the two most recent complete fiscal years. Accounts mapped to Cash are added automatically.
           </div>
           {data?.canEdit ? (
             <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
-              <label style={{ fontSize: '12px', color: '#475569' }}>
+              <label style={{ fontSize: '14px', color: '#475569' }}>
                 Fiscal year end (company profile)
                 <input
                   type="text"
@@ -336,7 +336,7 @@ export default function CashProofWorkspace({
               </button>
             </div>
           ) : (
-            <div style={{ fontSize: '12px', color: '#64748b' }}>Your consultant has not started the cash proof yet.</div>
+            <div style={{ fontSize: '14px', color: '#64748b' }}>Your consultant has not started the cash proof yet.</div>
           )}
         </div>
       </div>
@@ -394,7 +394,7 @@ export default function CashProofWorkspace({
     <>
       <div style={cardStyle}>
         {header}
-        {error && <div style={{ marginTop: '12px', color: '#b91c1c', fontSize: '12px' }}>{error}</div>}
+        {error && <div style={{ marginTop: '12px', color: '#b91c1c', fontSize: '14px' }}>{error}</div>}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(9, minmax(0, 1fr))', gap: '10px', marginTop: '14px' }}>
           {metricCards.map((card) => (
             <div
@@ -406,14 +406,14 @@ export default function CashProofWorkspace({
                 padding: '10px 12px',
               }}
             >
-              <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>{card.label}</div>
-              <div style={{ fontSize: '15px', color: card.alert ? '#b91c1c' : '#1e293b', fontWeight: 700, marginTop: '4px' }}>
+              <div style={{ fontSize: '13px', color: '#64748b', fontWeight: 600 }}>{card.label}</div>
+              <div style={{ fontSize: '17px', color: card.alert ? '#b91c1c' : '#1e293b', fontWeight: 700, marginTop: '4px' }}>
                 {card.value}
               </div>
             </div>
           ))}
         </div>
-        <div style={{ fontSize: '11px', color: '#64748b', marginTop: '10px' }}>
+        <div style={{ fontSize: '14px', color: '#475569', marginTop: '10px', lineHeight: 1.5 }}>
           {engagement.sampledAt ? `Sample drawn ${formatEstDateTime(engagement.sampledAt)}. ` : 'No sample drawn yet. '}
           {locked && engagement.lockedAt ? `Locked ${formatEstDateTime(engagement.lockedAt)}. ` : ''}
           Tolerance {money(engagement.balanceTolerance)}. Fiscal year ends in {FISCAL_MONTHS[engagement.fiscalYearEndMonth - 1]}.
@@ -480,7 +480,7 @@ export default function CashProofWorkspace({
                 borderRadius: '6px',
                 border: '1px solid #fcd34d',
                 background: '#fffbeb',
-                fontSize: '12px',
+                fontSize: '14px',
                 color: '#92400e',
               }}
             >
@@ -499,7 +499,7 @@ export default function CashProofWorkspace({
                     </span>
                     {canEdit && (
                       <button
-                        style={{ ...buttonStyle(), padding: '3px 8px', fontSize: '11px' }}
+                        style={{ ...buttonStyle(), padding: '3px 8px', fontSize: '13px' }}
                         onClick={() =>
                           setNewAccount({
                             accountName: d.accountName || `${d.bankName || 'Bank'} x${d.last4}`,
@@ -520,7 +520,7 @@ export default function CashProofWorkspace({
           {newAccount && (
             <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-end', marginBottom: '10px', flexWrap: 'wrap' }}>
               {statementAccounts.length > 0 && (
-                <label style={{ fontSize: '11px', color: '#475569', flex: 2, minWidth: 200 }}>
+                <label style={{ fontSize: '13px', color: '#475569', flex: 2, minWidth: 200 }}>
                   From Statements
                   <select
                     value={statementAccounts.find((d) => d.last4 === newAccount.accountLast4 && (d.bankName || '') === newAccount.bankName)?.key ?? ''}
@@ -546,7 +546,7 @@ export default function CashProofWorkspace({
                 </label>
               )}
               {(['accountName', 'bankName', 'accountLast4'] as const).map((field) => (
-                <label key={field} style={{ fontSize: '11px', color: '#475569', flex: field === 'accountName' ? 2 : 1, minWidth: 120 }}>
+                <label key={field} style={{ fontSize: '13px', color: '#475569', flex: field === 'accountName' ? 2 : 1, minWidth: 120 }}>
                   {field === 'accountName' ? 'Account Name' : field === 'bankName' ? 'Bank' : 'Last 4'}
                   <input
                     value={newAccount[field]}
@@ -573,7 +573,7 @@ export default function CashProofWorkspace({
           )}
 
           {accounts.length === 0 ? (
-            <div style={{ fontSize: '12px', color: '#64748b', padding: '12px 0' }}>
+            <div style={{ fontSize: '14px', color: '#64748b', padding: '12px 0' }}>
               No accounts are mapped to Cash. Map the bank accounts to Cash in Account Mapping, then Refresh Book Balances, or
               add the accounts by hand.
             </div>
@@ -600,13 +600,13 @@ export default function CashProofWorkspace({
                           {account.accountName}
                         </div>
                         {!account.included && account.exclusionReason && (
-                          <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 400, whiteSpace: 'normal' }}>
+                          <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 400, whiteSpace: 'normal' }}>
                             Excluded: {account.exclusionReason}
                           </div>
                         )}
                         {canEdit && account.isDuplicate && (
                           <button
-                            style={{ ...buttonStyle('secondary', !!busy), padding: '2px 8px', fontSize: '10px', marginTop: '4px' }}
+                            style={{ ...buttonStyle('secondary', !!busy), padding: '2px 8px', fontSize: '12px', marginTop: '4px' }}
                             disabled={!!busy}
                             title="Another row is for the same book account. Deletes only this cash proof row; account mapping and the books are unchanged."
                             onClick={() => {
@@ -757,7 +757,7 @@ export default function CashProofWorkspace({
               </table>
             </div>
           )}
-          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', fontSize: '11px', color: '#64748b', marginTop: '8px' }}>
+          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', fontSize: '14px', color: '#475569', marginTop: '8px', lineHeight: 1.5 }}>
             {(Object.keys(STATUS_COLORS) as Array<keyof typeof STATUS_COLORS>).map((status) => (
               <span key={status} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                 <StatusBadge status={status} />
@@ -772,7 +772,7 @@ export default function CashProofWorkspace({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
               <div>
                 <div style={cardTitleStyle}>{selectedAccount.accountName}</div>
-                <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
+                <div style={{ fontSize: '14px', color: '#64748b', marginTop: '2px' }}>
                   {formatMonthLabel(selectedSample.month)} · {SAMPLE_SELECTION_LABELS[selectedSample.selectionReason]}
                 </div>
               </div>
@@ -784,7 +784,7 @@ export default function CashProofWorkspace({
               <StatusBadge status={selectedSample.status} />
             </div>
 
-            <label style={{ display: 'block', fontSize: '11px', color: '#475569', marginTop: '12px' }}>
+            <label style={{ display: 'block', fontSize: '13px', color: '#475569', marginTop: '12px' }}>
               Bank statement (Data Room)
               <select
                 value={draft.dataRoomDocumentId}
@@ -801,7 +801,7 @@ export default function CashProofWorkspace({
               </select>
             </label>
             {data!.bankStatementDocuments.length === 0 && (
-              <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>
+              <div style={{ fontSize: '14px', color: '#475569', marginTop: '4px', lineHeight: 1.5 }}>
                 No files in the Data Room Bank Statements folder yet.
               </div>
             )}
@@ -816,7 +816,7 @@ export default function CashProofWorkspace({
                   ['reconcilingItems', 'Reconciling Items'],
                 ] as const
               ).map(([field, label]) => (
-                <label key={field} style={{ fontSize: '11px', color: '#475569' }}>
+                <label key={field} style={{ fontSize: '13px', color: '#475569' }}>
                   {label}
                   <input
                     value={draft[field]}
@@ -828,7 +828,7 @@ export default function CashProofWorkspace({
                 </label>
               ))}
             </div>
-            <div style={{ fontSize: '10px', color: '#64748b', marginTop: '4px' }}>
+            <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px' }}>
               Reconciling items: outstanding checks as negative, deposits in transit as positive. Filled in by Match
               Transactions when the month has bank transaction detail.
               {data!.transactionMatch && (
@@ -839,7 +839,7 @@ export default function CashProofWorkspace({
                       setTransactionView({ accountId: selectedSample.bankAccountId, month: selectedSample.month });
                       requestAnimationFrame(() => matchCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
                     }}
-                    style={{ background: 'none', border: 'none', padding: 0, color: '#2751d0', cursor: 'pointer', fontSize: '10px' }}
+                    style={{ background: 'none', border: 'none', padding: 0, color: '#2751d0', cursor: 'pointer', fontSize: '12px' }}
                   >
                     View transactions
                   </button>
@@ -871,18 +871,18 @@ export default function CashProofWorkspace({
               ].map(([label, value]) => (
                 <div
                   key={label}
-                  style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 10px', fontSize: '12px', borderBottom: '1px solid #f1f5f9' }}
+                  style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 10px', fontSize: '14px', borderBottom: '1px solid #f1f5f9' }}
                 >
                   <span style={{ color: '#64748b' }}>{label}</span>
                   <span style={{ fontWeight: 600, color: '#1e293b' }}>{value}</span>
                 </div>
               ))}
             </div>
-            <div style={{ fontSize: '10px', color: '#64748b', marginTop: '4px' }}>
+            <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px' }}>
               Saved values. Save to recalculate after editing.
             </div>
 
-            <label style={{ display: 'block', fontSize: '11px', color: '#475569', marginTop: '12px' }}>
+            <label style={{ display: 'block', fontSize: '13px', color: '#475569', marginTop: '12px' }}>
               Exception note
               <textarea
                 value={draft.exceptionNote}
@@ -893,7 +893,7 @@ export default function CashProofWorkspace({
               />
             </label>
             {(selectedSample.status === 'EXCEPTION' || selectedSample.status === 'CLEARED') && (
-              <label style={{ display: 'block', fontSize: '11px', color: '#475569', marginTop: '8px' }}>
+              <label style={{ display: 'block', fontSize: '13px', color: '#475569', marginTop: '8px' }}>
                 Resolution note
                 <textarea
                   value={draft.resolutionNote}
@@ -905,12 +905,12 @@ export default function CashProofWorkspace({
               </label>
             )}
             {selectedSample.resolvedAt && (
-              <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>
+              <div style={{ fontSize: '14px', color: '#475569', marginTop: '4px', lineHeight: 1.5 }}>
                 Cleared {formatEstDateTime(selectedSample.resolvedAt)}
               </div>
             )}
             {selectedSample.enteredAt && (
-              <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>
+              <div style={{ fontSize: '14px', color: '#475569', marginTop: '4px', lineHeight: 1.5 }}>
                 Statement entered {formatEstDateTime(selectedSample.enteredAt)}
               </div>
             )}
@@ -937,7 +937,7 @@ export default function CashProofWorkspace({
               </div>
             )}
             {docName(selectedSample.dataRoomDocumentId) && (
-              <div style={{ fontSize: '11px', color: '#64748b', marginTop: '8px' }}>
+              <div style={{ fontSize: '14px', color: '#475569', marginTop: '8px', lineHeight: 1.5 }}>
                 Linked: {docName(selectedSample.dataRoomDocumentId)}
               </div>
             )}

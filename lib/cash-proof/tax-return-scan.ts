@@ -86,7 +86,7 @@ export async function scanTaxReturns(companyId: string, engagementId: string): P
       });
       if (extracted.status === 'FAILED') throw new Error(extracted.error);
       if (extracted.status === 'NO_TEXT' || extracted.text.length < 40) {
-        results.push({ ...base, status: 'NO_TEXT', message: 'No readable text. This looks like a scanned image; enter the figures by hand.' });
+        results.push({ ...base, status: 'NO_TEXT', message: "No readable text. This looks like a scanned image; type the figures into the year's boxes in the table above." });
         continue;
       }
       parsed = parseTaxReturn(extracted.text, doc.originalFileName, company?.name || '');
@@ -104,12 +104,12 @@ export async function scanTaxReturns(companyId: string, engagementId: string): P
       continue;
     }
     if (parsed.ambiguity) {
-      result('NEEDS_REVIEW', `${parsed.ambiguity} Enter the figures by hand.`);
+      result('NEEDS_REVIEW', `${parsed.ambiguity} Type the figures into the year's boxes in the table above.`);
       continue;
     }
     const missing = [!periodKey && 'tax year', parsed.grossReceipts === null && 'gross receipts'].filter(Boolean);
     if (missing.length > 0) {
-      result('NEEDS_REVIEW', `Could not read ${missing.join(' or ')}. Enter the figures by hand.`);
+      result('NEEDS_REVIEW', `Could not read ${missing.join(' or ')}. Type the figures into the year's boxes in the table above.`);
       continue;
     }
     if (parsed.endingMonth && parsed.endingMonth !== engagement.fiscalYearEndMonth) {

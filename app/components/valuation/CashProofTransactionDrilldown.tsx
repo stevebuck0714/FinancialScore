@@ -83,7 +83,7 @@ export default function CashProofTransactionDrilldown({
   return (
     <div style={{ marginTop: '14px', borderTop: '1px solid #e2e8f0', paddingTop: '12px' }}>
       <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-        <div style={{ fontSize: '13px', fontWeight: 600, color: '#1e293b', marginRight: '4px' }}>Account-Month Transactions</div>
+        <div style={{ fontSize: '15px', fontWeight: 600, color: '#1e293b', marginRight: '4px' }}>Account-Month Transactions</div>
         <select value={accountId} onChange={(e) => setAccountId(e.target.value)} style={{ ...inputStyle, width: 220 }}>
           {included.map((a) => (
             <option key={a.id} value={a.id}>
@@ -124,8 +124,8 @@ export default function CashProofTransactionDrilldown({
               </button>
             ))}
           </div>
-          {loading && <div style={{ fontSize: '12px', color: '#64748b', padding: '10px 0' }}>Loading transactions…</div>}
-          {error && <div style={{ fontSize: '12px', color: '#b91c1c', padding: '10px 0' }}>{error}</div>}
+          {loading && <div style={{ fontSize: '14px', color: '#64748b', padding: '10px 0' }}>Loading transactions…</div>}
+          {error && <div style={{ fontSize: '14px', color: '#b91c1c', padding: '10px 0' }}>{error}</div>}
 
           {!loading && !error && tab !== 'exceptions' && (
             <div style={{ overflow: 'auto', maxHeight: 480, border: '1px solid #e2e8f0', borderRadius: '8px', marginTop: '8px' }}>
@@ -166,7 +166,7 @@ export default function CashProofTransactionDrilldown({
                       <td style={{ ...tdStyle, textAlign: 'left' }}>
                         {MATCH_RULE_LABELS[m.rule as keyof typeof MATCH_RULE_LABELS] || m.rule}
                         {m.rule !== OUTSTANDING_RULE && m.dayGap > 0 && (
-                          <div style={{ fontSize: '10px', color: '#64748b' }}>
+                          <div style={{ fontSize: '12px', color: '#64748b' }}>
                             {m.dayGap} day{m.dayGap === 1 ? '' : 's'} apart
                           </div>
                         )}
@@ -206,7 +206,7 @@ export default function CashProofTransactionDrilldown({
                           style={{
                             padding: '1px 6px',
                             borderRadius: '999px',
-                            fontSize: '10px',
+                            fontSize: '12px',
                             fontWeight: 700,
                             background: SEVERITY_COLORS[e.severity].bg,
                             color: SEVERITY_COLORS[e.severity].fg,
