@@ -40,6 +40,8 @@ type Ctx = {
   /** Card styling applied to every paragraph inside a bordered/shaded container. */
   box?: { fill: string | null; border: { width: number; color: string } | null };
   inCell?: boolean;
+  /** Smallest Word font size in half-points; wide schedules lower it so their columns fit. */
+  minHalfPoints?: number;
   /** Full QoE report: section header boxes are dropped and only explicit headings feed the table of contents. */
   fullReport?: boolean;
   /** Inside a `data-word-keep="1"` element: every paragraph keeps with the next so the block stays on one page. */
@@ -198,13 +200,19 @@ function alignmentFor(D: Docx, style: CSSStyleDeclaration, override?: Ctx['align
   return D.AlignmentType.LEFT;
 }
 
-/** Half-points for a CSS font size; 14px body text is set at 11pt rather than 10.5pt. */
-function wordFontSize(cssPx: number): number {
+/** Printed report text is at least 12pt. */
+const MIN_REPORT_HALF_POINTS = 24;
+/** Tables with more columns than this (monthly schedules) keep their on-screen size so amounts do not wrap. */
+const WIDE_TABLE_COLUMNS = 8;
+const WIDE_TABLE_MIN_HALF_POINTS = 12;
+
+/** Half-points for a CSS font size; 14px text is set at 11pt rather than 10.5pt. */
+function wordFontSize(cssPx: number, minHalfPoints = MIN_REPORT_HALF_POINTS): number {
   const halfPoints = Math.round(cssPx * 1.5);
-  return halfPoints === 21 ? 22 : Math.max(12, halfPoints);
+  return Math.max(minHalfPoints, halfPoints === 21 ? 22 : halfPoints);
 }
 
-function runStyle(D: Docx, style: CSSStyleDeclaration): IRunOptions {
+function runStyle(D: Docx, style: CSSStyleDeclaration, minHalfPoints?: number): IRunOptions {
   const weight = Number.parseInt(style.fontWeight, 10);
   const color = toHex(style.color);
   const isInlineBadge = style.display === 'inline-block' || style.display === 'inline-flex';
@@ -214,7 +222,7 @@ function runStyle(D: Docx, style: CSSStyleDeclaration): IRunOptions {
     italics: style.fontStyle === 'italic',
     underline: style.textDecorationLine.includes('underline') ? {} : undefined,
     color: color || undefined,
-    size: wordFontSize(px(style.fontSize)),
+    size: wordFontSize(px(style.fontSize), minHalfPoints),
     shading: badgeFill ? { type: D.ShadingType.CLEAR, fill: badgeFill, color: 'auto' } : undefined,
   };
 }
@@ -323,7 +331,7 @@ async function collectSegments(node: Node, ctx: Ctx, out: Segment[]): Promise<vo
     const preserve = /^pre/.test(style.whiteSpace) || style.whiteSpace === 'break-spaces';
     // `data-word-pt` sets an exact Word point size, independent of the on-screen font size.
     const wordPt = Number(parent.closest('[data-word-pt]')?.getAttribute('data-word-pt'));
-    const style0 = Number.isFinite(wordPt) && wordPt > 0 ? { ...runStyle(ctx.D, style), size: Math.round(wordPt * 2) } : runStyle(ctx.D, style);
+    const style0 = Number.isFinite(wordPt) && wordPt > 0 ? { ...runStyle(ctx.D, style, ctx.minHalfPoints), size: Math.round(wordPt * 2) } : runStyle(ctx.D, style, ctx.minHalfPoints);
     if (preserve) {
       raw.split('\n').forEach((line, i) => {
         if (i > 0) out.push({ kind: 'break' });
@@ -351,15 +359,15 @@ async function collectSegments(node: Node, ctx: Ctx, out: Segment[]): Promise<vo
   if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) {
     if (el instanceof HTMLInputElement && ['checkbox', 'radio', 'hidden'].includes(el.type)) return;
     const value = el instanceof HTMLSelectElement ? el.selectedOptions[0]?.textContent || el.value : el.value;
-    if (value) out.push({ kind: 'text', text: value, style: runStyle(ctx.D, window.getComputedStyle(el)) });
+    if (value) out.push({ kind: 'text', text: value, style: runStyle(ctx.D, window.getComputedStyle(el), ctx.minHalfPoints) });
     return;
   }
   const style = window.getComputedStyle(el);
   const isInlineBlock = style.display === 'inline-block' || style.display === 'inline-flex';
   const hasBadge = isInlineBlock && !!backgroundHex(style);
-  if (hasBadge) out.push({ kind: 'text', text: ' ', style: runStyle(ctx.D, style) });
+  if (hasBadge) out.push({ kind: 'text', text: ' ', style: runStyle(ctx.D, style, ctx.minHalfPoints) });
   for (const child of Array.from(el.childNodes)) await collectSegments(child, ctx, out);
-  if (hasBadge) out.push({ kind: 'text', text: ' ', style: runStyle(ctx.D, style) });
+  if (hasBadge) out.push({ kind: 'text', text: ' ', style: runStyle(ctx.D, style, ctx.minHalfPoints) });
 }
 
 function isBlankText(seg: Segment): boolean {
@@ -583,7 +591,14 @@ async function htmlTable(table: HTMLTableElement, ctx: Ctx): Promise<Block[]> {
       const widthTwips = columnWidths.slice(colIndex, colIndex + span).reduce((a, b) => a + b, 0);
       colIndex += span;
       const fill = backgroundHex(tdStyle) || backgroundHex(trStyle) || (sectionStyle ? backgroundHex(sectionStyle) : null);
-      const cellCtx: Ctx = { ...rowCtx, maxWidthPx: Math.max(40, widthTwips * pxPerTwip - 12), align: undefined, inCell: true, box: undefined };
+      const cellCtx: Ctx = {
+        ...rowCtx,
+        maxWidthPx: Math.max(40, widthTwips * pxPerTwip - 12),
+        align: undefined,
+        inCell: true,
+        box: undefined,
+        minHalfPoints: columnCount > WIDE_TABLE_COLUMNS ? WIDE_TABLE_MIN_HALF_POINTS : rowCtx.minHalfPoints,
+      };
       const pad = (side: string) => twips(Math.min(px(tdStyle.getPropertyValue(`padding-${side}`)), 8));
       cells.push(
         new D.TableCell({
@@ -752,7 +767,7 @@ export async function createReportPartHeading(title: string, options: { bookmark
       spacing: { before: 0, after: 200 },
       children: [options.bookmark ? new D.Bookmark({ id: options.bookmark, children: [text] }) : text],
     }),
-    ...(options.intro ? [new D.Paragraph({ spacing: { after: 200 }, children: [new D.TextRun({ text: options.intro, size: 22, color: '1E293B' })] })] : []),
+    ...(options.intro ? [new D.Paragraph({ spacing: { after: 200 }, children: [new D.TextRun({ text: options.intro, size: 24, color: '1E293B' })] })] : []),
   ];
 }
 
@@ -828,12 +843,12 @@ export async function createQoeReportFrontMatter(cover: QoeReportCover): Promise
           width: { size: 34, type: D.WidthType.PERCENTAGE },
           shading: { fill: 'EAF2FB' },
           margins: { top: 100, bottom: 100, left: 120, right: 120 },
-          children: [new D.Paragraph({ children: [new D.TextRun({ text: label, bold: true, size: 19, color: '1E3A5F' })] })],
+          children: [new D.Paragraph({ children: [new D.TextRun({ text: label, bold: true, size: 24, color: '1E3A5F' })] })],
         }),
         new D.TableCell({
           width: { size: 66, type: D.WidthType.PERCENTAGE },
           margins: { top: 100, bottom: 100, left: 120, right: 120 },
-          children: [new D.Paragraph({ children: [new D.TextRun({ text: coverValue(value), size: 19, color: '1E293B' })] })],
+          children: [new D.Paragraph({ children: [new D.TextRun({ text: coverValue(value), size: 24, color: '1E293B' })] })],
         }),
       ],
     });
@@ -867,11 +882,11 @@ export async function createQoeReportFrontMatter(cover: QoeReportCover): Promise
       ? []
       : [new D.Paragraph({ alignment: D.AlignmentType.LEFT, spacing: { before: 1800, after: 160 }, children: [new D.TextRun({ text: 'Corelytics', bold: true, size: 53, color: '1F70C1' })] })]),
     new D.Paragraph({ alignment: D.AlignmentType.LEFT, keepNext: true, spacing: { before: titleSpacingBefore, after: 440 }, children: [new D.TextRun({ text: cover.title || 'Quality of Earnings Report with Cash Proof', bold: true, size: 28, color: '0F172A' })] }),
-    new D.Paragraph({ keepNext: true, spacing: { after: 100 }, children: [new D.TextRun({ text: 'Prepared for: ', bold: true, size: 20 }), new D.TextRun({ text: coverValue(cover.preparedFor), size: 20 })] }),
-    new D.Paragraph({ keepNext: true, spacing: { after: 100 }, children: [new D.TextRun({ text: 'Subject business: ', bold: true, size: 20 }), new D.TextRun({ text: coverValue(cover.subjectBusiness), size: 20 })] }),
-    new D.Paragraph({ keepNext: true, spacing: { after: 340 }, children: [new D.TextRun({ text: 'Proposed borrower: ', bold: true, size: 20 }), new D.TextRun({ text: coverValue(cover.proposedBorrower), size: 20 })] }),
+    new D.Paragraph({ keepNext: true, spacing: { after: 100 }, children: [new D.TextRun({ text: 'Prepared for: ', bold: true, size: 24 }), new D.TextRun({ text: coverValue(cover.preparedFor), size: 24 })] }),
+    new D.Paragraph({ keepNext: true, spacing: { after: 100 }, children: [new D.TextRun({ text: 'Subject business: ', bold: true, size: 24 }), new D.TextRun({ text: coverValue(cover.subjectBusiness), size: 24 })] }),
+    new D.Paragraph({ keepNext: true, spacing: { after: 340 }, children: [new D.TextRun({ text: 'Proposed borrower: ', bold: true, size: 24 }), new D.TextRun({ text: coverValue(cover.proposedBorrower), size: 24 })] }),
     table,
-    new D.Paragraph({ spacing: { before: 280 }, children: [new D.TextRun({ text: cover.footnote || 'All amounts are in U.S. dollars. Schedules in this report are presented to the nearest thousand dollars.', italics: true, size: 18, color: '475569' })] }),
+    new D.Paragraph({ spacing: { before: 280 }, children: [new D.TextRun({ text: cover.footnote || 'All amounts are in U.S. dollars. Schedules in this report are presented to the nearest thousand dollars.', italics: true, size: 24, color: '475569' })] }),
   ];
 
   return [
@@ -896,12 +911,12 @@ export async function createReportFrontMatter(cover: {
           width: { size: 34, type: D.WidthType.PERCENTAGE },
           shading: { fill: 'EAF2FB' },
           margins: { top: 100, bottom: 100, left: 120, right: 120 },
-          children: [new D.Paragraph({ children: [new D.TextRun({ text: label, bold: true, size: 19, color: '1E3A5F' })] })],
+          children: [new D.Paragraph({ children: [new D.TextRun({ text: label, bold: true, size: 24, color: '1E3A5F' })] })],
         }),
         new D.TableCell({
           width: { size: 66, type: D.WidthType.PERCENTAGE },
           margins: { top: 100, bottom: 100, left: 120, right: 120 },
-          children: [new D.Paragraph({ children: [new D.TextRun({ text: coverValue(value), size: 19, color: '1E293B' })] })],
+          children: [new D.Paragraph({ children: [new D.TextRun({ text: coverValue(value), size: 24, color: '1E293B' })] })],
         }),
       ],
     });
@@ -917,7 +932,7 @@ export async function createReportFrontMatter(cover: {
           : []),
         new D.Table({ width: { size: 100, type: D.WidthType.PERCENTAGE }, rows: cover.rows.map(([label, value]) => coverRow(label, value)) }),
         ...(cover.footnote
-          ? [new D.Paragraph({ spacing: { before: 280 }, children: [new D.TextRun({ text: cover.footnote, italics: true, size: 18, color: '475569' })] })]
+          ? [new D.Paragraph({ spacing: { before: 280 }, children: [new D.TextRun({ text: cover.footnote, italics: true, size: 24, color: '475569' })] })]
           : []),
       ],
     },
@@ -984,12 +999,12 @@ export async function createValuationReportCover(cover: {
           width: { size: 34, type: D.WidthType.PERCENTAGE },
           shading: { fill: 'EAF2FB' },
           margins: { top: 100, bottom: 100, left: 120, right: 120 },
-          children: [new D.Paragraph({ children: [new D.TextRun({ text: label, bold: true, size: 19, color: '1E3A5F' })] })],
+          children: [new D.Paragraph({ children: [new D.TextRun({ text: label, bold: true, size: 24, color: '1E3A5F' })] })],
         }),
         new D.TableCell({
           width: { size: 66, type: D.WidthType.PERCENTAGE },
           margins: { top: 100, bottom: 100, left: 120, right: 120 },
-          children: [new D.Paragraph({ children: [new D.TextRun({ text: coverValue(value), size: 19, color: '1E293B' })] })],
+          children: [new D.Paragraph({ children: [new D.TextRun({ text: coverValue(value), size: 24, color: '1E293B' })] })],
         }),
       ],
     });
@@ -1009,7 +1024,7 @@ export async function createValuationReportCover(cover: {
       new D.Paragraph({ spacing: { after: 440 }, children: [new D.TextRun({ text: coverValue(cover.subject), size: 24, color: '334155' })] }),
       new D.Table({ width: { size: 100, type: D.WidthType.PERCENTAGE }, rows: cover.rows.map(([label, value]) => coverRow(label, value)) }),
       ...(cover.footnote
-        ? [new D.Paragraph({ spacing: { before: 280 }, children: [new D.TextRun({ text: cover.footnote, italics: true, size: 18, color: '475569' })] })]
+        ? [new D.Paragraph({ spacing: { before: 280 }, children: [new D.TextRun({ text: cover.footnote, italics: true, size: 24, color: '475569' })] })]
         : []),
     ],
   };
@@ -1036,7 +1051,7 @@ async function buildDocument(sections: WordSection[], options: WordDocumentOptio
     styles: {
       default: {
         document: {
-          run: { font: 'Arial', size: 20, color: '334155' },
+          run: { font: 'Arial', size: 24, color: '334155' },
           paragraph: { spacing: { after: 60 } },
         },
         heading1: {
@@ -1044,7 +1059,7 @@ async function buildDocument(sections: WordSection[], options: WordDocumentOptio
           paragraph: { spacing: { before: 240, after: 120 }, keepNext: true, keepLines: true },
         },
         heading2: {
-          run: { font: 'Arial', size: 24, bold: true, color: '1E293B' },
+          run: { font: 'Arial', size: 28, bold: true, color: '1E293B' },
           paragraph: { spacing: { before: 200, after: 80 }, keepNext: true, keepLines: true },
         },
       },
