@@ -6,6 +6,10 @@
  * The preferred return is 6% per annum (365-day year) on each Land Contributor's Deemed Capital Contribution,
  * accruing from the Stabilization Date, cumulative and non-compounding. Each Investor Group owner's even-up accrues
  * at its Ownership Percentage × the Land Contributor Preferred Return ÷ the Land Contributors' Ownership Percentage.
+ *
+ * Residual applied forward: a residual is still paid out by Ownership Percentage, but when the distribution is marked
+ * Carry Forward each member's residual share is also a prepayment. It is applied to that member's next preferred
+ * return or even-up due before any of that later distribution's cash is.
  */
 
 export type WaterfallInvestor = {
@@ -22,28 +26,54 @@ export type WaterfallEntry = {
   amount: number;
 };
 
+/** Per-distribution inputs. A distribution without one has no member loan repayment and carries its residual forward. */
+export type WaterfallDistributionInput = {
+  effectiveDate: string;
+  memberLoan: number;
+  carryForward: boolean;
+};
+
 export type WaterfallSettings = {
   stabilizationDate: string | null;
   preferredReturnRate: number;
+  distributionInputs?: WaterfallDistributionInput[];
 };
 
 export type MemberAllocation = {
   investorId: string;
-  memberLoan: number;
+  preferredReturnDue: number;
+  evenUpDue: number;
+  preferredReturnCovered: number;
+  evenUpCovered: number;
   preferredReturn: number;
   evenUp: number;
   residual: number;
+  unappliedResidual: number;
   expected: number;
   actual: number;
   variance: number;
 };
 
-export type DistributionEvent = {
+/** Class totals for one accrual step: a distribution, or the as-of roll-forward after the last distribution. */
+export type WaterfallStep = {
   effectiveDate: string;
-  total: number;
+  daysAccrued: number;
   preferredReturnAccrued: number;
   evenUpAccrued: number;
+  preferredReturnDue: number;
+  evenUpDue: number;
+  preferredReturnCovered: number;
+  evenUpCovered: number;
+  unappliedResidual: number;
+  preferredReturnUnpaid: number;
+  evenUpUnpaid: number;
+};
+
+export type DistributionEvent = WaterfallStep & {
+  total: number;
   memberLoan: number;
+  carryForward: boolean;
+  /** Paid from this distribution's cash. */
   preferredReturn: number;
   evenUp: number;
   residual: number;
@@ -56,11 +86,14 @@ export type MemberWaterfallBalance = {
   preferredReturnBase: number;
   preferredReturnAccrued: number;
   preferredReturnPaid: number;
+  preferredReturnCovered: number;
   preferredReturnUnpaid: number;
   evenUpAccrued: number;
   evenUpPaid: number;
+  evenUpCovered: number;
   evenUpUnpaid: number;
   residualPaid: number;
+  unappliedResidual: number;
   distributions: number;
 };
 
@@ -69,15 +102,21 @@ export type WaterfallResult = {
   ready: boolean;
   issues: string[];
   landOwnershipPercentage: number;
+  preferredReturnBase: number;
+  evenUpMultiple: number;
   annualPreferredReturn: number;
   annualEvenUp: number;
   events: DistributionEvent[];
+  /** Accrual from the last distribution through the as-of date, with prior residual applied. Null when nothing accrues. */
+  asOf: WaterfallStep | null;
+  unappliedResidual: number;
   balances: MemberWaterfallBalance[];
 };
 
 const DAY_MS = 86_400_000;
 const round2 = (value: number) => Math.round(value * 100) / 100;
 const dayNumber = (ymd: string) => Math.floor(Date.UTC(Number(ymd.slice(0, 4)), Number(ymd.slice(5, 7)) - 1, Number(ymd.slice(8, 10))) / DAY_MS);
+const sum = (values: Iterable<number>) => round2([...values].reduce((total, value) => total + value, 0));
 
 export const isLandContributor = (investor: Pick<WaterfallInvestor, 'memberGroup'>) => /land/i.test(String(investor.memberGroup || ''));
 
@@ -141,11 +180,12 @@ export function computeWaterfall(
     base.set(investor.id, deemed || cash);
     if (!(deemed || cash)) issues.push(`${investor.legalName} has no Deemed Capital Contribution, so no preferred return accrues for them.`);
   });
-  const annualPreferredReturn = [...base.values()].reduce((sum, value) => sum + value * rate, 0);
+  const preferredReturnBase = [...base.values()].reduce((sum, value) => sum + value, 0);
+  const annualPreferredReturn = preferredReturnBase * rate;
   const nonLand = investors.filter((investor) => !isLandContributor(investor));
-  const annualEvenUp = landOwnershipPercentage > 0
-    ? nonLand.reduce((sum, investor) => sum + (investor.ownershipPercentage * annualPreferredReturn) / landOwnershipPercentage, 0)
-    : 0;
+  const nonLandOwnership = nonLand.reduce((sum, investor) => sum + investor.ownershipPercentage, 0);
+  const evenUpMultiple = landOwnershipPercentage > 0 ? nonLandOwnership / landOwnershipPercentage : 0;
+  const annualEvenUp = annualPreferredReturn * evenUpMultiple;
 
   if (!land.length) issues.push('No Land Contributors are set up (member group containing "Land").');
   if (landOwnershipPercentage <= 0 && land.length) issues.push('Land Contributor ownership percentages are missing.');
@@ -159,74 +199,131 @@ export function computeWaterfall(
     preferredReturnBase: base.get(investor.id) || 0,
     preferredReturnAccrued: 0,
     preferredReturnPaid: 0,
+    preferredReturnCovered: 0,
     preferredReturnUnpaid: 0,
     evenUpAccrued: 0,
     evenUpPaid: 0,
+    evenUpCovered: 0,
     evenUpUnpaid: 0,
     residualPaid: 0,
+    unappliedResidual: 0,
     distributions: 0,
   }]));
+  const preferredWeights = new Map(land.map((investor) => [investor.id, base.get(investor.id) || 0]));
+  const evenUpWeights = new Map(nonLand.map((investor) => [investor.id, investor.ownershipPercentage]));
 
   const ready = Boolean(settings.stabilizationDate) && land.length > 0 && landOwnershipPercentage > 0;
   const stabilizationDay = settings.stabilizationDate ? dayNumber(settings.stabilizationDate) : null;
+  // The first period counts both the Stabilization Date and the distribution date.
   let accruedThroughDay = stabilizationDay === null ? null : stabilizationDay - 1;
 
-  const accrueThrough = (ymd: string) => {
-    if (accruedThroughDay === null) return { preferred: 0, evenUp: 0 };
-    const days = dayNumber(ymd) - accruedThroughDay;
-    if (days <= 0) return { preferred: 0, evenUp: 0 };
-    accruedThroughDay += days;
-    let preferredTotal = 0;
-    land.forEach((investor) => {
-      const accrual = ((base.get(investor.id) || 0) * rate * days) / 365;
-      const balance = balances.get(investor.id)!;
-      balance.preferredReturnAccrued += accrual;
-      preferredTotal += accrual;
-    });
-    let evenUpTotal = 0;
-    if (landOwnershipPercentage > 0) {
-      nonLand.forEach((investor) => {
-        const accrual = (investor.ownershipPercentage * preferredTotal) / landOwnershipPercentage;
-        balances.get(investor.id)!.evenUpAccrued += accrual;
-        evenUpTotal += accrual;
-      });
+  /** Accrues each class to `ymd` (rounded to the cent per period), then applies each member's carried residual to what is due. */
+  const accrueAndApplyCredit = (ymd: string) => {
+    let days = 0;
+    let preferredAccrued = 0;
+    let evenUpAccrued = 0;
+    if (ready && accruedThroughDay !== null && dayNumber(ymd) > accruedThroughDay) {
+      days = dayNumber(ymd) - accruedThroughDay;
+      accruedThroughDay += days;
+      preferredAccrued = round2((annualPreferredReturn * days) / 365);
+      evenUpAccrued = round2((annualEvenUp * days) / 365);
+      prorate(preferredAccrued, preferredWeights).forEach((amount, id) => { balances.get(id)!.preferredReturnAccrued += amount; });
+      prorate(evenUpAccrued, evenUpWeights).forEach((amount, id) => { balances.get(id)!.evenUpAccrued += amount; });
     }
-    return { preferred: preferredTotal, evenUp: evenUpTotal };
+    const preferredDue = new Map<string, number>();
+    const evenUpDue = new Map<string, number>();
+    const preferredCovered = new Map<string, number>();
+    const evenUpCovered = new Map<string, number>();
+    balances.forEach((balance, id) => {
+      const due = balance.isLandContributor
+        ? round2(balance.preferredReturnAccrued - balance.preferredReturnPaid - balance.preferredReturnCovered)
+        : round2(balance.evenUpAccrued - balance.evenUpPaid - balance.evenUpCovered);
+      const covered = round2(Math.max(0, Math.min(due, balance.unappliedResidual)));
+      balance.unappliedResidual = round2(balance.unappliedResidual - covered);
+      if (balance.isLandContributor) {
+        preferredDue.set(id, due);
+        preferredCovered.set(id, covered);
+        balance.preferredReturnCovered = round2(balance.preferredReturnCovered + covered);
+      } else {
+        evenUpDue.set(id, due);
+        evenUpCovered.set(id, covered);
+        balance.evenUpCovered = round2(balance.evenUpCovered + covered);
+      }
+    });
+    return { days, preferredAccrued, evenUpAccrued, preferredDue, evenUpDue, preferredCovered, evenUpCovered };
   };
 
-  const distributionEntries = entries.filter((entry) => entry.entryType === 'DISTRIBUTION');
+  const unpaid = () => ({
+    preferred: new Map([...balances].filter(([, b]) => b.isLandContributor).map(([id, b]) => [id, round2(b.preferredReturnAccrued - b.preferredReturnPaid - b.preferredReturnCovered)])),
+    evenUp: new Map([...balances].filter(([, b]) => !b.isLandContributor).map(([id, b]) => [id, round2(b.evenUpAccrued - b.evenUpPaid - b.evenUpCovered)])),
+  });
+
+  const stepTotals = (effectiveDate: string, applied: ReturnType<typeof accrueAndApplyCredit>): WaterfallStep => {
+    const after = unpaid();
+    return {
+      effectiveDate,
+      daysAccrued: applied.days,
+      preferredReturnAccrued: applied.preferredAccrued,
+      evenUpAccrued: applied.evenUpAccrued,
+      preferredReturnDue: sum(applied.preferredDue.values()),
+      evenUpDue: sum(applied.evenUpDue.values()),
+      preferredReturnCovered: sum(applied.preferredCovered.values()),
+      evenUpCovered: sum(applied.evenUpCovered.values()),
+      unappliedResidual: sum([...balances.values()].map((balance) => balance.unappliedResidual)),
+      preferredReturnUnpaid: sum(after.preferred.values()),
+      evenUpUnpaid: sum(after.evenUp.values()),
+    };
+  };
+
+  const inputByDate = new Map((settings.distributionInputs || []).map((input) => [input.effectiveDate, input]));
+  const distributionEntries = entries.filter((entry) => entry.entryType === 'DISTRIBUTION' && entry.effectiveDate <= asOfDate);
   const byDate = new Map<string, WaterfallEntry[]>();
   distributionEntries.forEach((entry) => byDate.set(entry.effectiveDate, [...(byDate.get(entry.effectiveDate) || []), entry]));
   const events: DistributionEvent[] = [];
 
   [...byDate.keys()].sort().forEach((effectiveDate) => {
     const dated = byDate.get(effectiveDate)!;
-    const accrued = ready ? accrueThrough(effectiveDate) : { preferred: 0, evenUp: 0 };
+    const input = inputByDate.get(effectiveDate);
+    const carryForward = input?.carryForward ?? true;
     const total = round2(dated.reduce((sum, entry) => sum + entry.amount, 0));
-    const unpaidPreferred = new Map([...balances].filter(([, b]) => b.isLandContributor).map(([id, b]) => [id, round2(b.preferredReturnAccrued - b.preferredReturnPaid)]));
-    const unpaidEvenUp = new Map([...balances].filter(([, b]) => !b.isLandContributor).map(([id, b]) => [id, round2(b.evenUpAccrued - b.evenUpPaid)]));
+    const memberLoan = round2(Math.min(total, Math.max(0, input?.memberLoan || 0)));
+    const applied = accrueAndApplyCredit(effectiveDate);
+    const owed = unpaid();
     const allocation = ready
-      ? allocateDistribution(total, investors, unpaidPreferred, unpaidEvenUp)
-      : allocateDistribution(total, investors, new Map(), new Map());
+      ? allocateDistribution(total - memberLoan, investors, owed.preferred, owed.evenUp)
+      : allocateDistribution(total - memberLoan, investors, new Map(), new Map());
     const members = investors.map((investor) => {
       const preferredReturn = allocation.preferred.get(investor.id) || 0;
       const evenUp = allocation.evenUp.get(investor.id) || 0;
       const residual = allocation.residual.get(investor.id) || 0;
       const actual = round2(dated.filter((entry) => entry.investorId === investor.id).reduce((sum, entry) => sum + entry.amount, 0));
       const balance = balances.get(investor.id)!;
-      balance.preferredReturnPaid += preferredReturn;
-      balance.evenUpPaid += evenUp;
-      balance.residualPaid += residual;
-      balance.distributions += actual;
+      balance.preferredReturnPaid = round2(balance.preferredReturnPaid + preferredReturn);
+      balance.evenUpPaid = round2(balance.evenUpPaid + evenUp);
+      balance.residualPaid = round2(balance.residualPaid + residual);
+      if (carryForward) balance.unappliedResidual = round2(balance.unappliedResidual + residual);
+      balance.distributions = round2(balance.distributions + actual);
       const expected = round2(preferredReturn + evenUp + residual);
-      return { investorId: investor.id, memberLoan: 0, preferredReturn, evenUp, residual, expected, actual, variance: round2(actual - expected) };
+      return {
+        investorId: investor.id,
+        preferredReturnDue: applied.preferredDue.get(investor.id) || 0,
+        evenUpDue: applied.evenUpDue.get(investor.id) || 0,
+        preferredReturnCovered: applied.preferredCovered.get(investor.id) || 0,
+        evenUpCovered: applied.evenUpCovered.get(investor.id) || 0,
+        preferredReturn,
+        evenUp,
+        residual,
+        unappliedResidual: balance.unappliedResidual,
+        expected,
+        actual,
+        variance: round2(actual - expected),
+      };
     });
     events.push({
-      effectiveDate,
+      ...stepTotals(effectiveDate, applied),
       total,
-      preferredReturnAccrued: round2(accrued.preferred),
-      evenUpAccrued: round2(accrued.evenUp),
-      memberLoan: 0,
+      memberLoan,
+      carryForward,
       preferredReturn: allocation.preferredPool,
       evenUp: allocation.evenUpPool,
       residual: allocation.residualPool,
@@ -234,16 +331,13 @@ export function computeWaterfall(
     });
   });
 
-  if (ready) accrueThrough(asOfDate);
+  const lastEventDate = events.at(-1)?.effectiveDate;
+  const asOf = ready && asOfDate !== lastEventDate ? stepTotals(asOfDate, accrueAndApplyCredit(asOfDate)) : null;
   balances.forEach((balance) => {
     balance.preferredReturnAccrued = round2(balance.preferredReturnAccrued);
-    balance.preferredReturnPaid = round2(balance.preferredReturnPaid);
-    balance.preferredReturnUnpaid = round2(balance.preferredReturnAccrued - balance.preferredReturnPaid);
+    balance.preferredReturnUnpaid = round2(balance.preferredReturnAccrued - balance.preferredReturnPaid - balance.preferredReturnCovered);
     balance.evenUpAccrued = round2(balance.evenUpAccrued);
-    balance.evenUpPaid = round2(balance.evenUpPaid);
-    balance.evenUpUnpaid = round2(balance.evenUpAccrued - balance.evenUpPaid);
-    balance.residualPaid = round2(balance.residualPaid);
-    balance.distributions = round2(balance.distributions);
+    balance.evenUpUnpaid = round2(balance.evenUpAccrued - balance.evenUpPaid - balance.evenUpCovered);
   });
 
   return {
@@ -251,9 +345,13 @@ export function computeWaterfall(
     ready,
     issues,
     landOwnershipPercentage,
+    preferredReturnBase: round2(preferredReturnBase),
+    evenUpMultiple,
     annualPreferredReturn: round2(annualPreferredReturn),
     annualEvenUp: round2(annualEvenUp),
     events,
+    asOf,
+    unappliedResidual: sum([...balances.values()].map((balance) => balance.unappliedResidual)),
     balances: [...balances.values()],
   };
 }

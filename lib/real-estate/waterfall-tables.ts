@@ -18,4 +18,13 @@ export async function ensureRealEstateWaterfallTables() {
       UNIQUE ("companyId","alias")
     )
   `);
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "RealEstateWaterfallDistribution" (
+      "companyId" TEXT NOT NULL, "effectiveDate" DATE NOT NULL,
+      "memberLoan" NUMERIC(18,2) NOT NULL DEFAULT 0, "carryForward" BOOLEAN NOT NULL DEFAULT TRUE,
+      "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY ("companyId","effectiveDate")
+    )
+  `);
 }

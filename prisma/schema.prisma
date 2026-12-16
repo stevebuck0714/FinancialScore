@@ -177,6 +177,7 @@ model Company {
   realEstateOccupancySnapshots    RealEstateOccupancySnapshot[]
   realEstateWaterfallSettings     RealEstateWaterfallSettings?
   realEstateInvestorAliases       RealEstateInvestorAlias[]
+  realEstateWaterfallDistributions RealEstateWaterfallDistribution[]
   realEstateConstructionDraws     RealEstateConstructionDraw[]
   realEstateConstructionBudgetLines RealEstateConstructionBudgetLine[]
   realEstateConstructionInvoices  RealEstateConstructionInvoice[]
@@ -1943,6 +1944,19 @@ model RealEstateWaterfallSettings {
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
   company             Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
+
+/// Waterfall inputs for one distribution date: member loan repayment (§7.2(c)) and whether its residual is applied forward.
+model RealEstateWaterfallDistribution {
+  companyId     String
+  effectiveDate DateTime @db.Date
+  memberLoan    Decimal  @default(0) @db.Decimal(18, 2)
+  carryForward  Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  company       Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@id([companyId, effectiveDate])
 }
 
 /// Payee names from distribution reports that map to a member (e.g. "Sam Stokes" → Samuel O. Stokes).

@@ -14,6 +14,7 @@ type Props = {
   aliases: Array<{ alias: string; investorId: string }>;
   waterfall: WaterfallResult;
   asOfDate: string;
+  onAsOfDateChange: (value: string) => void;
   currency: string;
   showWaterfall: boolean;
   onSaved: () => void;
@@ -39,13 +40,16 @@ const MATCH_LABEL: Record<NameMatch['confidence'], { text: string; color: string
   none: { text: 'Not matched', color: '#991b1b', background: '#fee2e2' },
 };
 
-export default function RealEstateWaterfallPanel({ companyId, investors, entries, settings, aliases, waterfall, asOfDate, currency, showWaterfall, onSaved }: Props) {
+export default function RealEstateWaterfallPanel({ companyId, investors, entries, settings, aliases, waterfall, asOfDate, onAsOfDateChange, currency, showWaterfall, onSaved }: Props) {
   const fmt = (value: unknown) => Number(value || 0).toLocaleString('en-US', { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const [stabilizationDate, setStabilizationDate] = useState(settings.stabilizationDate || '');
   const [preferredReturnRate, setPreferredReturnRate] = useState(String(settings.preferredReturnRate));
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsMessage, setSettingsMessage] = useState('');
   const [selectedEventDate, setSelectedEventDate] = useState<string | null>(null);
+  const [memberLoanDrafts, setMemberLoanDrafts] = useState<Record<string, string>>({});
+  const [savingInputDate, setSavingInputDate] = useState<string | null>(null);
+  const [inputMessage, setInputMessage] = useState('');
 
   const [reportText, setReportText] = useState('');
   const [quickBooksMonth, setQuickBooksMonth] = useState(() => {
@@ -69,6 +73,41 @@ export default function RealEstateWaterfallPanel({ companyId, investors, entries
   const selectedEvent = waterfall.events.find((event) => event.effectiveDate === selectedEventDate) || null;
   const totalUnpaidPreferred = waterfall.balances.reduce((sum, balance) => sum + balance.preferredReturnUnpaid, 0);
   const totalUnpaidEvenUp = waterfall.balances.reduce((sum, balance) => sum + balance.evenUpUnpaid, 0);
+
+  const saveDistributionInput = async (effectiveDate: string, memberLoan: number, carryForward: boolean) => {
+    setSavingInputDate(effectiveDate);
+    setInputMessage('');
+    try {
+      const response = await fetch('/api/operations/real-estate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ companyId, kind: 'waterfall-distribution', effectiveDate, memberLoan, carryForward }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'Unable to save the distribution inputs.');
+      setMemberLoanDrafts((current) => { const next = { ...current }; delete next[effectiveDate]; return next; });
+      onSaved();
+    } catch (error: any) {
+      setInputMessage(error.message);
+    } finally {
+      setSavingInputDate(null);
+    }
+  };
+
+  const commitMemberLoan = (event: WaterfallResult['events'][number]) => {
+    const draft = memberLoanDrafts[event.effectiveDate];
+    if (draft === undefined) return;
+    const value = Number(draft || 0);
+    if (!Number.isFinite(value) || value < 0) {
+      setInputMessage('Member Loans must be zero or more.');
+      return;
+    }
+    if (Math.abs(value - event.memberLoan) < 0.005) {
+      setMemberLoanDrafts((current) => { const next = { ...current }; delete next[event.effectiveDate]; return next; });
+      return;
+    }
+    void saveDistributionInput(event.effectiveDate, value, event.carryForward);
+  };
 
   const saveSettings = async () => {
     setSavingSettings(true);
@@ -163,7 +202,7 @@ export default function RealEstateWaterfallPanel({ companyId, investors, entries
     if (!review || !review.effectiveDate || review.lines.some((line) => !line.investorId)) return null;
     const otherEntries = entries.filter((entry) => !(entry.entryType === 'DISTRIBUTION' && entry.effectiveDate === review.effectiveDate));
     const previewEntries = review.lines.map((line) => ({ investorId: line.investorId, entryType: 'DISTRIBUTION', effectiveDate: review.effectiveDate, amount: line.amount }));
-    const result = computeWaterfall(investors, [...otherEntries, ...previewEntries], settings, asOfDate);
+    const result = computeWaterfall(investors, [...otherEntries, ...previewEntries], settings, review.effectiveDate > asOfDate ? review.effectiveDate : asOfDate);
     return result.events.find((event) => event.effectiveDate === review.effectiveDate) || null;
   }, [review, entries, investors, settings, asOfDate]);
 
@@ -214,12 +253,16 @@ export default function RealEstateWaterfallPanel({ companyId, investors, entries
         <p style={{ margin: '6px 0 0', color: '#64748b', fontSize: 13 }}>
           Operating Agreement §8.1: member loans, then the Land Contributor Preferred Return, then the Even-Up Amount to all other Owners, then the balance by Ownership Percentage. Balances as of {formatDate(asOfDate)} EST.
         </p>
+        <p style={{ margin: '6px 0 0', color: '#64748b', fontSize: 13 }}>
+          Residual applied forward: a residual is still paid out by Ownership Percentage. Where Carry Forward? is Yes, each member&apos;s share also counts as a prepayment and is applied to that member&apos;s next pref. return or even-up due before that distribution&apos;s cash is.
+        </p>
       </div>
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'end' }}>
         <label style={label}>Stabilization Date<input type="date" value={stabilizationDate} onChange={(event) => setStabilizationDate(event.target.value)} style={input} /></label>
         <label style={label}>Preferred Return Rate (%)<input type="number" step="0.01" min="0" max="100" value={preferredReturnRate} onChange={(event) => setPreferredReturnRate(event.target.value)} style={{ ...input, minWidth: 120 }} /></label>
         <button type="button" onClick={saveSettings} disabled={savingSettings} style={saveButton(savingSettings)}>{savingSettings ? 'Saving...' : 'Save Settings'}</button>
         {settingsMessage && <span style={{ fontSize: 12, color: settingsMessage === 'Saved.' ? '#166534' : '#b91c1c', paddingBottom: 8 }}>{settingsMessage}</span>}
+        <label style={{ ...label, marginLeft: 'auto' }}>Balances As Of<input type="date" value={asOfDate} onChange={(event) => event.target.value && onAsOfDateChange(event.target.value)} style={input} /></label>
       </div>
       <p style={{ margin: 0, fontSize: 12, color: '#64748b' }}>
         The agreement defines the Stabilization Date as the latest of the Development Loan lender&apos;s stabilization date, HUD Break-Even Occupancy, and the Mortgage Loan Final Closing. Accruals start on this date.
@@ -229,44 +272,108 @@ export default function RealEstateWaterfallPanel({ companyId, investors, entries
       </div>}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 12 }}>
         {[
+          ['Pref. Return Base', fmt(waterfall.preferredReturnBase)],
+          ['Even-Up Multiple', waterfall.evenUpMultiple ? `${Number(waterfall.evenUpMultiple.toFixed(4))}×` : '-'],
           ['Annual Preferred Return', fmt(waterfall.annualPreferredReturn)],
           ['Annual Even-Up', fmt(waterfall.annualEvenUp)],
           ['Unpaid Pref. Return', waterfall.ready ? fmt(totalUnpaidPreferred) : '-'],
           ['Unpaid Even-Up', waterfall.ready ? fmt(totalUnpaidEvenUp) : '-'],
+          ['Unapplied Residual', waterfall.ready ? fmt(waterfall.unappliedResidual) : '-'],
         ].map(([title, value]) => <div key={title} style={{ ...card, padding: 14 }}><div style={{ fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>{title}</div><div style={{ marginTop: 4, fontSize: 20, fontWeight: 800 }}>{value}</div></div>)}
       </div>
       <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: 10 }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 860 }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 1900 }}>
           <thead><tr>
             {sortableHeader('events', 'date', 'Distribution Date')}
-            {sortableHeader('events', 'total', 'Total', 'right')}
+            {sortableHeader('events', 'total', 'Total Distributed', 'right')}
             {sortableHeader('events', 'memberLoan', 'Member Loans', 'right')}
-            {sortableHeader('events', 'preferredReturn', 'Pref. Return', 'right')}
-            {sortableHeader('events', 'evenUp', 'Even-Up', 'right')}
+            {sortableHeader('events', 'preferredReturnDue', 'Pref. Return Due', 'right')}
+            {sortableHeader('events', 'evenUpDue', 'Even-Up Due', 'right')}
+            {sortableHeader('events', 'preferredReturnCovered', 'Pref. Covered by Prior Residual', 'right')}
+            {sortableHeader('events', 'evenUpCovered', 'Even-Up Covered by Prior Residual', 'right')}
+            {sortableHeader('events', 'preferredReturn', 'Pref. Paid from This Distribution', 'right')}
+            {sortableHeader('events', 'evenUp', 'Even-Up Paid from This Distribution', 'right')}
             {sortableHeader('events', 'residual', 'Residual', 'right')}
+            {sortableHeader('events', 'carryForward', 'Carry Forward?')}
+            {sortableHeader('events', 'unappliedResidual', 'Unapplied Residual Carried Forward', 'right')}
+            {sortableHeader('events', 'preferredReturnUnpaid', 'Unpaid Pref. Return', 'right')}
+            {sortableHeader('events', 'evenUpUnpaid', 'Unpaid Even-Up', 'right')}
+            {sortableHeader('events', 'daysAccrued', 'Days Accrued', 'right')}
             {sortableHeader('events', 'paid', 'Paid per Waterfall')}
           </tr></thead>
           <tbody>
-            {sortRows('events', [...waterfall.events].reverse(), (event, key) => key === 'date' ? event.effectiveDate
+            {sortRows('events', waterfall.events, (event, key) => key === 'date' ? event.effectiveDate
               : key === 'paid' ? event.members.filter((member) => Math.abs(member.variance) >= 0.05).length
-              : Number(event[key as 'total' | 'memberLoan' | 'preferredReturn' | 'evenUp' | 'residual'] || 0)).map((event) => {
+              : key === 'carryForward' ? (event.carryForward ? 'Yes' : 'No')
+              : Number(event[key as keyof typeof event] || 0)).map((event) => {
               const off = event.members.filter((member) => Math.abs(member.variance) >= 0.05);
               const isSelected = selectedEventDate === event.effectiveDate;
+              const saving = savingInputDate === event.effectiveDate;
+              const ready = (value: number) => waterfall.ready ? fmt(value) : '-';
               return <tr key={event.effectiveDate} style={{ background: isSelected ? '#dbeafe' : undefined }}>
                 <td style={td}><button type="button" title="Show member split" onClick={() => setSelectedEventDate(isSelected ? null : event.effectiveDate)} style={{ border: 0, padding: 0, background: 'transparent', color: '#1e3a8a', font: 'inherit', fontWeight: 700, cursor: 'pointer' }}>{formatDate(event.effectiveDate)}</button></td>
                 <td style={num}>{fmt(event.total)}</td>
-                <td style={num}>{fmt(event.memberLoan)}</td>
-                <td style={num}>{waterfall.ready ? fmt(event.preferredReturn) : '-'}</td>
-                <td style={num}>{waterfall.ready ? fmt(event.evenUp) : '-'}</td>
-                <td style={num}>{waterfall.ready ? fmt(event.residual) : '-'}</td>
+                <td style={num}>
+                  <input
+                    type="number" step="0.01" min="0" aria-label={`Member Loans ${formatDate(event.effectiveDate)}`}
+                    value={memberLoanDrafts[event.effectiveDate] ?? String(event.memberLoan)}
+                    disabled={saving}
+                    onChange={(change) => setMemberLoanDrafts((current) => ({ ...current, [event.effectiveDate]: change.target.value }))}
+                    onBlur={() => commitMemberLoan(event)}
+                    onKeyDown={(key) => { if (key.key === 'Enter') commitMemberLoan(event); }}
+                    style={{ ...input, minWidth: 0, width: 110, textAlign: 'right' }}
+                  />
+                </td>
+                <td style={num}>{ready(event.preferredReturnDue)}</td>
+                <td style={num}>{ready(event.evenUpDue)}</td>
+                <td style={num}>{ready(event.preferredReturnCovered)}</td>
+                <td style={num}>{ready(event.evenUpCovered)}</td>
+                <td style={num}>{ready(event.preferredReturn)}</td>
+                <td style={num}>{ready(event.evenUp)}</td>
+                <td style={num}>{ready(event.residual)}</td>
+                <td style={td}>
+                  <select
+                    aria-label={`Carry Forward ${formatDate(event.effectiveDate)}`}
+                    value={event.carryForward ? 'Yes' : 'No'}
+                    disabled={saving}
+                    onChange={(change) => void saveDistributionInput(event.effectiveDate, event.memberLoan, change.target.value === 'Yes')}
+                    style={{ ...input, minWidth: 0 }}
+                  >
+                    <option value="Yes">Yes</option>
+                    <option value="No">No</option>
+                  </select>
+                </td>
+                <td style={num}>{ready(event.unappliedResidual)}</td>
+                <td style={num}>{ready(event.preferredReturnUnpaid)}</td>
+                <td style={num}>{ready(event.evenUpUnpaid)}</td>
+                <td style={num}>{waterfall.ready ? event.daysAccrued : '-'}</td>
                 <td style={{ ...td, color: off.length ? '#b91c1c' : '#166534', fontWeight: 700 }}>{!waterfall.ready ? '-' : off.length ? `${off.length} member${off.length === 1 ? '' : 's'} differ` : 'Yes'}</td>
               </tr>;
             })}
           </tbody>
+          {waterfall.asOf && <tfoot><tr style={{ background: '#eff6ff' }}>
+            <td style={{ ...td, fontWeight: 800 }}>As of {formatDate(waterfall.asOf.effectiveDate)}</td>
+            <td style={num} />
+            <td style={num} />
+            <td style={num}>{fmt(waterfall.asOf.preferredReturnDue)}</td>
+            <td style={num}>{fmt(waterfall.asOf.evenUpDue)}</td>
+            <td style={num}>{fmt(waterfall.asOf.preferredReturnCovered)}</td>
+            <td style={num}>{fmt(waterfall.asOf.evenUpCovered)}</td>
+            <td style={num} />
+            <td style={num} />
+            <td style={num} />
+            <td style={td} />
+            <td style={{ ...num, fontWeight: 800 }}>{fmt(waterfall.asOf.unappliedResidual)}</td>
+            <td style={{ ...num, fontWeight: 800 }}>{fmt(waterfall.asOf.preferredReturnUnpaid)}</td>
+            <td style={{ ...num, fontWeight: 800 }}>{fmt(waterfall.asOf.evenUpUnpaid)}</td>
+            <td style={num}>{waterfall.asOf.daysAccrued}</td>
+            <td style={td} />
+          </tr></tfoot>}
         </table>
         {!waterfall.events.length && <div style={{ padding: 18, color: '#64748b' }}>No distributions recorded yet.</div>}
       </div>
-      <span style={{ fontSize: 12, color: '#64748b' }}>Click a distribution date to see each member&apos;s split.</span>
+      {inputMessage && <span style={{ fontSize: 12, color: '#b91c1c' }}>{inputMessage}</span>}
+      <span style={{ fontSize: 12, color: '#64748b' }}>Click a distribution date to see each member&apos;s split. Member Loans and Carry Forward? save when changed. Days are actual days over 365 from the Stabilization Date, counting both the first and last day of the first period.</span>
       {selectedEvent && <WaterfallSplitTable event={selectedEvent} investorById={investorById} fmt={fmt} title={`Member split · ${formatDate(selectedEvent.effectiveDate)}`} />}
     </div>}
 
@@ -356,29 +463,33 @@ function WaterfallSplitTable({ event, investorById, fmt, title, ready = true }: 
   ready?: boolean;
 }) {
   const { sortRows, sortableHeader } = useTableSort(th);
-  const rows = sortRows('split', event.members.filter((member) => member.expected || member.actual)
+  const rows = sortRows('split', event.members.filter((member) => member.expected || member.actual || member.preferredReturnCovered || member.evenUpCovered || member.unappliedResidual)
     .sort((a, b) => (investorById.get(a.investorId)?.legalName || '').localeCompare(investorById.get(b.investorId)?.legalName || '')), (member, key) => {
     const investor = investorById.get(member.investorId);
     if (key === 'member') return investor?.legalName || member.investorId;
     if (key === 'group') return investor?.memberGroup || '';
     if (key === 'ownership') return investor?.ownershipPercentage ?? 0;
-    return Number(member[key as 'preferredReturn' | 'evenUp' | 'residual' | 'expected' | 'actual' | 'variance'] || 0);
+    return Number(member[key as keyof typeof member] || 0);
   });
   return <div style={{ display: 'grid', gap: 8 }}>
     <h4 style={{ margin: 0, fontSize: 14, color: '#0f172a' }}>{title}</h4>
     {!ready && <div style={{ fontSize: 12, color: '#92400e' }}>Enter the Stabilization Date to split this distribution into preferred return and even-up. Until then it is shown entirely as residual.</div>}
+    {event.memberLoan > 0 && <div style={{ fontSize: 12, color: '#92400e' }}>{fmt(event.memberLoan)} of this distribution repays member loans. It goes to the lending members and is not in Per Waterfall, so their Difference includes it.</div>}
     <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: 10 }}>
-      <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 900 }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 1300 }}>
         <thead><tr>
           {sortableHeader('split', 'member', 'Member')}
           {sortableHeader('split', 'group', 'Group')}
           {sortableHeader('split', 'ownership', 'Ownership', 'right')}
-          {sortableHeader('split', 'preferredReturn', 'Pref. Return', 'right')}
-          {sortableHeader('split', 'evenUp', 'Even-Up', 'right')}
+          {sortableHeader('split', 'preferredReturnCovered', 'Pref. Covered by Prior Residual', 'right')}
+          {sortableHeader('split', 'evenUpCovered', 'Even-Up Covered by Prior Residual', 'right')}
+          {sortableHeader('split', 'preferredReturn', 'Pref. Paid from This Distribution', 'right')}
+          {sortableHeader('split', 'evenUp', 'Even-Up Paid from This Distribution', 'right')}
           {sortableHeader('split', 'residual', 'Residual', 'right')}
           {sortableHeader('split', 'expected', 'Per Waterfall', 'right')}
           {sortableHeader('split', 'actual', 'Paid', 'right')}
           {sortableHeader('split', 'variance', 'Difference', 'right')}
+          {sortableHeader('split', 'unappliedResidual', 'Unapplied Residual Carried Forward', 'right')}
         </tr></thead>
         <tbody>
           {rows.map((member) => {
@@ -388,22 +499,28 @@ function WaterfallSplitTable({ event, investorById, fmt, title, ready = true }: 
               <td style={{ ...td, fontWeight: 700 }}>{investor?.legalName || member.investorId}</td>
               <td style={td}>{investor?.memberGroup || '-'}</td>
               <td style={num}>{investor ? pct(investor.ownershipPercentage) : '-'}</td>
+              <td style={num}>{fmt(member.preferredReturnCovered)}</td>
+              <td style={num}>{fmt(member.evenUpCovered)}</td>
               <td style={num}>{fmt(member.preferredReturn)}</td>
               <td style={num}>{fmt(member.evenUp)}</td>
               <td style={num}>{fmt(member.residual)}</td>
               <td style={num}>{fmt(member.expected)}</td>
               <td style={num}>{fmt(member.actual)}</td>
               <td style={{ ...num, color: off ? '#b91c1c' : '#64748b', fontWeight: off ? 700 : 400 }}>{off ? fmt(member.variance) : '-'}</td>
+              <td style={num}>{fmt(member.unappliedResidual)}</td>
             </tr>;
           })}
           <tr style={{ background: '#eff6ff' }}>
             <td style={{ ...td, fontWeight: 800 }} colSpan={3}>Total</td>
+            <td style={{ ...num, fontWeight: 800 }}>{fmt(event.preferredReturnCovered)}</td>
+            <td style={{ ...num, fontWeight: 800 }}>{fmt(event.evenUpCovered)}</td>
             <td style={{ ...num, fontWeight: 800 }}>{fmt(event.preferredReturn)}</td>
             <td style={{ ...num, fontWeight: 800 }}>{fmt(event.evenUp)}</td>
             <td style={{ ...num, fontWeight: 800 }}>{fmt(event.residual)}</td>
-            <td style={{ ...num, fontWeight: 800 }}>{fmt(event.total)}</td>
+            <td style={{ ...num, fontWeight: 800 }}>{fmt(event.total - event.memberLoan)}</td>
             <td style={{ ...num, fontWeight: 800 }}>{fmt(event.total)}</td>
             <td style={num} />
+            <td style={{ ...num, fontWeight: 800 }}>{fmt(event.unappliedResidual)}</td>
           </tr>
         </tbody>
       </table>

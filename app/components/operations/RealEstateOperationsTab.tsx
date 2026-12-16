@@ -172,7 +172,7 @@ export default function RealEstateOperationsTab({ selectedCompanyId, mode, opera
     return () => { active = false; };
   }, [selectedCompanyId, reloadKey]);
 
-  const waterfallAsOfDate = formatEstDate();
+  const [waterfallAsOfDate, setWaterfallAsOfDate] = useState(formatEstDate);
   const waterfallInvestors = useMemo<WaterfallInvestor[]>(() => data.investors.map((investor) => ({
     id: investor.id,
     legalName: investor.legalName,
@@ -188,6 +188,11 @@ export default function RealEstateOperationsTab({ selectedCompanyId, mode, opera
   const waterfallSettings = useMemo<WaterfallSettings>(() => ({
     stabilizationDate: data.waterfallSettings?.stabilizationDate || null,
     preferredReturnRate: Number(data.waterfallSettings?.preferredReturnRate ?? 6),
+    distributionInputs: (Array.isArray(data.waterfallSettings?.distributionInputs) ? data.waterfallSettings.distributionInputs : []).map((input: any) => ({
+      effectiveDate: String(input.effectiveDate),
+      memberLoan: Number(input.memberLoan || 0),
+      carryForward: input.carryForward !== false,
+    })),
   }), [data.waterfallSettings]);
   const waterfall = useMemo(
     () => computeWaterfall(waterfallInvestors, waterfallEntries, waterfallSettings, waterfallAsOfDate),
@@ -690,6 +695,7 @@ export default function RealEstateOperationsTab({ selectedCompanyId, mode, opera
         aliases={data.aliases || []}
         waterfall={waterfall}
         asOfDate={waterfallAsOfDate}
+        onAsOfDateChange={setWaterfallAsOfDate}
         currency={money.currency}
         showWaterfall={reportEnabled('investorWaterfallPreview')}
         onSaved={() => setReloadKey((current) => current + 1)}

@@ -96,7 +96,7 @@ export async function GET(request: NextRequest) {
     await ensureRealEstateWaterfallTables();
     await ensureRealEstateTaxReconciliationTables();
     await applyInvestorLedgerCorrections(companyId);
-    const [allLines, cashFlowLines, investors, occupancy, cashActivities, operationalMetrics, mappings, settingsRows, aliases, taxReturns, taxDepreciationRecords] = await Promise.all([
+    const [allLines, cashFlowLines, investors, occupancy, cashActivities, operationalMetrics, mappings, settingsRows, aliases, taxReturns, taxDepreciationRecords, waterfallDistributionInputs] = await Promise.all([
       prisma.$queryRawUnsafe<any[]>(`SELECT * FROM "RealEstateFinancialLine" WHERE "companyId"=$1 ORDER BY "periodEnd", "accountCode"`, companyId),
       prisma.$queryRawUnsafe<any[]>(
         `SELECT "sourceEntity", to_char("periodEnd", 'YYYY-MM-DD') AS "periodEnd", "lineKey", "lineName", "lineOrder", "amount"::float AS "amount"
@@ -132,8 +132,13 @@ export async function GET(request: NextRequest) {
          FROM "RealEstateTaxDepreciationRecord" WHERE "companyId"=$1 ORDER BY "taxYear", "assetReference"`,
         companyId,
       ),
+      prisma.$queryRawUnsafe<any[]>(
+        `SELECT to_char("effectiveDate", 'YYYY-MM-DD') AS "effectiveDate", "memberLoan"::float AS "memberLoan", "carryForward"
+         FROM "RealEstateWaterfallDistribution" WHERE "companyId"=$1 ORDER BY "effectiveDate"`,
+        companyId,
+      ),
     ]);
-    const waterfallSettings = settingsRows[0] || { stabilizationDate: null, preferredReturnRate: 6 };
+    const waterfallSettings = { ...(settingsRows[0] || { stabilizationDate: null, preferredReturnRate: 6 }), distributionInputs: waterfallDistributionInputs };
     const { lines: reportLines, mappings: reportMappings, quickBooksLines, savedQuickBooksMappings, bgahFromQuickBooks } = buildEntityReportLines(allLines, mappings);
     let consolidatedReporting = null;
     let consolidatedBalanceLines = null;
@@ -192,7 +197,7 @@ export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null);
   const companyId = String(body?.companyId || '').trim();
   const kind = String(body?.kind || '').trim();
-  if (!companyId || !['occupancy', 'investor', 'ledger-entry', 'waterfall-settings', 'distribution-batch', 'publish-consolidated', 'statement-note', 'statement-note-delete'].includes(kind)) {
+  if (!companyId || !['occupancy', 'investor', 'ledger-entry', 'waterfall-settings', 'waterfall-distribution', 'distribution-batch', 'publish-consolidated', 'statement-note', 'statement-note-delete'].includes(kind)) {
     return NextResponse.json({ error: 'Company ID and a supported record type are required.' }, { status: 400 });
   }
   const user = await authorize(companyId, 'OPERATIONS_REAL_ESTATE_WRITE');
@@ -250,6 +255,21 @@ export async function POST(request: NextRequest) {
          VALUES ($1,$2::date,$3,NOW())
          ON CONFLICT ("companyId") DO UPDATE SET "stabilizationDate"=EXCLUDED."stabilizationDate","preferredReturnRate"=EXCLUDED."preferredReturnRate","updatedAt"=NOW()`,
         companyId, stabilizationDate, preferredReturnRate,
+      );
+      return NextResponse.json({ ok: true });
+    }
+    if (kind === 'waterfall-distribution') {
+      await ensureRealEstateWaterfallTables();
+      const effectiveDate = String(body.effectiveDate || '');
+      const memberLoan = Number(body.memberLoan);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate) || !Number.isFinite(memberLoan) || memberLoan < 0 || typeof body.carryForward !== 'boolean') {
+        return NextResponse.json({ error: 'Provide the distribution date, a member loan amount of zero or more, and Carry Forward.' }, { status: 400 });
+      }
+      await prisma.$executeRawUnsafe(
+        `INSERT INTO "RealEstateWaterfallDistribution" ("companyId","effectiveDate","memberLoan","carryForward","updatedAt")
+         VALUES ($1,$2::date,$3,$4,NOW())
+         ON CONFLICT ("companyId","effectiveDate") DO UPDATE SET "memberLoan"=EXCLUDED."memberLoan","carryForward"=EXCLUDED."carryForward","updatedAt"=NOW()`,
+        companyId, effectiveDate, Math.round(memberLoan * 100) / 100, body.carryForward,
       );
       return NextResponse.json({ ok: true });
     }
