@@ -364,7 +364,7 @@ export default function ValuationSdeSection5Preview(props: Props) {
       return materialAdjustments.map(({ category, adjustment }) => ({ label: category, impact: adjustment }));
     })().sort((a, b) => Math.abs(b.impact) - Math.abs(a.impact));
     const scheduleShown = Boolean(adjustmentSummary?.length) && selections.sde_ebitdaAdjustments;
-    const scheduleReference = 'the Adjustment Summary in the Quality of Earnings section';
+    const scheduleReference = `the Adjustment Summary in the ${isQoe ? 'Quality of Earnings' : 'Recasted EBITDA'} section`;
 
     const parts: string[] = [];
     if (adjustmentItems.length === 0) {
@@ -742,7 +742,7 @@ export default function ValuationSdeSection5Preview(props: Props) {
 
         {selections.sde_ebitdaAdjustments && (
           <div className="valuation-print-category">
-            {sectionTitle('Quality of Earnings')}
+            {sectionTitle(isQoe ? 'Quality of Earnings' : 'Recasted EBITDA')}
             <ExecutiveSummary>{isQoe ? qoeSectionSummary : sdeSectionSummary}</ExecutiveSummary>
             <div style={{ fontSize: '13px', fontWeight: 700, color: '#334155', marginBottom: '8px' }}>{isQoe ? 'EBITDA Normalization' : 'SDE Analysis'}</div>
             <div className="sde-ebitda-adjustment-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>

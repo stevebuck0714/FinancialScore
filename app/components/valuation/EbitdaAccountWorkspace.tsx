@@ -166,7 +166,7 @@ const iconButton: React.CSSProperties = {
   borderRadius: '4px',
   background: 'white',
   color: '#334155',
-  fontSize: '13px',
+  fontSize: '14px',
   cursor: 'pointer',
 };
 
@@ -244,7 +244,7 @@ const EbitdaAccountDetail: React.FC<{
     padding: '4px 6px',
     border: '1px solid #cbd5e1',
     borderRadius: '4px',
-    fontSize: '12px',
+    fontSize: '14px',
     textAlign: 'right',
     fontFamily: 'monospace',
     boxSizing: 'border-box',
@@ -267,7 +267,7 @@ const EbitdaAccountDetail: React.FC<{
     >
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={account.accountName}>
+          <div style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={account.accountName}>
             {(account.accountCode || account.accountId) && (
               <span style={{ color: '#94a3b8', fontFamily: 'monospace', fontWeight: 500, marginRight: '6px' }}>
                 {account.accountCode || account.accountId}
@@ -275,13 +275,13 @@ const EbitdaAccountDetail: React.FC<{
             )}
             {account.accountName}
           </div>
-          <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
+          <div style={{ fontSize: '13px', color: '#64748b', marginTop: '2px' }}>
             {account.category === 'Revenue' ? 'Income' : account.category} · mapped to {account.targetField} · LTM{' '}
             <strong style={{ color: '#0f172a', fontFamily: 'monospace' }}>{fmtMoney(account.ltm)}</strong>
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
-          <span style={{ fontSize: '10px', color: '#94a3b8', marginRight: '2px' }}>
+          <span style={{ fontSize: '13px', color: '#94a3b8', marginRight: '2px' }}>
             {index === -1 ? '' : `${index + 1} of ${railAccounts.length}`}
           </span>
           <button type="button" style={iconButton} onClick={() => step(-1)} disabled={index <= 0} title="Previous account (↑)">
@@ -312,7 +312,7 @@ const EbitdaAccountDetail: React.FC<{
             gap: '8px',
             padding: '6px 8px',
             borderRadius: '6px',
-            fontSize: '11px',
+            fontSize: '13px',
             ...(saveFailed
               ? { background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b' }
               : dirty || saving
@@ -333,7 +333,7 @@ const EbitdaAccountDetail: React.FC<{
             <button
               type="button"
               onClick={handleSaveClick}
-              style={{ padding: '4px 12px', fontSize: '12px', fontWeight: 700, border: '1px solid #1f70c1', borderRadius: '4px', background: '#1f70c1', color: 'white', cursor: 'pointer', flexShrink: 0 }}
+              style={{ padding: '4px 12px', fontSize: '14px', fontWeight: 700, border: '1px solid #1f70c1', borderRadius: '4px', background: '#1f70c1', color: 'white', cursor: 'pointer', flexShrink: 0 }}
             >
               {saveFailed ? 'Retry save' : 'Save'}
             </button>
@@ -347,12 +347,12 @@ const EbitdaAccountDetail: React.FC<{
           onMouseLeave={() => scheduleHover(false)}
           style={{ position: 'relative', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: eff ? '8px' : 0 }}
         >
-          <div style={{ fontSize: '11px', color: '#475569', minWidth: 0 }}>
+          <div style={{ fontSize: '13px', color: '#475569', minWidth: 0 }}>
             <span style={{ fontWeight: 700, color: '#334155', marginRight: '6px' }}>Adjustment</span>
             {eff ? (
               <span
                 style={{
-                  fontSize: '11px',
+                  fontSize: '13px',
                   fontWeight: 700,
                   padding: '1px 8px',
                   borderRadius: '8px',
@@ -372,7 +372,7 @@ const EbitdaAccountDetail: React.FC<{
               type="button"
               onClick={() => (pickerOpen ? closePicker() : setPinnedOpen(true))}
               aria-expanded={pickerOpen}
-              style={{ padding: '3px 8px', fontSize: '11px', fontWeight: 600, border: '1px solid #cbd5e1', borderRadius: '4px', background: pickerOpen ? '#dbeafe' : 'white', cursor: 'pointer' }}
+              style={{ padding: '3px 8px', fontSize: '13px', fontWeight: 600, border: '1px solid #cbd5e1', borderRadius: '4px', background: pickerOpen ? '#dbeafe' : 'white', cursor: 'pointer' }}
             >
               {eff ? 'Change' : 'Assign'} {pickerOpen ? '▴' : '▾'}
             </button>
@@ -383,7 +383,7 @@ const EbitdaAccountDetail: React.FC<{
                   ctx.handleUnassign(id);
                   closePicker();
                 }}
-                style={{ padding: '3px 8px', fontSize: '11px', fontWeight: 600, color: '#dc2626', border: '1px solid #fecaca', borderRadius: '4px', background: 'white', cursor: 'pointer' }}
+                style={{ padding: '3px 8px', fontSize: '13px', fontWeight: 600, color: '#dc2626', border: '1px solid #fecaca', borderRadius: '4px', background: 'white', cursor: 'pointer' }}
               >
                 Remove
               </button>
@@ -409,7 +409,7 @@ const EbitdaAccountDetail: React.FC<{
         {eff && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-              <label style={{ fontSize: '10px', color: '#64748b' }}>
+              <label style={{ fontSize: '13px', color: '#64748b' }}>
                 Percent of LTM
                 <input
                   type="number"
@@ -421,7 +421,7 @@ const EbitdaAccountDetail: React.FC<{
                   style={{ ...numberInput, ...(mode === 'PERCENT' && ownerAmt > 0 ? activeModeStyle : null) }}
                 />
               </label>
-              <label style={{ fontSize: '10px', color: '#64748b' }}>
+              <label style={{ fontSize: '13px', color: '#64748b' }}>
                 Adjustment $
                 <input
                   type="number"
@@ -439,13 +439,13 @@ const EbitdaAccountDetail: React.FC<{
                 />
               </label>
             </div>
-            <input
-              type="text"
+            <textarea
+              rows={2}
               value={ctx.noteEdits[id] ?? server?.note ?? ''}
               onChange={(e) => ctx.handleChangeNote(id, e.target.value)}
               placeholder="Reason for this adjustment (shown in the Adjustment Summary)"
               maxLength={1000}
-              style={{ width: '100%', padding: '4px 6px', border: '1px solid #e2e8f0', borderRadius: '4px', fontSize: '11px', color: '#475569', boxSizing: 'border-box' }}
+              style={{ width: '100%', minHeight: '48px', padding: '6px 8px', border: '1px solid #e2e8f0', borderRadius: '4px', fontSize: '14px', fontFamily: 'inherit', lineHeight: 1.4, color: '#475569', boxSizing: 'border-box', resize: 'vertical' }}
             />
           </div>
         )}
@@ -570,9 +570,9 @@ const AccountTransactions: React.FC<{
   };
 
   const chip = (label: string, onClear: () => void) => (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '10px', fontWeight: 600, padding: '1px 6px', borderRadius: '8px', background: '#e0e7ff', color: '#3730a3' }}>
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '13px', fontWeight: 600, padding: '1px 6px', borderRadius: '8px', background: '#e0e7ff', color: '#3730a3' }}>
       {label}
-      <button type="button" onClick={onClear} title="Clear filter" style={{ border: 'none', background: 'transparent', color: '#3730a3', cursor: 'pointer', padding: 0, fontSize: '11px' }}>
+      <button type="button" onClick={onClear} title="Clear filter" style={{ border: 'none', background: 'transparent', color: '#3730a3', cursor: 'pointer', padding: 0, fontSize: '13px' }}>
         ×
       </button>
     </span>
@@ -616,7 +616,7 @@ const AccountTransactions: React.FC<{
           </div>
           <div style={{ display: 'flex', gap: '3px', marginTop: '2px' }}>
             {monthly.map((m) => (
-              <span key={m.month} style={{ flex: 1, textAlign: 'center', fontSize: '9px', color: month === m.month ? '#1e40af' : '#94a3b8', fontWeight: month === m.month ? 700 : 400 }}>
+              <span key={m.month} style={{ flex: 1, textAlign: 'center', fontSize: '13px', color: month === m.month ? '#1e40af' : '#94a3b8', fontWeight: month === m.month ? 700 : 400 }}>
                 {formatMonthShort(m.month).slice(0, 3)}
               </span>
             ))}
@@ -625,16 +625,16 @@ const AccountTransactions: React.FC<{
       )}
 
       {!entry ? (
-        <div style={{ fontSize: '11px', color: '#94a3b8', fontStyle: 'italic' }}>Loading transactions…</div>
+        <div style={{ fontSize: '13px', color: '#94a3b8', fontStyle: 'italic' }}>Loading transactions…</div>
       ) : entry.error ? (
-        <div style={{ fontSize: '11px', color: '#b91c1c' }}>
+        <div style={{ fontSize: '13px', color: '#b91c1c' }}>
           Couldn&apos;t load transactions: {entry.error}{' '}
-          <button type="button" onClick={onRetry} style={{ fontSize: '11px', border: '1px solid #fecaca', borderRadius: '4px', background: 'white', cursor: 'pointer' }}>
+          <button type="button" onClick={onRetry} style={{ fontSize: '13px', border: '1px solid #fecaca', borderRadius: '4px', background: 'white', cursor: 'pointer' }}>
             Retry
           </button>
         </div>
       ) : !data?.available ? (
-        <div style={{ fontSize: '11px', color: '#64748b', background: '#f8fafc', border: '1px dashed #cbd5e1', borderRadius: '6px', padding: '10px' }}>
+        <div style={{ fontSize: '13px', color: '#64748b', background: '#f8fafc', border: '1px dashed #cbd5e1', borderRadius: '6px', padding: '10px' }}>
           {data?.reason || 'No transaction detail is available for this account.'}
         </div>
       ) : (
@@ -646,7 +646,7 @@ const AccountTransactions: React.FC<{
                   key={v}
                   type="button"
                   onClick={() => setView(v)}
-                  style={{ padding: '3px 8px', fontSize: '11px', fontWeight: 600, border: 'none', background: view === v ? '#1f70c1' : 'white', color: view === v ? 'white' : '#334155', cursor: 'pointer' }}
+                  style={{ padding: '3px 8px', fontSize: '13px', fontWeight: 600, border: 'none', background: view === v ? '#1f70c1' : 'white', color: view === v ? 'white' : '#334155', cursor: 'pointer' }}
                 >
                   {v === 'list' ? 'Transactions' : 'By name'}
                 </button>
@@ -660,19 +660,19 @@ const AccountTransactions: React.FC<{
                 setLimit(PAGE_SIZE);
               }}
               placeholder="Search type, number, name, memo…"
-              style={{ flex: 1, minWidth: '140px', padding: '4px 8px', fontSize: '11px', border: '1px solid #cbd5e1', borderRadius: '4px' }}
+              style={{ flex: 1, minWidth: '140px', padding: '4px 8px', fontSize: '13px', border: '1px solid #cbd5e1', borderRadius: '4px' }}
             />
             <button
               type="button"
               onClick={handleExport}
               disabled={exporting || (view === 'names' ? groups.length === 0 : rows.length === 0)}
               title={view === 'names' ? 'Download the name totals shown' : 'Download the transactions shown, with current filters'}
-              style={{ padding: '3px 8px', border: '1px solid #94a3b8', borderRadius: '4px', background: 'white', color: '#334155', fontSize: '11px', fontWeight: 700, cursor: exporting ? 'wait' : 'pointer' }}
+              style={{ padding: '3px 8px', border: '1px solid #94a3b8', borderRadius: '4px', background: 'white', color: '#334155', fontSize: '13px', fontWeight: 700, cursor: exporting ? 'wait' : 'pointer' }}
             >
               {exporting ? 'Exporting…' : 'Export to Excel'}
             </button>
           </div>
-          {exportError && <div style={{ fontSize: '10px', color: '#b91c1c' }}>{exportError}</div>}
+          {exportError && <div style={{ fontSize: '13px', color: '#b91c1c' }}>{exportError}</div>}
           {(month || nameFilter) && (
             <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
               {month && chip(formatMonthShort(month), () => setMonth(null))}
@@ -683,7 +683,7 @@ const AccountTransactions: React.FC<{
           <div style={{ flex: 1, minHeight: '160px', overflowY: 'auto', border: '1px solid #f1f5f9', borderRadius: '6px' }}>
             {view === 'names' ? (
               groups.length === 0 ? (
-                <div style={{ padding: '10px', fontSize: '11px', color: '#94a3b8', fontStyle: 'italic' }}>No transactions match.</div>
+                <div style={{ padding: '10px', fontSize: '13px', color: '#94a3b8', fontStyle: 'italic' }}>No transactions match.</div>
               ) : (
                 groups.map((g) => (
                   <button
@@ -706,12 +706,12 @@ const AccountTransactions: React.FC<{
                       background: 'transparent',
                       cursor: 'pointer',
                       textAlign: 'left',
-                      fontSize: '12px',
+                      fontSize: '14px',
                       color: '#1e293b',
                     }}
                   >
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.name}</span>
-                    <span style={{ textAlign: 'right', color: '#64748b', fontSize: '11px' }}>{g.count}</span>
+                    <span style={{ textAlign: 'right', color: '#64748b', fontSize: '13px' }}>{g.count}</span>
                     <span style={{ textAlign: 'right', fontFamily: 'monospace', fontWeight: 600, color: g.total < 0 ? '#dc2626' : '#0f172a' }}>{fmtMoney(g.total)}</span>
                   </button>
                 ))
@@ -725,7 +725,7 @@ const AccountTransactions: React.FC<{
                     top: 0,
                     background: '#f1f5f9',
                     padding: '4px 8px',
-                    fontSize: '10px',
+                    fontSize: '13px',
                     fontWeight: 700,
                     color: '#64748b',
                     textTransform: 'uppercase',
@@ -742,21 +742,21 @@ const AccountTransactions: React.FC<{
                   </button>
                 </div>
                 {rows.length === 0 ? (
-                  <div style={{ padding: '10px', fontSize: '11px', color: '#94a3b8', fontStyle: 'italic' }}>No transactions match.</div>
+                  <div style={{ padding: '10px', fontSize: '13px', color: '#94a3b8', fontStyle: 'italic' }}>No transactions match.</div>
                 ) : (
                   rows.slice(0, limit).map((t, i) => (
-                    <div key={`${t.date}-${i}`} style={{ ...header, padding: '4px 8px', borderBottom: '1px dashed #f1f5f9', fontSize: '11px', color: '#334155' }}>
+                    <div key={`${t.date}-${i}`} style={{ ...header, padding: '4px 8px', borderBottom: '1px dashed #f1f5f9', fontSize: '13px', color: '#334155' }}>
                       <span style={{ fontFamily: 'monospace', color: '#475569' }}>{formatTxnDate(t.date)}</span>
                       <span style={{ minWidth: 0 }}>
                         <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.type || '—'}</span>
-                        {t.num && <span style={{ display: 'block', fontSize: '10px', color: '#94a3b8', fontFamily: 'monospace' }}>#{t.num}</span>}
+                        {t.num && <span style={{ display: 'block', fontSize: '13px', color: '#94a3b8', fontFamily: 'monospace' }}>#{t.num}</span>}
                       </span>
                       <span style={{ minWidth: 0 }}>
                         <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#0f172a' }} title={t.name}>
                           {t.name || <span style={{ color: '#94a3b8' }}>{NO_NAME}</span>}
                         </span>
                         {t.memo && (
-                          <span style={{ display: 'block', fontSize: '10px', color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={t.memo}>
+                          <span style={{ display: 'block', fontSize: '13px', color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={t.memo}>
                             {t.memo}
                           </span>
                         )}
@@ -769,7 +769,7 @@ const AccountTransactions: React.FC<{
                   <button
                     type="button"
                     onClick={() => setLimit(limit + PAGE_SIZE)}
-                    style={{ width: '100%', padding: '6px', fontSize: '11px', fontWeight: 600, border: 'none', background: '#f8fafc', color: '#1f70c1', cursor: 'pointer' }}
+                    style={{ width: '100%', padding: '6px', fontSize: '13px', fontWeight: 600, border: 'none', background: '#f8fafc', color: '#1f70c1', cursor: 'pointer' }}
                   >
                     Show {Math.min(PAGE_SIZE, rows.length - limit)} more of {rows.length - limit} remaining
                   </button>
@@ -778,7 +778,7 @@ const AccountTransactions: React.FC<{
             )}
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: '#475569' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', color: '#475569' }}>
             <span>
               {view === 'names' ? `${groups.length} names · ` : ''}
               {view === 'names' ? scoped.length : rows.length} transaction{(view === 'names' ? scoped.length : rows.length) === 1 ? '' : 's'}
@@ -789,7 +789,7 @@ const AccountTransactions: React.FC<{
             </strong>
           </div>
           {Math.abs(ledgerGap) >= 1 && (
-            <div style={{ fontSize: '10px', color: '#b45309' }}>
+            <div style={{ fontSize: '13px', color: '#b45309' }}>
               Ledger detail totals {fmtMoney(data.total)}, which differs from the account&apos;s LTM of {fmtMoney(account.ltm)} by {fmtMoney(Math.abs(ledgerGap))}.
             </div>
           )}

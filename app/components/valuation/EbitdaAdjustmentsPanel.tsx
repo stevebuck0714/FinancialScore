@@ -759,10 +759,10 @@ const MonthlyDrilldown: React.FC<{ months: Array<{ month: string; value: number 
   return (
     <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '6px', padding: '8px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-        <span style={{ fontSize: '10px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+        <span style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
           12-Month Detail
         </span>
-        <span style={{ fontSize: '10px', color: '#64748b' }}>
+        <span style={{ fontSize: '11px', color: '#64748b' }}>
           Avg <strong style={{ color: '#0f172a' }}>{fmtMoney(avg)}</strong>
         </span>
       </div>
@@ -784,7 +784,7 @@ const MonthlyDrilldown: React.FC<{ months: Array<{ month: string; value: number 
           );
         })}
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '2px', fontSize: '9px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '2px', fontSize: '11px' }}>
         {months.map((m) => (
           <div key={m.month} style={{ textAlign: 'center', color: '#475569' }}>
             <div style={{ fontWeight: 700, color: '#0f172a' }}>{m.month.slice(5)}</div>
@@ -838,7 +838,7 @@ export const EbitdaBucketCard: React.FC<{ bucket: SdeBucket }> = ({ bucket }) =>
               display: 'grid',
               gridTemplateColumns: '1fr 70px 50px 70px 16px',
               gap: '4px',
-              fontSize: '10px',
+              fontSize: '11px',
               fontWeight: 700,
               color: '#64748b',
               textTransform: 'uppercase',
@@ -888,7 +888,7 @@ export const EbitdaBucketCard: React.FC<{ bucket: SdeBucket }> = ({ bucket }) =>
                     }}
                     title={`${a.accountCode || a.accountId || ''} ${a.accountName} (→ ${a.targetField})`}
                   >
-                    <span style={{ color: '#64748b', fontSize: '10px', marginRight: '4px' }}>{expanded ? '▾' : '▸'}</span>
+                    <span style={{ color: '#64748b', fontSize: '11px', marginRight: '4px' }}>{expanded ? '▾' : '▸'}</span>
                     <span style={{ color: '#94a3b8', fontFamily: 'monospace', marginRight: '4px' }}>
                       {a.accountCode || a.accountId || ''}
                     </span>
@@ -938,7 +938,7 @@ export const EbitdaBucketCard: React.FC<{ bucket: SdeBucket }> = ({ bucket }) =>
                       border: '1px solid #cbd5e1',
                       borderRadius: '3px',
                       cursor: 'pointer',
-                      fontSize: '10px',
+                      fontSize: '11px',
                       color: '#94a3b8',
                     }}
                   >
@@ -1098,7 +1098,7 @@ export const EbitdaHelperBar: React.FC = () => {
               }}
               style={{
                 padding: '4px 8px',
-                fontSize: '10px',
+                fontSize: '11px',
                 fontWeight: 700,
                 color: '#1e293b',
                 background: ctx.assignPickerOpen === b ? '#dbeafe' : 'white',
@@ -1140,7 +1140,7 @@ export const EbitdaHelperBar: React.FC = () => {
                   onClick={() => ctx.handleAssign(m.id, ctx.assignPickerOpen!)}
                   style={{
                     padding: '4px 6px',
-                    fontSize: '10px',
+                    fontSize: '11px',
                     color: '#1e293b',
                     background: '#f8fafc',
                     border: '1px solid #e2e8f0',
@@ -1291,9 +1291,9 @@ export const EbitdaAccountList: React.FC = () => {
       }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '6px' }}>
-        <div style={{ fontSize: '13px', fontWeight: 700, color: '#334155' }}>Accounts (LTM)</div>
+        <div style={{ fontSize: '15px', fontWeight: 700, color: '#334155' }}>Accounts (LTM)</div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <div style={{ fontSize: '10px', color: '#64748b' }}>{accounts.length} mapped</div>
+          <div style={{ fontSize: '13px', color: '#64748b' }}>{accounts.length} mapped</div>
           <button
             type="button"
             onClick={handleExport}
@@ -1305,7 +1305,7 @@ export const EbitdaAccountList: React.FC = () => {
               borderRadius: '4px',
               background: 'white',
               color: '#334155',
-              fontSize: '10px',
+              fontSize: '13px',
               fontWeight: 700,
               cursor: exporting ? 'wait' : 'pointer',
             }}
@@ -1314,8 +1314,8 @@ export const EbitdaAccountList: React.FC = () => {
           </button>
         </div>
       </div>
-      {exportError && <div style={{ fontSize: '10px', color: '#b91c1c', marginBottom: '6px' }}>{exportError}</div>}
-      <div style={{ fontSize: '10px', color: '#64748b', marginBottom: '8px' }}>
+      {exportError && <div style={{ fontSize: '13px', color: '#b91c1c', marginBottom: '6px' }}>{exportError}</div>}
+      <div style={{ fontSize: '13px', color: '#64748b', marginBottom: '8px' }}>
         Click an account to see its transactions and assign it to an adjustment. Edits queue until you click Save Changes.
       </div>
       <input
@@ -1326,7 +1326,7 @@ export const EbitdaAccountList: React.FC = () => {
         style={{
           width: '100%',
           padding: '5px 8px',
-          fontSize: '11px',
+          fontSize: '13px',
           border: '1px solid #cbd5e1',
           borderRadius: '4px',
           marginBottom: '8px',
@@ -1346,9 +1346,9 @@ export const EbitdaAccountList: React.FC = () => {
         }}
       >
         {ctx.loading && accounts.length === 0 ? (
-          <div style={{ padding: '12px', fontSize: '11px', color: '#94a3b8', fontStyle: 'italic' }}>Loading…</div>
+          <div style={{ padding: '12px', fontSize: '13px', color: '#94a3b8', fontStyle: 'italic' }}>Loading…</div>
         ) : accounts.length === 0 ? (
-          <div style={{ padding: '12px', fontSize: '11px', color: '#94a3b8', fontStyle: 'italic' }}>
+          <div style={{ padding: '12px', fontSize: '13px', color: '#94a3b8', fontStyle: 'italic' }}>
             No mapped accounts found for this company.
           </div>
         ) : (
@@ -1375,11 +1375,11 @@ export const EbitdaAccountList: React.FC = () => {
                     textAlign: 'left',
                   }}
                 >
-                  <span style={{ fontSize: '11px', fontWeight: 700, color: '#1e293b' }}>
+                  <span style={{ fontSize: '13px', fontWeight: 700, color: '#1e293b' }}>
                     <span style={{ color: '#64748b', marginRight: '4px' }}>{isCollapsed ? '▸' : '▾'}</span>
                     {displayCategory} <span style={{ color: '#64748b', fontWeight: 500 }}>({t.count})</span>
                   </span>
-                  <span style={{ fontSize: '10px', fontFamily: 'monospace', color: '#475569', fontWeight: 700 }}>
+                  <span style={{ fontSize: '13px', fontFamily: 'monospace', color: '#475569', fontWeight: 700 }}>
                     {fmtMoney(t.total)}
                   </span>
                 </button>
@@ -1421,28 +1421,28 @@ export const EbitdaAccountList: React.FC = () => {
                           >
                             <span
                               style={{
-                                fontSize: '13px',
+                                fontSize: '15px',
                                 color: '#1e293b',
                                 overflow: 'hidden',
                                 textOverflow: 'ellipsis',
                                 whiteSpace: 'nowrap',
                               }}
                             >
-                              <span style={{ color: '#94a3b8', fontFamily: 'monospace', marginRight: '4px', fontSize: '12px' }}>
+                              <span style={{ color: '#94a3b8', fontFamily: 'monospace', marginRight: '4px', fontSize: '14px' }}>
                                 {a.accountCode || a.accountId || ''}
                               </span>
                               {a.accountName}
                             </span>
-                            <span style={{ fontSize: '13px', fontFamily: 'monospace', fontWeight: 700, color: '#0f172a' }}>
+                            <span style={{ fontSize: '15px', fontFamily: 'monospace', fontWeight: 700, color: '#0f172a' }}>
                               {fmtMoney(a.ltm)}
                             </span>
                           </button>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '2px' }}>
-                            <span style={{ fontSize: '10px', color: '#64748b' }}>{a.targetField}</span>
+                            <span style={{ fontSize: '14px', color: '#64748b' }}>{a.targetField}</span>
                             {eff && (
                               <span
                                 style={{
-                                  fontSize: '10px',
+                                  fontSize: '13px',
                                   fontWeight: 700,
                                   padding: '1px 6px',
                                   borderRadius: '8px',
@@ -1485,7 +1485,7 @@ export const EbitdaAssignmentPicker: React.FC<{ account: AccountListEntry; onPic
         <div key={b} style={{ borderLeft: `3px solid ${BUCKET_CHIP_COLORS[b].bg}`, paddingLeft: '5px' }}>
           <div
             style={{
-              fontSize: '10px',
+              fontSize: '11px',
               fontWeight: 700,
               color: BUCKET_CHIP_COLORS[b].fg,
               textTransform: 'uppercase',
@@ -1691,19 +1691,23 @@ export const EbitdaLineItemAccounts: React.FC<{
     border: '1px solid #cbd5e1',
     borderRadius: '2px',
     cursor: 'pointer',
-    fontSize: '10px',
+    fontSize: '11px',
     color: '#94a3b8',
   };
   const rowGrid = '1fr 76px 52px 84px 18px';
   const activeModeStyle: React.CSSProperties = { borderColor: '#2563eb', boxShadow: '0 0 0 1px #2563eb inset' };
   const noteInputStyle: React.CSSProperties = {
     width: '100%',
-    padding: '2px 6px',
+    minHeight: '48px',
+    padding: '6px 8px',
     border: '1px solid #e2e8f0',
-    borderRadius: '2px',
-    fontSize: '11px',
+    borderRadius: '4px',
+    fontSize: '12px',
+    fontFamily: 'inherit',
+    lineHeight: 1.4,
     color: '#475569',
     boxSizing: 'border-box',
+    resize: 'vertical',
   };
 
   return (
@@ -1745,7 +1749,7 @@ export const EbitdaLineItemAccounts: React.FC<{
         </button>
       )}
       {accounts.length > 0 && showRows && (
-        <div style={{ display: 'grid', gridTemplateColumns: rowGrid, gap: '6px', fontSize: '10px', color: '#94a3b8', textAlign: 'right' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: rowGrid, gap: '6px', fontSize: '11px', color: '#94a3b8', textAlign: 'right' }}>
           <span />
           <span>LTM</span>
           <span>%</span>
@@ -1794,8 +1798,8 @@ export const EbitdaLineItemAccounts: React.FC<{
         </div>
       )}
       {hasManual && onChangeManualNote && (
-        <input
-          type="text"
+        <textarea
+          rows={2}
           value={manualNote ?? ''}
           onChange={(e) => onChangeManualNote(e.target.value)}
           placeholder="Reason for this adjustment (shown in the Adjustment Summary)"
@@ -1891,8 +1895,8 @@ export const EbitdaLineItemAccounts: React.FC<{
             </button>
           </div>
           {ownerAmt >= 0.5 && (
-            <input
-              type="text"
+            <textarea
+              rows={2}
               value={ctx.noteEdits[a.mappingId] ?? a.note ?? ''}
               onChange={(e) => ctx.handleChangeNote(a.mappingId, e.target.value)}
               placeholder="Reason for this adjustment (shown in the Adjustment Summary)"

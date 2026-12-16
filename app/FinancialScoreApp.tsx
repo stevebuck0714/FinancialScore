@@ -12477,7 +12477,7 @@ function FinancialScorePage() {
       title: '4. SDE Valuation',
       rows: [
         { key: 'sde_executiveSummary', label: 'Executive Summary' },
-        { key: 'sde_ebitdaAdjustments', label: 'Quality of Earnings' },
+        { key: 'sde_ebitdaAdjustments', label: 'Recasted EBITDA' },
       ],
     },
     {
@@ -13798,7 +13798,7 @@ function FinancialScorePage() {
       }
       if (valuationBuilderSelections.sde_ebitdaAdjustments) {
         const c: string[] = [];
-        c.push(`${rowLabel('sde_ebitdaAdjustments', 'Quality of Earnings')}:`);
+        c.push(`${rowLabel('sde_ebitdaAdjustments', 'Recasted EBITDA')}:`);
         c.push(`- Reported EBITDA baseline: ${money(valuationExecutiveOverview.ttmEbitda)}.`);
         c.push(`- Net normalization adjustments (to SDE): ${money(adjustments)}.`);
         c.push(`- Normalized SDE: ${money(valuationExecutiveOverview.ttmSde)}.`);
@@ -25138,7 +25138,7 @@ function FinancialScorePage() {
                   <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', borderBottom: '2px solid #e2e8f0' }}>
                     {[
                       { id: 'recommendations' as const, label: 'Executive Summary' },
-                      { id: 'ebitda-adjustments' as const, label: 'Quality of Earnings' },
+                      { id: 'ebitda-adjustments' as const, label: 'Recasted EBITDA' },
                       { id: 'income-statement' as const, label: 'Income Statement' },
                       { id: 'revenue-quality' as const, label: 'Revenue Quality' },
                       { id: 'customer-quality' as const, label: 'Customer Quality' },
@@ -25182,7 +25182,7 @@ function FinancialScorePage() {
                 <div style={{ background: 'white', borderRadius: '10px', padding: '16px', marginBottom: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
                     <h2 style={{ fontSize: '20px', fontWeight: '600', color: '#1e293b', margin: 0 }}>
-                      SDE Analysis
+                      {currentView === 'valuation' ? 'Recasted EBITDA' : 'SDE Analysis'}
                     </h2>
                     <EbitdaSaveAllButton
                       status={valuationSaveStatus}
@@ -25584,8 +25584,8 @@ function FinancialScorePage() {
                                   return (
                                     <g key={pct}>
                                       <line x1={pad.left} y1={y} x2={width - pad.right} y2={y} stroke="#e2e8f0" strokeWidth="1" />
-                                      <text x={pad.left - 8} y={y + 4} textAnchor="end" fontSize="10" fill="#64748b">${leftVal}M</text>
-                                      <text x={width - pad.right + 8} y={y + 4} textAnchor="start" fontSize="10" fill="#64748b">{rightVal}%</text>
+                                      <text x={pad.left - 8} y={y + 4} textAnchor="end" fontSize="11" fill="#64748b">${leftVal}M</text>
+                                      <text x={width - pad.right + 8} y={y + 4} textAnchor="start" fontSize="11" fill="#64748b">{rightVal}%</text>
                                     </g>
                                   );
                                 })}
@@ -25597,14 +25597,14 @@ function FinancialScorePage() {
                                   return (
                                     <g key={d.year}>
                                       <rect x={centerX - barW / 2} y={barY} width={barW} height={barH} fill="#1d76c3" rx="3" />
-                                      <text x={centerX} y={barY + 16} textAnchor="middle" fontSize="10" fill="white" fontWeight="700">
+                                      <text x={centerX} y={barY + 16} textAnchor="middle" fontSize="11" fill="white" fontWeight="700">
                                         ${Math.round(d.revenue / 1_000_000)}
                                       </text>
                                       <circle cx={centerX} cy={marginY} r="4" fill="#5fbcd3" stroke="white" strokeWidth="1.5" />
-                                      <text x={centerX} y={marginY - 8} textAnchor="middle" fontSize="10" fill="#0f766e" fontWeight="700">
+                                      <text x={centerX} y={marginY - 8} textAnchor="middle" fontSize="11" fill="#0f766e" fontWeight="700">
                                         {d.ebitdaMargin.toFixed(1)}%
                                       </text>
-                                      <text x={centerX} y={height - pad.bottom + 16} textAnchor="middle" fontSize="10" fill="#475569">
+                                      <text x={centerX} y={height - pad.bottom + 16} textAnchor="middle" fontSize="11" fill="#475569">
                                         {d.year}
                                       </text>
                                     </g>
@@ -25674,7 +25674,7 @@ function FinancialScorePage() {
                                 return (
                                   <g key={pct}>
                                     <line x1={pad.left} y1={y} x2={width - pad.right} y2={y} stroke="#e2e8f0" strokeWidth="1" />
-                                    <text x={pad.left - 8} y={y + 4} textAnchor="end" fontSize="10" fill="#64748b">
+                                    <text x={pad.left - 8} y={y + 4} textAnchor="end" fontSize="11" fill="#64748b">
                                       {formatCompactDollar(val)}
                                     </text>
                                   </g>
@@ -25709,7 +25709,7 @@ function FinancialScorePage() {
                                       x={cx}
                                       y={yTop - 6}
                                       textAnchor="middle"
-                                      fontSize="10"
+                                      fontSize="11"
                                       fill="#334155"
                                       fontWeight="700"
                                     >
@@ -25717,7 +25717,7 @@ function FinancialScorePage() {
                                         ? `${delta >= 0 ? '+' : '-'}${formatCompactDollar(Math.abs(delta))}`
                                         : formatCompactDollar(bar.end)}
                                     </text>
-                                    <text x={cx} y={height - pad.bottom + 14} textAnchor="middle" fontSize="9" fill="#475569">
+                                    <text x={cx} y={height - pad.bottom + 14} textAnchor="middle" fontSize="11" fill="#475569">
                                       {bar.label}
                                     </text>
                                     {idx < bars.length - 1 && (
