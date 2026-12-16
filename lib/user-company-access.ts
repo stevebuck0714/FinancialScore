@@ -1,4 +1,5 @@
 import prisma from '@/lib/prisma';
+import { getInactiveCompanyIds, isCompanyInactive } from '@/lib/company-lifecycle';
 
 export type AccessibleCompany = {
   companyId: string;
@@ -32,6 +33,14 @@ function getUserCompanyAccessDelegate(db: CompanyAccessDb = prisma):
 }
 
 export async function listAccessibleCompaniesForUser(userId: string): Promise<AccessibleCompany[]> {
+  const role = (await prisma.user.findUnique({ where: { id: userId }, select: { role: true } }))?.role;
+  const companies = await listAccessibleCompaniesIncludingInactive(userId);
+  if (role === 'SITEADMIN') return companies;
+  const inactive = await getInactiveCompanyIds(companies.map((c) => c.companyId));
+  return companies.filter((c) => !inactive.has(c.companyId));
+}
+
+async function listAccessibleCompaniesIncludingInactive(userId: string): Promise<AccessibleCompany[]> {
   const userContext = await prisma.user.findUnique({
     where: { id: userId },
     select: {
@@ -224,6 +233,7 @@ export async function ensureLegacyCompanyAccess(userId: string): Promise<void> {
   });
 
   if (!user?.companyId) return;
+  if (await isCompanyInactive(user.companyId)) return;
 
   await userCompanyAccess.upsert({
     where: {

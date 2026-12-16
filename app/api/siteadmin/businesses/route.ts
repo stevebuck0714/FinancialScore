@@ -2,6 +2,42 @@ import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { resolveCompanyIndustrySectorCategory } from '@/lib/industry-sector-resolver';
 
+type BusinessRow = {
+  id: string;
+  name: string;
+  industrySector: string | null;
+  industrySectorCategory: string | null;
+  deactivatedAt?: Date | null;
+  deactivatedByEmail?: string | null;
+  formerConsultantName?: string | null;
+  dataRetainUntil?: Date | null;
+};
+
+async function loadBusinessRows(): Promise<BusinessRow[]> {
+  try {
+    return await prisma.$queryRaw<BusinessRow[]>`
+      SELECT c.id, c.name, c."industrySector", c."industrySectorCategory",
+             c."deactivatedAt", c."deactivatedByEmail", c."dataRetainUntil",
+             COALESCE(fc."companyName", fc."fullName") AS "formerConsultantName"
+      FROM "Company" c
+      LEFT JOIN "Consultant" fc ON fc.id = c."formerConsultantId"
+      WHERE c."consultantId" IS NULL
+        AND COALESCE(c.name, '') NOT LIKE '% (DELETED)%'
+      ORDER BY c.name ASC
+    `;
+  } catch (error) {
+    // Deactivation columns are missing until the retention migration runs.
+    console.warn('Site admin businesses: falling back to pre-retention columns', error);
+    return prisma.$queryRaw<BusinessRow[]>`
+      SELECT id, name, "industrySector", "industrySectorCategory"
+      FROM "Company"
+      WHERE "consultantId" IS NULL
+        AND COALESCE(name, '') NOT LIKE '% (DELETED)%'
+      ORDER BY name ASC
+    `;
+  }
+}
+
 export async function GET() {
   try {
     if (process.env.NODE_ENV === 'production') {
@@ -12,18 +48,7 @@ export async function GET() {
       }
     }
 
-    const rows = await prisma.$queryRaw<Array<{
-      id: string;
-      name: string;
-      industrySector: string | null;
-      industrySectorCategory: string | null;
-    }>>`
-      SELECT id, name, "industrySector", "industrySectorCategory"
-      FROM "Company"
-      WHERE "consultantId" IS NULL
-        AND COALESCE(name, '') NOT LIKE '% (DELETED)%'
-      ORDER BY name ASC
-    `;
+    const rows = await loadBusinessRows();
 
     return NextResponse.json({
       companies: (rows || []).map((row) => ({
@@ -32,6 +57,11 @@ export async function GET() {
         industrySector: row.industrySector,
         industrySectorCategory: resolveCompanyIndustrySectorCategory(row),
         consultantId: null,
+        isInactive: Boolean(row.deactivatedAt),
+        deactivatedAt: row.deactivatedAt ? new Date(row.deactivatedAt).toISOString() : null,
+        deactivatedByEmail: row.deactivatedByEmail ?? null,
+        formerConsultantName: row.formerConsultantName ?? null,
+        dataRetainUntil: row.dataRetainUntil ? new Date(row.dataRetainUntil).toISOString() : null,
       })),
     });
   } catch (error: any) {

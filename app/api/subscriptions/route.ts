@@ -9,6 +9,7 @@ import {
   getRecurringBillingStatus,
 } from '@/lib/usaepay';
 import { addMonthsClamped, billingIntervalMonths } from '@/lib/billing/dateMath';
+import { startRetentionOnCancellation } from '@/lib/company-lifecycle';
 
 // GET - Get subscription details for a company
 export async function GET(request: NextRequest) {
@@ -385,13 +386,15 @@ export async function DELETE(request: NextRequest) {
     }
 
     // Update subscription status
+    const cancelledAt = new Date();
     await prisma.subscription.update({
       where: { companyId },
       data: {
         status: 'CANCELED',
-        billingEndDate: new Date(),
+        billingEndDate: cancelledAt,
       },
     });
+    await startRetentionOnCancellation(companyId, cancelledAt);
 
     // Update company's subscription status
     await prisma.company.update({

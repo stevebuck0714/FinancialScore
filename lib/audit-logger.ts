@@ -34,6 +34,7 @@ export type AuditAction =
   | 'COMPANY_VIEWED'
   | 'COMPANY_UPDATED'
   | 'COMPANY_DELETED'
+  | 'COMPANY_DEACTIVATED'
   | 'COMPANY_PRICING_UPDATED'
   
   // User Management
@@ -209,7 +210,7 @@ export async function auditForbiddenAccess(
  * Log company operations
  */
 export async function auditCompanyOperation(
-  action: 'COMPANY_CREATED' | 'COMPANY_VIEWED' | 'COMPANY_UPDATED' | 'COMPANY_DELETED' | 'COMPANY_PRICING_UPDATED',
+  action: 'COMPANY_CREATED' | 'COMPANY_VIEWED' | 'COMPANY_UPDATED' | 'COMPANY_DELETED' | 'COMPANY_DEACTIVATED' | 'COMPANY_PRICING_UPDATED',
   companyId: string,
   changes?: Record<string, any>
 ): Promise<void> {

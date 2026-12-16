@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { formatCurrency, formatDate } from '@/lib/billing/billingHelpers';
+import { formatEstDateLabel } from '@/lib/time/eastern';
 
 type CompanyRow = {
   id: string;
@@ -407,13 +408,24 @@ export default function CommercialTermsTab() {
 
     try {
       setDeletingCompanyId(company.id);
-      const response = await fetch(`/api/companies/${company.id}`, {
-        method: 'DELETE',
-        headers: {
-          'x-confirm-delete': 'true',
-        },
-      });
-      const result = await response.json().catch(() => ({}));
+      const requestDelete = (overrideRetention: boolean) =>
+        fetch(`/api/companies/${company.id}`, {
+          method: 'DELETE',
+          headers: {
+            'x-confirm-delete': 'true',
+            ...(overrideRetention ? { 'x-confirm-retention-override': 'true' } : {}),
+          },
+        });
+      let response = await requestDelete(false);
+      let result = await response.json().catch(() => ({}));
+      if (response.status === 409 && result?.retentionHold) {
+        const retainUntil = result.dataRetainUntil ? formatEstDateLabel(result.dataRetainUntil) : 'the end of its retention period';
+        if (!window.confirm(`"${company.name}" must be retained until ${retainUntil} (5-year data retention). Permanently delete it anyway?`)) {
+          return;
+        }
+        response = await requestDelete(true);
+        result = await response.json().catch(() => ({}));
+      }
 
       if (!response.ok || !result.success) {
         throw new Error(result?.error || 'Failed to delete company');

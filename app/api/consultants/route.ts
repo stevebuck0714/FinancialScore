@@ -2,93 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { hashPassword } from '@/lib/auth';
 import { validatePassword } from '@/lib/password-validator';
-
-const COMPANY_SCOPED_TABLE_DELETE_ORDER = [
-  'FinancialForecastBudgetArchive',
-  'FinancialForecastInputSettings',
-  'CustomReport',
-  'UserCompanyAccess',
-  'CompanyDocumentChunk',
-  'DataRoomDocument',
-  'CompanyDocument',
-  'MonthlyFinancial',
-  'FinancialRecord',
-  'AssessmentRecord',
-  'CompanyProfile',
-  'AccountingConnection',
-  'OperationalSystemConnection',
-  'PlatosClosetMonthlyFact',
-  'PlatosClosetWorkbookSnapshot',
-  'ApiSyncLog',
-  'PulseExecBriefingCache',
-  'PulseDailySummary',
-  'InforSyncTaskAttempt',
-  'InforSyncTask',
-  'InforSyncRun',
-  'InforRawRecord',
-  'InforRawBatch',
-  'InforRawCompleteness',
-  'InforItemOverviewCache',
-  'AccountMapping',
-  'XeroTransaction',
-  'PaymentTransaction',
-  'SubscriptionEvent',
-  'Subscription',
-  'RevenueRecord',
-  'Loan',
-  'CustomerSalesSnapshot',
-  'ARAgingSnapshot',
-  'AROpenInvoiceSnapshot',
-  'ARPaymentFact',
-  'GLTransactionFact',
-  'APTransactionFact',
-  'ARTransactionFact',
-  'ARInvoiceDetail',
-  'ARInvoiceOriginMap',
-  'CustomerContractStatus',
-  'CustomerCashFlow',
-  'CustomerOrderLineSnapshot',
-  'CustomerOrderLineFilled',
-  'CustomerOrderLineFilledBackfill',
-  'SalesInvoiceHeaderSnapshot',
-  'APOpenBillSnapshot',
-  'APPaymentFact',
-  'APAgingSnapshot',
-  'VendorSnapshot',
-  'ProductSalesSnapshot',
-  'CompanyItemDutyApplication',
-  'CompanyItemDuty',
-  'InventorySnapshot',
-  'CashSnapshot',
-  'DailyFinancialSnapshot',
-  'DailyFinancialImportRun',
-  'FinancialMonthPublish',
-  'DailyFinancialMappedLine',
-  'BalanceSheetAnchor',
-  'BalanceSheetAccountAnchor',
-] as const;
-
-function quoteIdentifier(identifier: string): string {
-  return `"${identifier.replace(/"/g, '""')}"`;
-}
-
-async function getExistingCompanyScopedTables(): Promise<Set<string>> {
-  const rows = await prisma.$queryRawUnsafe<Array<{ tableName: string }>>(
-    `SELECT tablename AS "tableName"
-     FROM pg_catalog.pg_tables
-     WHERE schemaname = 'public'
-       AND tablename = ANY($1::text[])`,
-    COMPANY_SCOPED_TABLE_DELETE_ORDER as unknown as string[],
-  );
-  return new Set(rows.map((row) => row.tableName));
-}
-
-async function deleteCompanyScopedRows(tx: any, tableName: string, companyId: string) {
-  await tx.$executeRawUnsafe(
-    `DELETE FROM ${quoteIdentifier(tableName)} WHERE "companyId" = $1`,
-    companyId,
-  );
-}
+import { randomBytes } from 'node:crypto';
+import { requireAuth } from '@/lib/tenant-security';
+import { auditCompanyOperation } from '@/lib/audit-logger';
+import { deactivateCompany } from '@/lib/company-lifecycle';
 
 async function hasCompanyColumn(columnName: string): Promise<boolean> {
   const runtimeCompanyModel = ((prisma as any)?._runtimeDataModel?.models?.Company || null) as
@@ -555,6 +472,14 @@ export async function PUT(request: NextRequest) {
 // DELETE consultant
 export async function DELETE(request: NextRequest) {
   try {
+    const context = await requireAuth().catch(() => null);
+    if (!context || context.role !== 'SITEADMIN') {
+      return NextResponse.json(
+        { error: 'Forbidden: Only site admins can delete consultants.' },
+        { status: 403 }
+      );
+    }
+
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
 
@@ -581,8 +506,20 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ success: true, message: 'Consultant was already removed.' });
     }
 
-    const ownedCompanyIds = consultant.companies.map((company) => company.id);
-    const existingCompanyScopedTables = await getExistingCompanyScopedTables();
+    // Company data is retained: the consultant's companies become INACTIVE and
+    // only a Site Admin can delete each company record.
+    for (const company of consultant.companies) {
+      const result = await deactivateCompany({ companyId: company.id, deactivatedByEmail: context.email });
+      if (result) {
+        await auditCompanyOperation('COMPANY_DEACTIVATED', company.id, {
+          deactivatedBy: context.email,
+          reason: 'consultant-deleted',
+          formerConsultantId: id,
+          accessRevoked: result.accessRevoked,
+          dataRetainUntil: result.dataRetainUntil.toISOString(),
+        });
+      }
+    }
 
     await prisma.$transaction(async (tx) => {
       const consultantUserIds = [
@@ -596,21 +533,20 @@ export async function DELETE(request: NextRequest) {
         })).map((user: { id: string }) => user.id)
       ];
 
-      // Financial records retain a required uploader reference. Delete records owned
-      // by the consultant and their team before deleting their user accounts, including
-      // records outside companies that are owned by this consultant.
-      await tx.financialRecord.deleteMany({
-        where: { uploadedByUserId: { in: consultantUserIds } }
-      });
-
-      for (const companyId of ownedCompanyIds) {
-        for (const tableName of COMPANY_SCOPED_TABLE_DELETE_ORDER) {
-          if (!existingCompanyScopedTables.has(tableName)) continue;
-          await deleteCompanyScopedRows(tx, tableName, companyId);
-        }
-
-        await tx.user.deleteMany({ where: { companyId } });
-        await tx.company.deleteMany({ where: { id: companyId } });
+      // Deleting a user cascades to the documents and financial records they
+      // uploaded, so consultant logins are disabled and detached, never deleted.
+      await tx.userCompanyAccess.deleteMany({ where: { userId: { in: consultantUserIds } } });
+      for (const userId of consultantUserIds) {
+        await tx.user.update({
+          where: { id: userId },
+          data: {
+            consultantId: null,
+            isPrimaryContact: false,
+            passwordHash: await hashPassword(randomBytes(32).toString('hex')),
+            passwordResetToken: null,
+            passwordResetExpires: null,
+          },
+        });
       }
 
       // Keep unrelated companies, but remove references to the deleted consultant.
@@ -631,19 +567,7 @@ export async function DELETE(request: NextRequest) {
 
       await tx.consultantPayable.deleteMany({ where: { consultantId: id } });
 
-      // Team members reference the consultant through User.consultantId.
-      // Delete them before the consultant so production FK behavior is explicit.
-      await tx.user.deleteMany({
-        where: {
-          consultantId: id,
-          id: { not: consultant.userId }
-        }
-      });
-
       await tx.consultant.delete({ where: { id } });
-
-      // If the primary consultant user did not have consultantId populated, remove it here.
-      await tx.user.deleteMany({ where: { id: consultant.userId } });
     }, { timeout: 30000, maxWait: 10000 });
 
     return NextResponse.json({ success: true });

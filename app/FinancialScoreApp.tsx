@@ -4905,20 +4905,33 @@ function FinancialScorePage() {
     console.log('Attempting to delete company:', companyToDelete);
 
     try {
-      const response = await fetch(`/api/companies/${companyToDelete.companyId}`, {
-        method: 'DELETE',
-        headers: {
-          'x-confirm-delete': 'true',
-        },
-      });
+      const requestDelete = (overrideRetention: boolean) =>
+        fetch(`/api/companies/${companyToDelete.companyId}`, {
+          method: 'DELETE',
+          headers: {
+            'x-confirm-delete': 'true',
+            ...(overrideRetention ? { 'x-confirm-retention-override': 'true' } : {}),
+          },
+        });
+      let response = await requestDelete(false);
+      let result = await response.json();
+      if (response.status === 409 && result.retentionHold) {
+        const retainUntil = result.dataRetainUntil ? formatEstDateLabel(result.dataRetainUntil) : 'the end of its retention period';
+        if (!window.confirm(`"${companyToDelete.companyName}" must be retained until ${retainUntil} (5-year data retention). Permanently delete it anyway?`)) {
+          return;
+        }
+        response = await requestDelete(true);
+        result = await response.json();
+      }
 
       console.log('Delete response status:', response.status);
-      const result = await response.json();
       console.log('Delete result:', result);
 
       // Only update local UI after server confirms success.
       if (result.success || response.status === 404) {
-        const message = result.hidden
+        const message = result.deactivated
+          ? `Company "${companyToDelete.companyName}" has been removed. Its data is retained and only a Site Administrator can delete it.`
+          : result.hidden
           ? `Company "${companyToDelete.companyName}" has been removed from your dashboard.`
           : result.softDelete
           ? `Company "${companyToDelete.companyName}" has been marked as deleted.`
@@ -32513,9 +32526,15 @@ function FinancialScorePage() {
               <p style={{ fontSize: '16px', color: '#64748b', lineHeight: '1.6' }}>
                 Are you sure you want to delete <strong style={{ color: '#ef4444' }}>"{companyToDelete.companyName}"</strong>?
               </p>
-              <p style={{ fontSize: '14px', color: '#ef4444', marginTop: '12px', fontWeight: '600' }}>
-                This action cannot be undone. All data associated with this company will be permanently deleted.
-              </p>
+              {String(currentUser?.role || '').toUpperCase() === 'SITEADMIN' ? (
+                <p style={{ fontSize: '14px', color: '#ef4444', marginTop: '12px', fontWeight: '600' }}>
+                  This action cannot be undone. All data associated with this company will be permanently deleted.
+                </p>
+              ) : (
+                <p style={{ fontSize: '14px', color: '#ef4444', marginTop: '12px', fontWeight: '600' }}>
+                  The company will be removed from your portfolio, and you and its users will lose access. Its data is retained for 5 years and only a Site Administrator can delete it.
+                </p>
+              )}
               <div style={{ marginTop: '18px', textAlign: 'left' }}>
                 <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
                   Type the company name to confirm:

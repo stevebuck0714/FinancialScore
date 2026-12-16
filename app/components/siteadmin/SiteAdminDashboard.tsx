@@ -2,7 +2,7 @@
 'use client';
 
 import React from 'react';
-import { formatEstDateTime } from '@/lib/time/eastern';
+import { formatEstDateLabel, formatEstDateTime } from '@/lib/time/eastern';
 import OperationalDataCoveragePanel from './OperationalDataCoveragePanel';
 import OperationalDateRangeSync from './OperationalDateRangeSync';
 import { US_STATES } from '@/app/constants';
@@ -978,9 +978,23 @@ export default function SiteAdminDashboard(props: any) {
 
   const listedStandaloneBusinesses = React.useMemo(() => {
     const fromState = Array.isArray(companies) ? companies.filter(isStandaloneBusiness) : [];
+    const lifecycleById = new Map<string, any>(
+      standaloneBusinesses
+        .filter((company: any) => company?.id)
+        .map((company: any) => [
+          company.id,
+          {
+            isInactive: Boolean(company.isInactive),
+            deactivatedAt: company.deactivatedAt ?? null,
+            deactivatedByEmail: company.deactivatedByEmail ?? null,
+            formerConsultantName: company.formerConsultantName ?? null,
+            dataRetainUntil: company.dataRetainUntil ?? null,
+          },
+        ])
+    );
     const byId = new Map<string, any>();
     for (const company of fromState) {
-      if (company?.id) byId.set(company.id, company);
+      if (company?.id) byId.set(company.id, { ...company, ...lifecycleById.get(company.id) });
     }
     for (const company of standaloneBusinesses) {
       if (company?.id && !byId.has(company.id)) {
@@ -10460,6 +10474,11 @@ export default function SiteAdminDashboard(props: any) {
                                   onMouseLeave={(e) => { e.currentTarget.style.color = '#667eea'; }}
                                 >
                                   {businessCompany.name}
+                                  {businessCompany.isInactive && (
+                                    <span style={{ marginLeft: '6px', padding: '2px 6px', background: '#fef2f2', color: '#991b1b', border: '1px solid #fecaca', borderRadius: '4px', fontSize: '10px', fontWeight: '600', textDecoration: 'none', display: 'inline-block' }}>
+                                      INACTIVE
+                                    </span>
+                                  )}
                                 </h5>
                                 {(() => {
                                   const sector = getBusinessSectorInfo(businessCompany);
@@ -10581,6 +10600,14 @@ export default function SiteAdminDashboard(props: any) {
                                 </button>
                               </div>
                             </div>
+                            {businessCompany.isInactive && (
+                              <div style={{ fontSize: '11px', color: '#991b1b', marginTop: '4px' }}>
+                                Removed by {businessCompany.formerConsultantName || businessCompany.deactivatedByEmail || 'consultant'}
+                                {businessCompany.deactivatedAt ? ` on ${formatEstDateTime(businessCompany.deactivatedAt)}` : ''}
+                                {businessCompany.dataRetainUntil ? ` · Data retained until ${formatEstDateLabel(businessCompany.dataRetainUntil)}` : ''}
+                                {' · No user or consultant access. Only Site Admin can delete this record.'}
+                              </div>
+                            )}
 
                             {/* Expanded Details */}
                             {isExpanded && (

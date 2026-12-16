@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, validateCompanyAccess } from '@/lib/tenant-security';
 import { auditCompanyOperation, auditForbiddenAccess } from '@/lib/audit-logger';
 import prisma from '@/lib/prisma';
+import { deactivateCompany } from '@/lib/company-lifecycle';
 
 const COMPANY_SCOPED_TABLE_DELETE_ORDER = [
   'FinancialForecastBudgetArchive',
@@ -198,10 +199,43 @@ export async function DELETE(
       );
     }
 
+    // Consultants never delete company data. Removal marks the company INACTIVE
+    // for Site Administration; only a Site Admin can delete the record.
+    if (normalizedRole === 'CONSULTANT') {
+      const result = await deactivateCompany({ companyId, deactivatedByEmail: context.email });
+      if (!result) {
+        return NextResponse.json({ success: false, error: 'Company not found' }, { status: 404 });
+      }
+      await auditCompanyOperation('COMPANY_DEACTIVATED', companyId, {
+        deactivatedBy: context.email,
+        formerConsultantId: result.formerConsultantId,
+        accessRevoked: result.accessRevoked,
+        dataRetainUntil: result.dataRetainUntil.toISOString(),
+      });
+      return NextResponse.json({
+        success: true,
+        deactivated: true,
+        message: 'Company removed. Its data is retained and it is marked inactive for Site Administration.',
+      });
+    }
+
     const company = await prisma.company.findUnique({
       where: { id: companyId },
-      select: { id: true, name: true },
+      select: { id: true, name: true, dataRetainUntil: true },
     });
+
+    const overrideRetention = request.headers.get('x-confirm-retention-override') === 'true';
+    if (company?.dataRetainUntil && company.dataRetainUntil.getTime() > Date.now() && !overrideRetention) {
+      return NextResponse.json(
+        {
+          success: false,
+          retentionHold: true,
+          dataRetainUntil: company.dataRetainUntil.toISOString(),
+          error: 'This company is inside its 5-year data retention period.',
+        },
+        { status: 409 }
+      );
+    }
 
     if (!company) {
       await auditCompanyOperation('COMPANY_DELETED', companyId, {
@@ -236,6 +270,9 @@ export async function DELETE(
       mode: 'hard-delete',
       deletedBy: context.email,
       deletedByRole: normalizedRole,
+      ...(overrideRetention && company.dataRetainUntil
+        ? { retentionOverride: true, dataRetainUntil: company.dataRetainUntil.toISOString() }
+        : {}),
     });
     return NextResponse.json({
       success: true,

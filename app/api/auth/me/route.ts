@@ -3,6 +3,7 @@ import { auth } from '@/auth';
 import prisma from '@/lib/prisma';
 import { ensureLegacyCompanyAccess, listAccessibleCompaniesForUser } from '@/lib/user-company-access';
 import { isDemoCompany, isDemoExpired } from '@/lib/demo-access';
+import { isCompanyInactive } from '@/lib/company-lifecycle';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -58,6 +59,17 @@ export async function GET(request: NextRequest) {
     console.log('✅ User data retrieved:', user.email);
     await ensureLegacyCompanyAccess(user.id);
     const accessibleCompanies = await listAccessibleCompaniesForUser(user.id);
+    if (
+      user.role === 'USER' &&
+      accessibleCompanies.length === 0 &&
+      user.companyId &&
+      (await isCompanyInactive(user.companyId))
+    ) {
+      return NextResponse.json(
+        { error: 'Company inactive', message: 'This company account is inactive. Please contact Corelytics support.' },
+        { status: 403 }
+      );
+    }
     const cookieActiveCompanyId = request.cookies.get('fs_active_company')?.value;
     let cookieCompanyId: string | null = null;
     if (cookieActiveCompanyId) {

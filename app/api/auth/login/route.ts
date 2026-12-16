@@ -10,6 +10,7 @@ import { markSessionMfaVerified } from '@/lib/auth/mfa-session';
 import { clearMfaDeviceCookie, getMfaDeviceCookieName, getMfaDeviceCookieOptions } from '@/lib/mfa-device-cookie';
 import { ensureLegacyCompanyAccess, listAccessibleCompaniesForUser } from '@/lib/user-company-access';
 import { isDemoCompany, isDemoExpired, shouldBypassMfaForDemo } from '@/lib/demo-access';
+import { isCompanyInactive } from '@/lib/company-lifecycle';
 
 const DEV_DEFAULT_COMPANY_NAME = 'test atlantic precision CSI';
 
@@ -180,6 +181,18 @@ export async function POST(request: NextRequest) {
 
     await ensureLegacyCompanyAccess(user.id);
     const accessibleCompanies = await listAccessibleCompaniesForUser(user.id);
+    if (
+      user.role === 'USER' &&
+      accessibleCompanies.length === 0 &&
+      user.companyId &&
+      (await isCompanyInactive(user.companyId))
+    ) {
+      await auditLoginFailed(normalizedEmail, 'Company inactive');
+      return NextResponse.json(
+        { error: 'This company account is inactive. Please contact Corelytics support.' },
+        { status: 403 }
+      );
+    }
     const cookieActiveCompanyId = request.cookies.get('fs_active_company')?.value;
     const activeCompanyId =
       accessibleCompanies.find((c) => c.companyId === cookieActiveCompanyId)?.companyId ||

@@ -1,6 +1,12 @@
 import { headers } from 'next/headers'
 import prisma from './prisma'
 import { ensureLegacyCompanyAccess } from './user-company-access'
+import { getInactiveCompanyIds, isCompanyInactive } from './company-lifecycle'
+
+async function withoutInactiveCompanies(companyIds: string[]): Promise<string[]> {
+  const inactive = await getInactiveCompanyIds(companyIds)
+  return companyIds.filter((id) => !inactive.has(id))
+}
 
 /**
  * Tenant Security & Authorization Helpers
@@ -267,6 +273,10 @@ export async function validateCompanyAccess(targetCompanyId: string): Promise<bo
   // Site admins have access to everything
   if (context.role === 'SITEADMIN') {
     return true
+  }
+
+  if (await isCompanyInactive(targetCompanyId)) {
+    return false
   }
   
   // Users can only access their own company
@@ -541,7 +551,7 @@ export async function getAccessibleCompanyIds(): Promise<string[]> {
       ...consultantCompanies.map(c => c.id),
       ...membershipCompanyIds(memberships),
     ])
-    return Array.from(idSet)
+    return withoutInactiveCompanies(Array.from(idSet))
   }
   
   // Users have access to their own company only
@@ -555,8 +565,8 @@ export async function getAccessibleCompanyIds(): Promise<string[]> {
         })
       : []
     const ids = membershipCompanyIds(memberships)
-    if (ids.length > 0) return ids
-    if (context.companyId) return [context.companyId]
+    if (ids.length > 0) return withoutInactiveCompanies(ids)
+    if (context.companyId) return withoutInactiveCompanies([context.companyId])
   }
   
   return []

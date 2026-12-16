@@ -134,6 +134,13 @@ model Company {
   subscriptionStartDate           DateTime?
   nextBillingDate                 DateTime?
   lastBillingDate                 DateTime?
+  // Set when a consultant removes the company. The company is INACTIVE: no user or
+  // consultant access, data retained, and only a Site Admin can delete the record.
+  deactivatedAt                   DateTime?
+  deactivatedByEmail              String?
+  formerConsultantId              String?
+  // Company data must be kept until this date (5 years after cancellation or removal).
+  dataRetainUntil                 DateTime?
   linesOfBusiness                 Json? // Array of LOB objects: [{name: string, headcountPercentage: number}]
   headcountAllocations            Json? // Array of headcount allocation objects: [{lobName: string, percentage: number}]
   userDefinedAllocations          Json? // Array of user defined allocation templates: [{lobName: string, percentage: number}]
