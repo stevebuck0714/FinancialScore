@@ -3,15 +3,14 @@ import prisma from '@/lib/prisma';
 import {
   verifyTOTPWithDetails,
   verifyBackupCode,
-  encryptBackupCodes,
+  encryptHashedBackupCodes,
   resolveStoredMFASecret,
   encryptMFASecret,
 } from '@/lib/mfa';
-import { createTrustedDevice, getTrustDurationDays } from '@/lib/trusted-device';
-import { sendTrustedDeviceNotification } from '@/lib/email';
 import { getAcceptedMfaAppScopes, getMfaAppScope } from '@/lib/mfa-app-scope';
-import { getMfaDeviceCookieName, getMfaDeviceCookieOptions } from '@/lib/mfa-device-cookie';
 import { markSessionMfaVerified, rejectUnlessSessionUser } from '@/lib/auth/mfa-session';
+import { rememberDeviceOnResponse } from '@/lib/auth/remember-device';
+import { getPasskeyRelyingParty } from '@/lib/passkeys';
 
 export async function POST(request: NextRequest) {
   try {
@@ -45,7 +44,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!user.mfaEnabled || !user.mfaSecret) {
+    const mfaSecret = user.mfaEnabled ? user.mfaSecret : null;
+    // Passkey-only users have no authenticator secret but still sign in with backup codes here.
+    const hasPasskey =
+      !mfaSecret &&
+      (await prisma.passkey.count({
+        where: { userId, rpId: getPasskeyRelyingParty(request).rpID },
+      })) > 0;
+
+    if (!mfaSecret && !(isBackupCode && hasPasskey)) {
       return NextResponse.json(
         { error: 'MFA is not enabled for this user' },
         { status: 400 }
@@ -56,25 +63,27 @@ export async function POST(request: NextRequest) {
     let totpFailureReason: string | undefined;
 
     // Check if it's a backup code or TOTP token
-    if (isBackupCode && user.backupCodes) {
-      const result = verifyBackupCode(token, user.backupCodes);
+    if (isBackupCode) {
+      const result = user.backupCodes
+        ? verifyBackupCode(token, user.backupCodes)
+        : { valid: false, remainingCodes: [] as string[] };
       isValid = result.valid;
 
-      if (isValid && result.remainingCodes.length > 0) {
-        // Update backup codes (remove used one)
+      if (isValid) {
+        // Remove the used code so it cannot be replayed.
         await prisma.user.update({
           where: { id: userId },
           data: {
-            backupCodes: encryptBackupCodes(result.remainingCodes),
+            backupCodes: encryptHashedBackupCodes(result.remainingCodes),
           },
         });
-      } else if (isValid && result.remainingCodes.length === 0) {
-        // No backup codes left, warn user
-        console.warn(`User ${userId} has used their last backup code`);
+        if (result.remainingCodes.length === 0) {
+          console.warn(`User ${userId} has used their last backup code`);
+        }
       }
-    } else {
+    } else if (mfaSecret) {
       // Verify TOTP token
-      const verification = verifyTOTPWithDetails(token, user.mfaSecret, {
+      const verification = verifyTOTPWithDetails(token, mfaSecret, {
         expectedAppScope: appScope,
         acceptedAppScopes,
         allowLegacyScope: true,
@@ -85,7 +94,7 @@ export async function POST(request: NextRequest) {
       // Promote legacy/unscoped secrets to app-scoped secrets after successful verification.
       if (verification.isValid) {
         try {
-          const parsed = resolveStoredMFASecret(user.mfaSecret);
+          const parsed = resolveStoredMFASecret(mfaSecret);
           if (!parsed.appScope) {
             const scopedSecretPayload = JSON.stringify({
               version: 1,
@@ -106,8 +115,9 @@ export async function POST(request: NextRequest) {
     }
 
     if (!isValid) {
-      const errorMessage =
-        totpFailureReason === 'CLOCK_SKEW'
+      const errorMessage = isBackupCode
+        ? 'Invalid backup code. Each code works only once.'
+        : totpFailureReason === 'CLOCK_SKEW'
           ? 'Invalid verification code. Your device clock appears out of sync. Sync your phone time and try a fresh code.'
           : totpFailureReason === 'INVALID_FORMAT'
             ? 'Invalid verification code format. Enter a 6-digit code.'
@@ -140,49 +150,14 @@ export async function POST(request: NextRequest) {
 
     // Handle trusted device if requested
     if (rememberDevice) {
-      try {
-        console.log('🔐 Creating trusted device for user:', userId);
-        const { token: deviceToken, device, trustDurationDays: effectiveTrustDurationDays } =
-          await createTrustedDevice(userId, request, trustDurationDays);
-
-        const trustDurationDaysValue = effectiveTrustDurationDays || getTrustDurationDays();
-        response.cookies.set(
-          getMfaDeviceCookieName(userId),
-          deviceToken,
-          getMfaDeviceCookieOptions(request, trustDurationDaysValue * 24 * 60 * 60)
-        );
-
-        console.log('✅ Trusted device created:', {
-          userId,
-          deviceName: device.deviceName,
-          trustDurationDays: trustDurationDaysValue,
-          requestHost: request.nextUrl.hostname,
-        });
-
-        const baseUrl = process.env.NEXTAUTH_URL || 'http://localhost:3000';
-        sendTrustedDeviceNotification({
-          to: user.email,
-          userName: user.name,
-          deviceName: device.deviceName,
-          ipAddress: device.ipAddress || 'Unknown',
-          timestamp: device.createdAt,
-          trustDurationDays: trustDurationDaysValue,
-          manageDevicesLink: `${baseUrl}/settings/security`
-        }).catch(err => {
-          console.error('⚠️ Failed to send trusted device email notification:', err);
-        });
-      } catch (error: any) {
-        console.error('❌ Trusted device persistence failed during MFA login:', error);
-        return NextResponse.json(
-          {
-            error:
-              'MFA verification passed, but trusted device could not be saved. Please try again.',
-            code: 'TRUSTED_DEVICE_SAVE_FAILED',
-            details: error?.message || 'Unknown trusted-device error',
-          },
-          { status: 500 }
-        );
-      }
+      const failure = await rememberDeviceOnResponse(
+        request,
+        response,
+        user,
+        trustDurationDays,
+        'MFA verification passed, but trusted device could not be saved. Please try again.'
+      );
+      if (failure) return failure;
     }
 
     await markSessionMfaVerified(request, response, user.id);

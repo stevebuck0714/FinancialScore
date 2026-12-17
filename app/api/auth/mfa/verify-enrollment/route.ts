@@ -5,7 +5,7 @@ import { createTrustedDevice, getTrustDurationDays } from '@/lib/trusted-device'
 import { sendTrustedDeviceNotification } from '@/lib/email';
 import { getMfaAppScope } from '@/lib/mfa-app-scope';
 import { getMfaDeviceCookieName, getMfaDeviceCookieOptions } from '@/lib/mfa-device-cookie';
-import { markSessionMfaVerified, rejectUnlessSessionUser } from '@/lib/auth/mfa-session';
+import { markSessionMfaVerified, rejectPendingSessionWithPasskey, rejectUnlessSessionUser } from '@/lib/auth/mfa-session';
 
 export async function POST(request: NextRequest) {
   try {
@@ -40,6 +40,9 @@ export async function POST(request: NextRequest) {
     }
 
     console.log('✅ User found:', user.email);
+
+    const passkeyBlock = await rejectPendingSessionWithPasskey(request, userId);
+    if (passkeyBlock) return passkeyBlock;
 
     if (!user.mfaSecret) {
       console.error('❌ No MFA secret for user');

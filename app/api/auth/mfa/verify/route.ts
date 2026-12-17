@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
-import { verifyTOTP, verifyBackupCode, encryptBackupCodes } from '@/lib/mfa';
+import { verifyTOTP, verifyBackupCode, encryptHashedBackupCodes } from '@/lib/mfa';
 import { getAcceptedMfaAppScopes, getMfaAppScope } from '@/lib/mfa-app-scope';
 import { rejectUnlessSessionUser } from '@/lib/auth/mfa-session';
 
@@ -46,17 +46,17 @@ export async function POST(request: NextRequest) {
       const result = verifyBackupCode(token, user.backupCodes);
       isValid = result.valid;
 
-      if (isValid && result.remainingCodes.length > 0) {
-        // Update backup codes (remove used one)
+      if (isValid) {
+        // Remove the used code so it cannot be replayed.
         await prisma.user.update({
           where: { id: userId },
           data: {
-            backupCodes: encryptBackupCodes(result.remainingCodes),
+            backupCodes: encryptHashedBackupCodes(result.remainingCodes),
           },
         });
-      } else if (isValid && result.remainingCodes.length === 0) {
-        // No backup codes left
-        console.warn(`User ${userId} has used their last backup code`);
+        if (result.remainingCodes.length === 0) {
+          console.warn(`User ${userId} has used their last backup code`);
+        }
       }
     } else {
       // Verify TOTP token

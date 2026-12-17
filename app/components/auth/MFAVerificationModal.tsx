@@ -1,6 +1,12 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import {
+  browserSupportsWebAuthn,
+  startAuthentication,
+  type PublicKeyCredentialRequestOptionsJSON,
+} from '@simplewebauthn/browser';
+import RememberDeviceFields from './RememberDeviceFields';
 
 interface MFAVerificationModalProps {
   userId: string;
@@ -24,16 +30,94 @@ export default function MFAVerificationModal({ userId, userEmail, onSuccess, onC
     setSelectedTrustDurationDays(trustDurationMax);
   }, [trustDurationMax]);
 
-  const trustDurationOptions = [
-    7, 14, 30, 60, 90, 120, 180
-  ].filter((days) => days <= trustDurationMax);
+  const [mode, setMode] = useState<'loading' | 'passkey' | 'code'>(
+    () => (browserSupportsWebAuthn() ? 'loading' : 'code')
+  );
+  const [passkeyAvailable, setPasskeyAvailable] = useState(false);
+  const [hasAuthenticator, setHasAuthenticator] = useState(true);
+  const [passkeyOptions, setPasskeyOptions] = useState<PublicKeyCredentialRequestOptionsJSON | null>(null);
 
-  if (trustDurationOptions.length === 0) {
-    trustDurationOptions.push(trustDurationMax);
-  } else if (!trustDurationOptions.includes(trustDurationMax)) {
-    trustDurationOptions.push(trustDurationMax);
-    trustDurationOptions.sort((a, b) => a - b);
-  }
+  // Fetched ahead of the click: Safari only opens the passkey prompt directly from a user gesture.
+  const loadPasskeyOptions = async (): Promise<void> => {
+    try {
+      const response = await fetch('/api/auth/passkey/authenticate/options', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ userId })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Failed to load sign-in options');
+      setHasAuthenticator(Boolean(data.hasAuthenticator));
+      setPasskeyAvailable(Boolean(data.passkeyAvailable));
+      setPasskeyOptions(data.options || null);
+      setMode((current) => current === 'loading' ? (data.passkeyAvailable ? 'passkey' : 'code') : current);
+      if (!data.passkeyAvailable && !data.hasAuthenticator) setShowBackupCodeInput(true);
+    } catch {
+      setMode((current) => current === 'loading' ? 'code' : current);
+    }
+  };
+
+  useEffect(() => {
+    if (mode === 'loading') loadPasskeyOptions();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const verifyPasskey = async () => {
+    if (!passkeyOptions) return;
+    setIsSubmitting(true);
+    setError('');
+
+    try {
+      let authenticationResponse;
+      try {
+        authenticationResponse = await startAuthentication({ optionsJSON: passkeyOptions });
+      } catch {
+        throw new Error('Passkey sign-in was cancelled or timed out. Try again, or use another method below.');
+      }
+
+      const response = await fetch('/api/auth/passkey/authenticate/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          userId,
+          response: authenticationResponse,
+          rememberDevice,
+          ...(rememberDevice ? { trustDurationDays: selectedTrustDurationDays } : {})
+        })
+      });
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error || 'Passkey could not be verified. Please try again.');
+      }
+
+      onSuccess();
+    } catch (err: any) {
+      setError(err.message || 'Passkey sign-in failed. Please try again.');
+      setPasskeyOptions(null);
+      loadPasskeyOptions();
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const switchToCode = (useBackupCode: boolean) => {
+    setMode('code');
+    setShowBackupCodeInput(useBackupCode);
+    setVerificationCode('');
+    setError('');
+  };
+
+  const linkButtonStyle: React.CSSProperties = {
+    background: 'none',
+    border: 'none',
+    color: '#667eea',
+    fontSize: '13px',
+    cursor: 'pointer',
+    textDecoration: 'underline',
+    padding: '0'
+  };
 
   const verifyMFACode = async () => {
     if (showBackupCodeInput) {
@@ -123,6 +207,103 @@ export default function MFAVerificationModal({ userId, userEmail, onSuccess, onC
         overflowY: 'auto',
         margin: 'auto'
       }}>
+        {mode === 'loading' && (
+          <p style={{ color: '#64748b', fontSize: '14px', textAlign: 'center', margin: '24px 0' }}>
+            Loading sign-in options...
+          </p>
+        )}
+
+        {mode === 'passkey' && (
+          <>
+            <h2 style={{ fontSize: '24px', fontWeight: '700', color: '#1e293b', marginBottom: '8px', textAlign: 'center' }}>
+              🔐 Two-Factor Authentication
+            </h2>
+            <p style={{ color: '#64748b', fontSize: '14px', marginBottom: '24px', textAlign: 'center' }}>
+              Confirm it's you with your passkey (Face ID, Touch ID, Windows Hello, or your device PIN)
+            </p>
+
+            {error && (
+              <div style={{
+                padding: '12px',
+                background: '#fee2e2',
+                color: '#991b1b',
+                borderRadius: '8px',
+                fontSize: '13px',
+                marginBottom: '16px',
+                border: '1px solid #fecaca'
+              }}>
+                {error}
+              </div>
+            )}
+
+            <RememberDeviceFields
+              rememberDevice={rememberDevice}
+              onRememberDeviceChange={setRememberDevice}
+              trustDurationDays={selectedTrustDurationDays}
+              onTrustDurationDaysChange={setSelectedTrustDurationDays}
+              trustDurationMax={trustDurationMax}
+            />
+
+            <button
+              onClick={verifyPasskey}
+              disabled={!passkeyOptions || isSubmitting}
+              style={{
+                width: '100%',
+                padding: '12px',
+                background: passkeyOptions && !isSubmitting ? '#667eea' : '#cbd5e1',
+                color: 'white',
+                border: 'none',
+                borderRadius: '8px',
+                fontSize: '15px',
+                fontWeight: '600',
+                cursor: passkeyOptions && !isSubmitting ? 'pointer' : 'not-allowed',
+                transition: 'all 0.2s',
+                marginBottom: '12px'
+              }}
+              onMouseEnter={(e) => passkeyOptions && !isSubmitting && (e.currentTarget.style.background = '#5568d3')}
+              onMouseLeave={(e) => passkeyOptions && !isSubmitting && (e.currentTarget.style.background = '#667eea')}
+            >
+              {isSubmitting ? 'Waiting for your device...' : passkeyOptions ? 'Use Passkey' : 'Preparing...'}
+            </button>
+
+            <div style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: '12px'
+            }}>
+              {hasAuthenticator ? (
+                <button onClick={() => switchToCode(false)} disabled={isSubmitting} style={linkButtonStyle}>
+                  Use authenticator app instead
+                </button>
+              ) : <span />}
+              <button onClick={() => switchToCode(true)} disabled={isSubmitting} style={linkButtonStyle}>
+                Use backup code instead
+              </button>
+            </div>
+
+            <button
+              onClick={onCancel}
+              disabled={isSubmitting}
+              style={{
+                width: '100%',
+                padding: '12px',
+                background: 'white',
+                color: '#64748b',
+                border: '2px solid #e2e8f0',
+                borderRadius: '8px',
+                fontSize: '15px',
+                fontWeight: '600',
+                cursor: isSubmitting ? 'not-allowed' : 'pointer'
+              }}
+            >
+              Cancel
+            </button>
+          </>
+        )}
+
+        {mode === 'code' && (
+        <>
         <h2 style={{ 
           fontSize: '24px', 
           fontWeight: '700', 
@@ -198,75 +379,13 @@ export default function MFAVerificationModal({ userId, userEmail, onSuccess, onC
           </div>
         )}
 
-        {/* Remember Device Checkbox */}
-        <div style={{ 
-          marginBottom: '16px',
-          padding: '12px',
-          background: '#f8fafc',
-          borderRadius: '8px',
-          border: '1px solid #e2e8f0'
-        }}>
-          <label style={{ 
-            display: 'flex', 
-            alignItems: 'center',
-            cursor: 'pointer',
-            fontSize: '14px',
-            color: '#475569'
-          }}>
-            <input
-              type="checkbox"
-              checked={rememberDevice}
-              onChange={(e) => setRememberDevice(e.target.checked)}
-              style={{
-                marginRight: '8px',
-                width: '16px',
-                height: '16px',
-                cursor: 'pointer'
-              }}
-            />
-            <span>
-              <strong>Remember this device for {selectedTrustDurationDays} days</strong>
-              <br />
-              <span style={{ fontSize: '12px', color: '#64748b' }}>
-                Don't check this on shared or public computers
-              </span>
-            </span>
-          </label>
-          <div style={{
-            marginTop: '10px',
-            opacity: rememberDevice ? 1 : 0.6
-          }}>
-            <label style={{
-              display: 'block',
-              fontSize: '12px',
-              fontWeight: '600',
-              color: '#475569',
-              marginBottom: '6px'
-            }}>
-              Trust Duration Days
-            </label>
-            <select
-              value={selectedTrustDurationDays}
-              onChange={(e) => setSelectedTrustDurationDays(parseInt(e.target.value, 10))}
-              disabled={!rememberDevice}
-              style={{
-                width: '100%',
-                padding: '8px 10px',
-                borderRadius: '6px',
-                border: '1px solid #cbd5e1',
-                fontSize: '13px',
-                backgroundColor: rememberDevice ? 'white' : '#f1f5f9',
-                cursor: rememberDevice ? 'pointer' : 'not-allowed'
-              }}
-            >
-              {trustDurationOptions.map((days) => (
-                <option key={days} value={days}>
-                  {days} days
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
+        <RememberDeviceFields
+          rememberDevice={rememberDevice}
+          onRememberDeviceChange={setRememberDevice}
+          trustDurationDays={selectedTrustDurationDays}
+          onTrustDurationDaysChange={setSelectedTrustDurationDays}
+          trustDurationMax={trustDurationMax}
+        />
 
         <button
           onClick={verifyMFACode}
@@ -313,24 +432,30 @@ export default function MFAVerificationModal({ userId, userEmail, onSuccess, onC
           alignItems: 'center',
           marginBottom: '12px'
         }}>
-          <button
-            onClick={() => {
-              setShowBackupCodeInput(!showBackupCodeInput);
-              setVerificationCode('');
-              setError('');
-            }}
-            style={{
-              background: 'none',
-              border: 'none',
-              color: '#667eea',
-              fontSize: '13px',
-              cursor: 'pointer',
-              textDecoration: 'underline',
-              padding: '0'
-            }}
-          >
-            {showBackupCodeInput ? '← Use authenticator app' : 'Use backup code instead'}
-          </button>
+          {hasAuthenticator ? (
+            <button
+              onClick={() => {
+                setShowBackupCodeInput(!showBackupCodeInput);
+                setVerificationCode('');
+                setError('');
+              }}
+              style={linkButtonStyle}
+            >
+              {showBackupCodeInput ? '← Use authenticator app' : 'Use backup code instead'}
+            </button>
+          ) : <span />}
+          {passkeyAvailable && (
+            <button
+              onClick={() => {
+                setMode('passkey');
+                setVerificationCode('');
+                setError('');
+              }}
+              style={linkButtonStyle}
+            >
+              Use passkey instead
+            </button>
+          )}
         </div>
 
         <button
@@ -351,6 +476,7 @@ export default function MFAVerificationModal({ userId, userEmail, onSuccess, onC
           Cancel
         </button>
 
+        {hasAuthenticator && (
         <div style={{ 
           marginTop: '20px', 
           padding: '12px', 
@@ -365,6 +491,9 @@ export default function MFAVerificationModal({ userId, userEmail, onSuccess, onC
             💡 <strong>Tip:</strong> Open your authenticator app (Google Authenticator, Authy, etc.) to get your code
           </p>
         </div>
+        )}
+        </>
+        )}
       </div>
     </div>
   );

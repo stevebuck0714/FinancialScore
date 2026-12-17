@@ -266,6 +266,9 @@ model User {
   backupCodes                String?
   mfaEnabled                 Boolean             @default(false)
   mfaSecret                  String?
+  // One-time WebAuthn challenge for the passkey ceremony in progress.
+  webauthnChallenge          String?
+  webauthnChallengeExpires   DateTime?
   assessmentRecords          AssessmentRecord[]
   primaryConsultant          Consultant?         @relation("PrimaryConsultant")
   consultantFirm             Consultant?         @relation("ConsultantTeamMembers", fields: [consultantId], references: [id], onDelete: Cascade)
@@ -273,6 +276,7 @@ model User {
   company                    Company?            @relation(fields: [companyId], references: [id], onDelete: Cascade)
   companyAccess              UserCompanyAccess[]
   trustedDevices             TrustedDevice[]
+  passkeys                   Passkey[]
   uploadedDocuments          CompanyDocument[]   @relation("CompanyDocumentUploadedBy")
   uploadedDataRoomDocuments  DataRoomDocument[]  @relation("DataRoomDocumentUploadedBy")
   customReportsCreated       CustomReport[]      @relation("CustomReportCreatedBy")
@@ -1148,6 +1152,26 @@ model TrustedDevice {
   @@index([deviceToken])
   @@index([expiresAt])
   @@index([isActive])
+}
+
+// WebAuthn credential used as the second sign-in step. rpId is the host the
+// passkey was created on; browsers only offer it on that same host.
+model Passkey {
+  id           String    @id @default(cuid())
+  userId       String
+  credentialId String    @unique
+  publicKey    Bytes
+  counter      BigInt    @default(0)
+  transports   String[]
+  deviceType   String
+  backedUp     Boolean   @default(false)
+  rpId         String
+  name         String
+  createdAt    DateTime  @default(now())
+  lastUsedAt   DateTime?
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 model OpsSectorLayoutConfig {

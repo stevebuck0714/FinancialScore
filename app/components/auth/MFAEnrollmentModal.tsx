@@ -2,6 +2,12 @@
 import { formatEstDateTime } from '@/lib/time/eastern';
 
 import React, { useState, useEffect } from 'react';
+import {
+  browserSupportsWebAuthn,
+  startRegistration,
+  type PublicKeyCredentialCreationOptionsJSON,
+} from '@simplewebauthn/browser';
+import RememberDeviceFields from './RememberDeviceFields';
 
 interface MFAEnrollmentModalProps {
   userId: string;
@@ -12,7 +18,11 @@ interface MFAEnrollmentModalProps {
 }
 
 export default function MFAEnrollmentModal({ userId, userEmail, onComplete, onCancel, trustDurationDays }: MFAEnrollmentModalProps) {
-  const [step, setStep] = useState<'loading' | 'qrcode' | 'verify' | 'backup' | 'complete'>('loading');
+  // Passkey is offered first; browsers without passkey support go straight to the authenticator app.
+  const [step, setStep] = useState<'choose' | 'loading' | 'qrcode' | 'verify' | 'backup' | 'complete'>(
+    () => (browserSupportsWebAuthn() ? 'choose' : 'loading')
+  );
+  const [passkeyOptions, setPasskeyOptions] = useState<PublicKeyCredentialCreationOptionsJSON | null>(null);
   const [qrCodeDataURL, setQrCodeDataURL] = useState<string>('');
   const [secret, setSecret] = useState<string>('');
   const [backupCodes, setBackupCodes] = useState<string[]>([]);
@@ -27,21 +37,77 @@ export default function MFAEnrollmentModal({ userId, userEmail, onComplete, onCa
     setSelectedTrustDurationDays(trustDurationMax);
   }, [trustDurationMax]);
 
-  const trustDurationOptions = [
-    7, 14, 30, 60, 90, 120, 180
-  ].filter((days) => days <= trustDurationMax);
+  // Fetched ahead of the click: Safari only opens the passkey prompt directly from a user gesture.
+  const loadPasskeyOptions = async () => {
+    try {
+      const response = await fetch('/api/auth/passkey/register/options', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ userId })
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to start passkey setup');
+      }
+      setPasskeyOptions(data.options);
+    } catch (err: any) {
+      setError(err.message || 'Failed to start passkey setup');
+    }
+  };
 
-  if (trustDurationOptions.length === 0) {
-    trustDurationOptions.push(trustDurationMax);
-  } else if (!trustDurationOptions.includes(trustDurationMax)) {
-    trustDurationOptions.push(trustDurationMax);
-    trustDurationOptions.sort((a, b) => a - b);
-  }
+  const createPasskey = async () => {
+    if (!passkeyOptions) return;
+    setIsSubmitting(true);
+    setError('');
 
-  // Step 1: Generate MFA secret and QR code
-  useEffect(() => {
+    try {
+      let registrationResponse;
+      try {
+        registrationResponse = await startRegistration({ optionsJSON: passkeyOptions });
+      } catch (err: any) {
+        if (err?.name === 'InvalidStateError') {
+          throw new Error('This device already has a passkey for your account. Use a different device or an authenticator app.');
+        }
+        throw new Error('Passkey setup was cancelled or timed out. Try again, or use an authenticator app instead.');
+      }
+
+      const response = await fetch('/api/auth/passkey/register/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          userId,
+          response: registrationResponse,
+          rememberDevice,
+          ...(rememberDevice ? { trustDurationDays: selectedTrustDurationDays } : {})
+        })
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || 'Passkey setup failed. Please try again.');
+      }
+
+      if (Array.isArray(data.backupCodes) && data.backupCodes.length > 0) {
+        setBackupCodes(data.backupCodes);
+        setStep('backup');
+      } else {
+        handleBackupCodesAcknowledged();
+      }
+    } catch (err: any) {
+      setError(err.message || 'Passkey setup failed. Please try again.');
+      setPasskeyOptions(null);
+      loadPasskeyOptions();
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const chooseAuthenticatorApp = () => {
+    setError('');
+    setStep('loading');
     enrollMFA();
-  }, []);
+  };
 
   const enrollMFA = async () => {
     try {
@@ -77,6 +143,15 @@ export default function MFAEnrollmentModal({ userId, userEmail, onComplete, onCa
       setStep('qrcode'); // Show error but allow retry
     }
   };
+
+  useEffect(() => {
+    if (step === 'choose') {
+      loadPasskeyOptions();
+    } else {
+      enrollMFA();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Step 2: Verify the TOTP code
   const verifyEnrollment = async () => {
@@ -237,6 +312,80 @@ export default function MFAEnrollmentModal({ userId, userEmail, onComplete, onCa
           </div>
         )}
 
+        {/* Passkey (default) */}
+        {step === 'choose' && (
+          <div style={{ padding: '32px' }}>
+            <h2 style={{ fontSize: '24px', fontWeight: '700', color: '#1e293b', marginBottom: '8px', textAlign: 'center' }}>
+              🔐 Set Up Two-Factor Authentication
+            </h2>
+            <p style={{ color: '#64748b', fontSize: '14px', marginBottom: '24px', textAlign: 'center' }}>
+              Create a passkey so you can confirm it's you with Face ID, Touch ID, Windows Hello, or your device PIN. No app or code needed.
+            </p>
+
+            {error && (
+              <div style={{
+                padding: '12px',
+                background: '#fee2e2',
+                color: '#991b1b',
+                borderRadius: '8px',
+                fontSize: '13px',
+                marginBottom: '16px',
+                border: '1px solid #fecaca'
+              }}>
+                {error}
+              </div>
+            )}
+
+            <RememberDeviceFields
+              rememberDevice={rememberDevice}
+              onRememberDeviceChange={setRememberDevice}
+              trustDurationDays={selectedTrustDurationDays}
+              onTrustDurationDaysChange={setSelectedTrustDurationDays}
+              trustDurationMax={trustDurationMax}
+            />
+
+            <button
+              onClick={createPasskey}
+              disabled={!passkeyOptions || isSubmitting}
+              style={{
+                width: '100%',
+                padding: '12px',
+                background: passkeyOptions && !isSubmitting ? '#667eea' : '#cbd5e1',
+                color: 'white',
+                border: 'none',
+                borderRadius: '8px',
+                fontSize: '15px',
+                fontWeight: '600',
+                cursor: passkeyOptions && !isSubmitting ? 'pointer' : 'not-allowed',
+                transition: 'all 0.2s',
+                marginBottom: '12px'
+              }}
+              onMouseEnter={(e) => passkeyOptions && !isSubmitting && (e.currentTarget.style.background = '#5568d3')}
+              onMouseLeave={(e) => passkeyOptions && !isSubmitting && (e.currentTarget.style.background = '#667eea')}
+            >
+              {isSubmitting ? 'Waiting for your device...' : passkeyOptions ? 'Create Passkey' : 'Preparing...'}
+            </button>
+
+            <button
+              onClick={chooseAuthenticatorApp}
+              disabled={isSubmitting}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: '#667eea',
+                fontSize: '13px',
+                cursor: isSubmitting ? 'not-allowed' : 'pointer',
+                textDecoration: 'underline',
+                padding: '0',
+                display: 'block',
+                margin: '0 auto'
+              }}
+            >
+              Use an authenticator app instead
+            </button>
+          </div>
+        )}
+
         {/* Step 1: QR Code Display */}
         {step === 'qrcode' && (
           <div style={{ padding: '32px' }}>
@@ -330,6 +479,30 @@ export default function MFAEnrollmentModal({ userId, userEmail, onComplete, onCa
             >
               I've Scanned the Code →
             </button>
+
+            {browserSupportsWebAuthn() && (
+              <button
+                onClick={() => {
+                  setError('');
+                  setStep('choose');
+                  setPasskeyOptions(null);
+                  loadPasskeyOptions();
+                }}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: '#667eea',
+                  fontSize: '13px',
+                  cursor: 'pointer',
+                  textDecoration: 'underline',
+                  padding: '0',
+                  display: 'block',
+                  margin: '12px auto 0'
+                }}
+              >
+                ← Use a passkey instead
+              </button>
+            )}
           </div>
         )}
 
@@ -389,75 +562,13 @@ export default function MFAEnrollmentModal({ userId, userEmail, onComplete, onCa
               </div>
             )}
 
-            {/* Remember Device Checkbox */}
-            <div style={{
-              marginBottom: '16px',
-              padding: '12px',
-              background: '#f8fafc',
-              borderRadius: '8px',
-              border: '1px solid #e2e8f0'
-            }}>
-              <label style={{
-                display: 'flex',
-                alignItems: 'center',
-                cursor: 'pointer',
-                fontSize: '14px',
-                color: '#475569'
-              }}>
-                <input
-                  type="checkbox"
-                  checked={rememberDevice}
-                  onChange={(e) => setRememberDevice(e.target.checked)}
-                  style={{
-                    marginRight: '8px',
-                    width: '16px',
-                    height: '16px',
-                    cursor: 'pointer'
-                  }}
-                />
-                <span>
-                  <strong>Remember this device for {selectedTrustDurationDays} days</strong>
-                  <br />
-                  <span style={{ fontSize: '12px', color: '#64748b' }}>
-                    Don't check this on shared or public computers
-                  </span>
-                </span>
-              </label>
-              <div style={{
-                marginTop: '10px',
-                opacity: rememberDevice ? 1 : 0.6
-              }}>
-                <label style={{
-                  display: 'block',
-                  fontSize: '12px',
-                  fontWeight: '600',
-                  color: '#475569',
-                  marginBottom: '6px'
-                }}>
-                  Trust Duration Days
-                </label>
-                <select
-                  value={selectedTrustDurationDays}
-                  onChange={(e) => setSelectedTrustDurationDays(parseInt(e.target.value, 10))}
-                  disabled={!rememberDevice}
-                  style={{
-                    width: '100%',
-                    padding: '8px 10px',
-                    borderRadius: '6px',
-                    border: '1px solid #cbd5e1',
-                    fontSize: '13px',
-                    backgroundColor: rememberDevice ? 'white' : '#f1f5f9',
-                    cursor: rememberDevice ? 'pointer' : 'not-allowed'
-                  }}
-                >
-                  {trustDurationOptions.map((days) => (
-                    <option key={days} value={days}>
-                      {days} days
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
+            <RememberDeviceFields
+              rememberDevice={rememberDevice}
+              onRememberDeviceChange={setRememberDevice}
+              trustDurationDays={selectedTrustDurationDays}
+              onTrustDurationDaysChange={setSelectedTrustDurationDays}
+              trustDurationMax={trustDurationMax}
+            />
 
             <div style={{ display: 'flex', gap: '12px' }}>
               <button

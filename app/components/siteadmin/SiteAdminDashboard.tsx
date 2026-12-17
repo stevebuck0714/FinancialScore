@@ -56,6 +56,7 @@ import JobBossIntegrationCard from '@/app/components/siteadmin/JobBossIntegratio
 import ProShopIntegrationCard from '@/app/components/siteadmin/ProShopIntegrationCard';
 import FoodReadyIntegrationCard from '@/app/components/siteadmin/FoodReadyIntegrationCard';
 import { DEFAULT_ALLOWED_SECTIONS } from '@/app/components/admin/CompanyDetailsTab';
+import MfaResetPanel from './MfaResetPanel';
 import { getSectorMasterTabLabel, getSectorMasterTabKeys } from '@/lib/operations/sector-master-tabs';
 import AccountingSystemPanel from '@/app/components/accounting-systems/AccountingSystemPanel';
 import { isPluginAccountingSystem } from '@/lib/accounting-systems/registry';
@@ -10061,6 +10062,8 @@ export default function SiteAdminDashboard(props: any) {
                           </button>
                         </div>
                       </div>
+
+                      <MfaResetPanel />
                     </div>
 
                     <div style={{ ...panelStyle, padding: 0, overflow: 'hidden' }}>

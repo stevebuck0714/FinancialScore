@@ -270,6 +270,11 @@ export function encryptMFASecret(secret: string): string {
 // Encrypt backup codes for storage
 export function encryptBackupCodes(codes: string[]): string {
   const hashedCodes = codes.map(code => hashBackupCode(code));
+  return encryptHashedBackupCodes(hashedCodes);
+}
+
+// Re-store the already-hashed codes returned by verifyBackupCode
+export function encryptHashedBackupCodes(hashedCodes: string[]): string {
   return encryptSecret(JSON.stringify(hashedCodes));
 }
 

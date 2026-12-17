@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { encode, getToken } from 'next-auth/jwt';
+import prisma from '@/lib/prisma';
 
 const SESSION_COOKIE_NAME = 'next-auth.session-token';
 const SESSION_MAX_AGE_SECONDS = 8 * 60 * 60;
@@ -12,6 +13,31 @@ async function readSessionToken(request: NextRequest) {
   const secret = authSecret();
   if (!secret || !request.cookies.get(SESSION_COOKIE_NAME)) return null;
   return getToken({ req: request, secret, cookieName: SESSION_COOKIE_NAME, salt: SESSION_COOKIE_NAME }).catch(() => null);
+}
+
+/** Whether the caller's session belongs to `userId`, and whether it still awaits the second factor. */
+export async function readSessionMfaState(
+  request: NextRequest,
+  userId: unknown,
+): Promise<{ matches: boolean; mfaPending: boolean }> {
+  const token = await readSessionToken(request);
+  const matches = Boolean(token?.id && typeof userId === 'string' && token.id === userId);
+  return { matches, mfaPending: Boolean(token?.mfaPending) };
+}
+
+/**
+ * A password-only session may not enroll an authenticator app for a user who
+ * already has a passkey; that would let a password bypass the passkey.
+ */
+export async function rejectPendingSessionWithPasskey(request: NextRequest, userId: string): Promise<NextResponse | null> {
+  const token = await readSessionToken(request);
+  if (!token?.mfaPending) return null;
+  const passkeyCount = await prisma.passkey.count({ where: { userId } });
+  if (passkeyCount === 0) return null;
+  return NextResponse.json(
+    { error: 'Sign in with your passkey before adding an authenticator app' },
+    { status: 403 }
+  );
 }
 
 /**

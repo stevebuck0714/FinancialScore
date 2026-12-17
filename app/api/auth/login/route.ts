@@ -11,6 +11,7 @@ import { clearMfaDeviceCookie, getMfaDeviceCookieName, getMfaDeviceCookieOptions
 import { ensureLegacyCompanyAccess, listAccessibleCompaniesForUser } from '@/lib/user-company-access';
 import { isDemoCompany, isDemoExpired, shouldBypassMfaForDemo } from '@/lib/demo-access';
 import { isCompanyInactive } from '@/lib/company-lifecycle';
+import { getPasskeyRelyingParty } from '@/lib/passkeys';
 
 const DEV_DEFAULT_COMPANY_NAME = 'test atlantic precision CSI';
 
@@ -120,7 +121,13 @@ export async function POST(request: NextRequest) {
     if (requireMfa) {
       // SECURITY: MFA is mandatory in production runtime.
       // Trusted-device bypass should still work for previously enrolled users.
-      if (!user.mfaEnabled || !user.mfaSecret) {
+      const hasAuthenticator = user.mfaEnabled && Boolean(user.mfaSecret);
+      const hasPasskey =
+        !hasAuthenticator &&
+        (await prisma.passkey.count({
+          where: { userId: user.id, rpId: getPasskeyRelyingParty(request).rpID },
+        })) > 0;
+      if (!hasAuthenticator && !hasPasskey) {
         console.log('🔒 MFA not enabled - enrollment required');
         await auditMFAOperation('MFA_FAILED', user.id, true);
         return NextResponse.json({

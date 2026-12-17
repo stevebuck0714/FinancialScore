@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { generateMFASecret, generateQRCode, encryptMFASecret, generateBackupCodes, encryptBackupCodes, resolveStoredMFASecret } from '@/lib/mfa';
 import { getMfaAppScope } from '@/lib/mfa-app-scope';
-import { rejectUnlessSessionUser } from '@/lib/auth/mfa-session';
+import { rejectPendingSessionWithPasskey, rejectUnlessSessionUser } from '@/lib/auth/mfa-session';
 
 export async function POST(request: NextRequest) {
   try {
@@ -37,6 +37,9 @@ export async function POST(request: NextRequest) {
     }
 
     console.log('✅ User found:', user.email);
+
+    const passkeyBlock = await rejectPendingSessionWithPasskey(request, userId);
+    if (passkeyBlock) return passkeyBlock;
 
     // Check if MFA is already enabled for this app scope
     if (user.mfaEnabled) {

@@ -57,6 +57,10 @@ function extractDeviceInfo(request: NextRequest) {
   };
 }
 
+export function getRequestDeviceName(request: NextRequest): string {
+  return extractDeviceInfo(request).deviceName;
+}
+
 /**
  * Create a trusted device for a user
  */
