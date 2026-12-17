@@ -603,6 +603,29 @@ export function isAtlanticPrecisionCompany(
   return name.includes('atlantic precision');
 }
 
+/** Atlantic Precision does not count tooling (T-) or prototype (P-) items as product revenue. */
+export function isNonProductItem(companyId: string | null | undefined, itemSku: unknown): boolean {
+  if (!isAtlanticPrecisionCompany(companyId)) return false;
+  return /^[TP]-/i.test(String(itemSku ?? '').trim());
+}
+
+/** Overseas customers Atlantic Precision leaves out of product revenue. */
+const ATLANTIC_PRECISION_EXCLUDED_CUSTOMER_IDS = new Set([
+  '1577122', // Modine Thermal Systems (Shanghai)
+  '1782401', // Shanghai Zi Yan Alloy Application Technology
+  '1577114', // Modine Do Brasil Sistemas Termicos
+  '1577121', // Modine Airedale Int'l Air Conditioning
+  '1577124', // MDA Hungary Autoipari
+  '1152701', // PEKM Kabeltechnik
+  '1738507', // Marathon Electric India
+]);
+
+export function isExcludedProductCustomer(companyId: string | null | undefined, customerId: unknown): boolean {
+  if (!isAtlanticPrecisionCompany(companyId)) return false;
+  const id = String(customerId ?? '').trim().replace(/^0+(?=\d)/, '');
+  return ATLANTIC_PRECISION_EXCLUDED_CUSTOMER_IDS.has(id);
+}
+
 export function isHuntRealEstateCompany(
   companyId?: string | null,
   companyName?: string | null

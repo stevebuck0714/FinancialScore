@@ -9,7 +9,7 @@ import { FORECAST_MONTHS, monthQty, type MonthQtyMap } from '@/lib/operations/pr
 /**
  * Management sign-off on a year's SGP budget (monthly SGP volume, SGP price,
  * and annual base qty). While a year is locked those inputs cannot change
- * through page saves, and workbook imports for that year are rejected.
+ * through page saves or workbook imports; everything else still updates.
  */
 
 export type SgpBudgetSummary = {
@@ -106,10 +106,10 @@ export async function getActiveSgpBudgetLock(companyId: string, year: number): P
   return rows[0] ? serializeLock(rows[0]) : null;
 }
 
-export async function assertSgpBudgetsUnlocked(companyId: string, years: number[]): Promise<void> {
-  for (const year of Array.from(new Set(years.filter((value) => Number.isInteger(value))))) {
-    if (await getActiveSgpBudgetLock(companyId, year)) throw new SgpBudgetLockedError(year);
-  }
+export async function activeSgpBudgetLockYears(companyId: string, years: number[]): Promise<number[]> {
+  const unique = Array.from(new Set(years.filter((value) => Number.isInteger(value))));
+  const locks = await Promise.all(unique.map((year) => getActiveSgpBudgetLock(companyId, year)));
+  return unique.filter((_, index) => Boolean(locks[index]));
 }
 
 /** Company admins of this company and site admins may sign off or unlock. */

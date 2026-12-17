@@ -1,11 +1,17 @@
 import prisma from '@/lib/prisma';
 import { loadCustomerGroups, withCustomerGroups } from '@/lib/operations/customer-groups';
+import { isExcludedProductCustomer, isNonProductItem } from '@/lib/operations/company-specific-reports';
 import {
   FORECAST_MONTHS,
   actualsClosedThrough,
   emptyMonthQtyMap,
   monthQty,
+  normalizeForecastCustomerId,
   normalizeMonthQtyMap,
+  overlayInvoicedRevenueActuals,
+  unmatchedInvoiceSources,
+  type CsiShippedActuals,
+  type InvoiceLineSource,
 } from '@/lib/operations/product-revenue-forecast';
 import {
   assertProductsForecastAccess,
@@ -390,8 +396,10 @@ export async function upsertRevenuePrices(params: {
   companyId: string;
   year: number;
   prices: ProductRevenuePriceInput[];
+  /** Signed-off SGP budget: keep stored SGP prices, new prices get none. */
+  sgpLocked?: boolean;
 }) {
-  const { companyId, year, prices } = params;
+  const { companyId, year, prices, sgpLocked } = params;
   const now = new Date();
   const unique = new Map<string, ProductRevenuePriceInput>();
   for (const price of prices) {
@@ -418,7 +426,7 @@ export async function upsertRevenuePrices(params: {
         price.customerGroup,
         price.itemSku,
         price.contractPrice,
-        price.sgpPrice,
+        sgpLocked ? null : price.sgpPrice,
         now,
         now
       );
@@ -849,19 +857,24 @@ export async function refreshDerivedProductMonthlyGoals(params: {
 export async function persistParsedRevenueWorkbook(params: {
   companyId: string;
   parsed: ParsedProductRevenueWorkbook;
+  /** Years with a signed-off SGP budget; the import keeps their stored SGP inputs. */
+  sgpLockedYears?: number[];
 }) {
   const { companyId, parsed } = params;
+  const sgpLockedYears = new Set(params.sgpLockedYears || []);
   const dataThru = parsed.dataThru ? new Date(`${parsed.dataThru}T00:00:00.000Z`) : null;
 
   if (parsed.forecast?.rows.length) {
+    const forecastYear = parsed.forecast.year || parsed.year;
     const forecastLines = parsed.forecast.rows.map((row, index) =>
       normalizeForecastLineInput(row, { customerId: row.customerId, customerName: row.customerName }, index)
     );
     await upsertForecastLines({
       companyId,
-      year: parsed.forecast.year || parsed.year,
+      year: forecastYear,
       dataThru: parsed.forecast.dataThru ? new Date(`${parsed.forecast.dataThru}T00:00:00.000Z`) : dataThru,
       replaceCustomer: null,
+      sgpLocked: sgpLockedYears.has(forecastYear),
       lines: forecastLines,
     });
   }
@@ -880,6 +893,7 @@ export async function persistParsedRevenueWorkbook(params: {
     companyId,
     year: parsed.year,
     prices: parsed.prices,
+    sgpLocked: sgpLockedYears.has(parsed.year),
   });
   await upsertRevenueSettings({
     companyId,
@@ -934,6 +948,71 @@ function lookupPrice(
     };
   }
   return fallback;
+}
+
+/**
+ * Invoiced items with no Sales Forecast line still count in actuals. They sit
+ * under the customer's existing lines, or under the Infor customer when the
+ * customer has no lines yet.
+ */
+function inforOnlyRevenueLines(params: {
+  companyId: string;
+  knownLines: JoinedRevenueLine[];
+  unmatched: InvoiceLineSource[];
+  priceMap: Map<string, { contractPrice: number | null; sgpPrice: number | null }>;
+  scopedCustomerId: string;
+  scopedCustomerName: string;
+}): JoinedRevenueLine[] {
+  const customers = new Map<string, JoinedRevenueLine>();
+  for (const line of params.knownLines) {
+    const key = normalizeForecastCustomerId(line.customerId);
+    if (!customers.has(key)) customers.set(key, line);
+  }
+  const scoped = Boolean(params.scopedCustomerId || params.scopedCustomerName);
+  const lines: JoinedRevenueLine[] = [];
+  for (const source of params.unmatched) {
+    if (isNonProductItem(params.companyId, source.itemSku)) continue;
+    if (isExcludedProductCustomer(params.companyId, source.customerId)) continue;
+    const known = customers.get(normalizeForecastCustomerId(source.customerId));
+    if (scoped && !known) {
+      const sameId =
+        params.scopedCustomerId &&
+        normalizeForecastCustomerId(params.scopedCustomerId) === normalizeForecastCustomerId(source.customerId);
+      const sameName =
+        params.scopedCustomerName && params.scopedCustomerName.toUpperCase() === source.customerName.toUpperCase();
+      if (!sameId && !sameName) continue;
+    }
+    const customer = known || {
+      customerId: source.customerId,
+      customerName: source.customerName || source.customerId,
+      customerGroup: '',
+      team: '',
+      csr: '',
+    };
+    const matched = lookupPrice(params.priceMap, customer.customerGroup, source.itemSku);
+    lines.push({
+      id: `tmp-infor-${customer.customerId}-${source.itemSku}-${source.customerPartNumber}`,
+      customerId: customer.customerId,
+      customerName: customer.customerName,
+      customerGroup: customer.customerGroup,
+      customerPartNumber: source.customerPartNumber,
+      itemSku: source.itemSku,
+      team: customer.team,
+      csr: customer.csr,
+      productionType: '',
+      statusFlag: '',
+      actualRevenue: source.revenue,
+      sortOrder: Number.MAX_SAFE_INTEGER,
+      annualBaseQty: null,
+      forecastQty: emptyMonthQtyMap(),
+      sgpForecastQty: emptyMonthQtyMap(),
+      actualQty: source.qty,
+      adjustedQty: emptyMonthQtyMap(),
+      contractPrice: matched.contractPrice,
+      sgpPrice: matched.sgpPrice,
+    });
+  }
+  return lines;
 }
 
 export function serializeJoinedRevenueLine(
@@ -1007,7 +1086,7 @@ export async function loadRevenueDataset(params: {
   // duty/freight lookups for product reports, and production has a seven-slot
   // Prisma pool. Two bounded batches keep the report responsive under cache
   // misses instead of timing out while waiting for a pooled connection.
-  const [forecastRaw, revenueRows] = await Promise.all([
+  const [forecastRaw, revenueRowsRaw] = await Promise.all([
     loadProductForecastLinesWithCatalog({
       companyId,
       year,
@@ -1042,6 +1121,9 @@ export async function loadRevenueDataset(params: {
     listProductForecastCustomersWithCatalog(companyId, year),
   ]);
   const forecastRows = withProductActualQty(forecastRaw.map(serializeForecastLine), shipped);
+  const revenueRows = revenueRowsRaw.filter(
+    (row) => !isNonProductItem(companyId, row.itemSku) && !isExcludedProductCustomer(companyId, row.customerId)
+  );
 
   const priceMap = new Map<string, { contractPrice: number | null; sgpPrice: number | null }>();
   for (const row of [...sourcePriceRows, ...priceRows]) {
@@ -1125,15 +1207,31 @@ export async function loadRevenueDataset(params: {
     joinedLines.filter((line) => !forecastKeys.has(revenueLineKey(line))),
     shipped
   );
-  // Actual dollars are Infor actual units at the line's contract price; the
-  // workbook's actual revenue is never used.
+  const inforOnlyLines = inforOnlyRevenueLines({
+    companyId,
+    knownLines: joinedLines,
+    unmatched: unmatchedInvoiceSources([forecastRows, revenueOnlyWithQty], shipped.actuals),
+    priceMap,
+    scopedCustomerId,
+    scopedCustomerName,
+  });
+  // Actual dollars are Infor invoiced dollars, matched to lines like the actual
+  // units. Companies without invoice lines price shipped units at contract
+  // price. The workbook's actual revenue is never used.
+  const { revenueByExact, revenueByItem } = shipped.actuals;
+  const invoicedDollars: CsiShippedActuals | null =
+    revenueByExact && revenueByItem
+      ? { ok: true, asOf: shipped.actuals.asOf, byExact: revenueByExact, byItem: revenueByItem }
+      : null;
+  const withActualDollars = (lines: JoinedRevenueLine[]) =>
+    invoicedDollars
+      ? overlayInvoicedRevenueActuals(lines, invoicedDollars)
+      : lines.map((line) => ({ ...line, actualRevenue: estimatedMonths(line.actualQty, line.contractPrice) }));
   const allLines = [
-    ...joinedLines.filter((line) => forecastKeys.has(revenueLineKey(line))),
-    ...revenueOnlyWithQty,
-  ].map((line) => ({
-    ...line,
-    actualRevenue: estimatedMonths(line.actualQty, line.contractPrice),
-  })).sort((a, b) => {
+    ...withActualDollars(joinedLines.filter((line) => forecastKeys.has(revenueLineKey(line)))),
+    ...withActualDollars(revenueOnlyWithQty),
+    ...inforOnlyLines,
+  ].sort((a, b) => {
     if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
     return a.itemSku.localeCompare(b.itemSku);
   });

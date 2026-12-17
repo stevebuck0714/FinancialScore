@@ -273,11 +273,24 @@ export function forecastActualsItemKey(customerId: string, itemSku: string): str
   return `${normalizeForecastCustomerId(customerId)}||${String(itemSku || '').trim().toUpperCase()}`;
 }
 
+export type InvoiceLineSource = {
+  customerId: string;
+  customerName: string;
+  itemSku: string;
+  customerPartNumber: string;
+  qty: MonthQtyMap;
+  revenue: MonthQtyMap;
+};
+
 export type CsiShippedActuals = {
   ok: boolean;
   asOf: string | null;
   byExact: Map<string, MonthQtyMap>;
   byItem: Map<string, MonthQtyMap>;
+  /** Set only when actuals come from posted invoices: invoice lines and invoiced dollars by key. */
+  sources?: Map<string, InvoiceLineSource>;
+  revenueByExact?: Map<string, MonthQtyMap>;
+  revenueByItem?: Map<string, MonthQtyMap>;
 };
 
 export type CsiInvoicedRevenueActuals = CsiShippedActuals;
@@ -369,6 +382,40 @@ export function overlayInvoicedQtyActuals<T extends {
     const byItem = itemCounts.get(itemKey) === 1 ? actuals.byItem.get(itemKey) : undefined;
     return { ...line, actualQty: exact || byItem || emptyMonthQtyMap() };
   });
+}
+
+/**
+ * Invoice lines that `overlayInvoicedQtyActuals` would not assign to any line
+ * in any of `lineGroups` (each group overlaid on its own), so their units
+ * would otherwise drop out of the actuals.
+ */
+export function unmatchedInvoiceSources(
+  lineGroups: Array<Array<{ customerId: string; itemSku: string; customerPartNumber: string }>>,
+  actuals: CsiShippedActuals
+): InvoiceLineSource[] {
+  if (!actuals.sources?.size) return [];
+  const matchedExact = new Set<string>();
+  const matchedItem = new Set<string>();
+  for (const lines of lineGroups) {
+    const itemCounts = new Map<string, number>();
+    for (const line of lines) {
+      const key = forecastActualsItemKey(line.customerId, line.itemSku);
+      itemCounts.set(key, (itemCounts.get(key) || 0) + 1);
+    }
+    for (const line of lines) {
+      const exactKey = forecastActualsExactKey(line.customerId, line.itemSku, line.customerPartNumber);
+      const itemKey = forecastActualsItemKey(line.customerId, line.itemSku);
+      if (actuals.byExact.has(exactKey)) matchedExact.add(exactKey);
+      else if (itemCounts.get(itemKey) === 1 && actuals.byItem.has(itemKey)) matchedItem.add(itemKey);
+    }
+  }
+  const unmatched: InvoiceLineSource[] = [];
+  for (const [exactKey, source] of actuals.sources) {
+    if (matchedExact.has(exactKey)) continue;
+    if (matchedItem.has(forecastActualsItemKey(source.customerId, source.itemSku))) continue;
+    unmatched.push(source);
+  }
+  return unmatched;
 }
 
 export function typedAdjustedMonthQty(

@@ -1,5 +1,5 @@
 import prisma from '@/lib/prisma';
-import { isAtlanticPrecisionCompany } from '@/lib/operations/company-specific-reports';
+import { isAtlanticPrecisionCompany, isExcludedProductCustomer, isNonProductItem } from '@/lib/operations/company-specific-reports';
 import { emptyMonthQtyMap } from '@/lib/operations/product-revenue-forecast';
 import { loadProductForecastLines } from '@/lib/operations/product-revenue-forecast-db';
 
@@ -62,14 +62,16 @@ export async function loadProductForecastLinesWithCatalog(params: {
   customerId?: string;
   customerName?: string;
 }): Promise<ForecastLineRow[]> {
-  const current = await loadProductForecastLines(params);
+  const isProduct = (row: ForecastLineRow) =>
+    !isNonProductItem(params.companyId, row.itemSku) && !isExcludedProductCustomer(params.companyId, row.customerId);
+  const current = (await loadProductForecastLines(params)).filter(isProduct);
   const sourceYear = await latestProductCatalogSourceYear(params.companyId, params.year);
   if (!sourceYear) return current;
 
-  const catalog = await loadProductForecastLines({
+  const catalog = (await loadProductForecastLines({
     ...params,
     year: sourceYear,
-  });
+  })).filter(isProduct);
   const have = new Set(current.map(forecastLineKey));
   const extras = catalog
     .filter((row) => !have.has(forecastLineKey(row)))

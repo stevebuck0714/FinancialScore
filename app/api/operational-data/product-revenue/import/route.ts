@@ -9,7 +9,7 @@ import {
 } from '@/lib/operations/product-revenue-actual-db';
 import { ensureProductRevenueForecastTables } from '@/lib/operations/product-revenue-forecast-db';
 import { scheduleOperationalCacheWarmupAfterSave } from '@/lib/operations/operational-cache-save-warmup';
-import { assertSgpBudgetsUnlocked, SgpBudgetLockedError } from '@/lib/operations/product-sgp-budget-lock';
+import { activeSgpBudgetLockYears, SgpBudgetLockedError } from '@/lib/operations/product-sgp-budget-lock';
 
 export const dynamic = 'force-dynamic';
 // Leaves room for the post-response operational cache rebuild.
@@ -64,8 +64,8 @@ export async function POST(request: NextRequest) {
     if (denied) return denied;
 
     await Promise.all([ensureProductRevenueTables(), ensureProductRevenueForecastTables()]);
-    await assertSgpBudgetsUnlocked(companyId, [parsed.year, parsed.forecast?.year ?? parsed.year]);
-    const result = await persistParsedRevenueWorkbook({ companyId, parsed });
+    const sgpLockedYears = await activeSgpBudgetLockYears(companyId, [parsed.year, parsed.forecast?.year ?? parsed.year]);
+    const result = await persistParsedRevenueWorkbook({ companyId, parsed, sgpLockedYears });
     scheduleOperationalCacheWarmupAfterSave(request, companyId, 'product-revenue-import');
 
     return NextResponse.json({

@@ -18,6 +18,7 @@ import {
   normalizeMonthQtyMap,
   type CsiShippedActuals,
   type CsiInvoicedRevenueActuals,
+  type InvoiceLineSource,
   type MonthQtyMap,
   type ProductRevenueForecastLineInput,
 } from '@/lib/operations/product-revenue-forecast';
@@ -294,9 +295,6 @@ export async function upsertForecastLines(params: {
   lines: ReturnType<typeof normalizeForecastLineInput>[];
 }) {
   const { companyId, year, dataThru, replaceCustomer, preserveLockedMonthQtys, sgpLocked, lines } = params;
-  if (sgpLocked && !replaceCustomer) {
-    throw new Error(`SGP budget for ${year} is locked — unlock it before importing.`);
-  }
   const now = new Date();
 
   await prisma.productRevenueForecastSettings.upsert({
@@ -312,7 +310,7 @@ export async function upsertForecastLines(params: {
     sgpForecastQty: Prisma.JsonValue | null;
     adjustedQty: Prisma.JsonValue | null;
   }>();
-  if ((preserveLockedMonthQtys || sgpLocked) && replaceCustomer) {
+  if ((preserveLockedMonthQtys && replaceCustomer) || sgpLocked) {
     const existingRows = await prisma.$queryRaw<Array<{
       id: string;
       customerId: string;
@@ -329,9 +327,11 @@ export async function upsertForecastLines(params: {
       WHERE "companyId" = ${companyId}
         AND "year" = ${year}
         AND ${
-          replaceCustomer.customerId
-            ? Prisma.sql`"customerId" = ${replaceCustomer.customerId}`
-            : Prisma.sql`"customerName" = ${replaceCustomer.customerName}`
+          !replaceCustomer
+            ? Prisma.sql`TRUE`
+            : replaceCustomer.customerId
+              ? Prisma.sql`"customerId" = ${replaceCustomer.customerId}`
+              : Prisma.sql`"customerName" = ${replaceCustomer.customerName}`
         }
     `;
     for (const row of existingRows) {
@@ -348,7 +348,7 @@ export async function upsertForecastLines(params: {
     }
   }
 
-  if (sgpLocked) {
+  if (sgpLocked && replaceCustomer) {
     const incomingKeys = new Set(lines.map((line) => `${line.customerId}||${line.itemSku}||${line.customerPartNumber}`));
     const keepIdSet = new Set(lines.map((line) => line.id).filter(Boolean));
     for (const [key, row] of existingByKey) {
@@ -768,43 +768,70 @@ async function loadCsiMonthlyInvoiceLineActuals(
     const end = new Date(Date.UTC(params.year + 1, 0, 1));
     const rows = await prisma.$queryRaw<Array<{
       customerId: string | null;
+      customerName: string | null;
       itemSku: string | null;
       customerPn: string | null;
       month: number | null;
       qty: number | null;
+      revenue: number | null;
       asOf: Date | null;
     }>>(Prisma.sql`
       SELECT
         "customerId",
+        MAX("customerName") AS "customerName",
         "itemSku",
         "customerPartNumber" AS "customerPn",
         EXTRACT(MONTH FROM "invoiceDate")::int AS month,
         SUM(${measureSql})::double precision AS qty,
+        SUM("revenue")::double precision AS revenue,
         MAX("invoiceDate") AS "asOf"
       FROM "ProductInvoiceLineFact"
       WHERE "companyId" = ${params.companyId}
         AND "invoiceDate" >= ${start}
         AND "invoiceDate" < ${end}
-      GROUP BY 1, 2, 3, 4
+      GROUP BY 1, 3, 4, 5
     `);
     if (rows.length === 0) return { ok: false, asOf: null, byExact: new Map(), byItem: new Map() };
     const byExact = new Map<string, MonthQtyMap>();
     const byItem = new Map<string, MonthQtyMap>();
+    const sources = new Map<string, InvoiceLineSource>();
+    const revenueByExact = new Map<string, MonthQtyMap>();
+    const revenueByItem = new Map<string, MonthQtyMap>();
     let asOf: string | null = null;
     for (const row of rows) {
       const month = Number(row.month || 0);
       const amount = Number(row.qty || 0);
+      const revenue = Number(row.revenue || 0);
       const customerId = String(row.customerId || '');
       const itemSku = String(row.itemSku || '');
       const customerPn = String(row.customerPn || '');
-      addShippedQty(byExact, forecastActualsExactKey(customerId, itemSku, customerPn), month, amount);
-      addShippedQty(byItem, forecastActualsItemKey(customerId, itemSku), month, amount);
+      const exactKey = forecastActualsExactKey(customerId, itemSku, customerPn);
+      const itemKey = forecastActualsItemKey(customerId, itemSku);
+      addShippedQty(byExact, exactKey, month, amount);
+      addShippedQty(byItem, itemKey, month, amount);
+      addShippedQty(revenueByExact, exactKey, month, revenue);
+      addShippedQty(revenueByItem, itemKey, month, revenue);
+      if (itemSku) {
+        const source = sources.get(exactKey) || {
+          customerId,
+          customerName: String(row.customerName || ''),
+          itemSku,
+          customerPartNumber: customerPn,
+          qty: emptyMonthQtyMap(),
+          revenue: emptyMonthQtyMap(),
+        };
+        if (month >= 1 && month <= 12) {
+          source.qty[String(month)] = (Number(source.qty[String(month)]) || 0) + amount;
+          source.revenue[String(month)] = (Number(source.revenue[String(month)]) || 0) + revenue;
+        }
+        sources.set(exactKey, source);
+      }
       if (row.asOf) {
         const iso = new Date(row.asOf).toISOString().slice(0, 10);
         if (!asOf || iso > asOf) asOf = iso;
       }
     }
-    return { ok: true, asOf, byExact, byItem };
+    return { ok: true, asOf, byExact, byItem, sources, revenueByExact, revenueByItem };
   } catch (error) {
     console.error(`[product-forecast] CSI invoiced ${measureLabel} actuals failed`, error);
     return { ok: false, asOf: null, byExact: new Map(), byItem: new Map() };
