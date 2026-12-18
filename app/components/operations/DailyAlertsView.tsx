@@ -18,6 +18,7 @@ import { formatEstDate, formatEstDateLabel, formatEstDateTime } from '@/lib/time
 import type { TariffChange, TariffChangeSummary, TariffRateComponent } from '@/lib/hts/tariff-change-snapshots';
 import IndustryBriefPanel from '@/app/components/industry-brief/IndustryBriefPanel';
 import { useCompanyMoneyFormatter } from '@/app/hooks/useCompanyMoneyFormatter';
+import { cashAndEquivalents } from '@/lib/financial/cash-equivalents';
 
 type AlertItem = {
   id: string;
@@ -1610,11 +1611,11 @@ export default function DailyAlertsView({ companyId, companyName, onNavigate }: 
           currentLiabilities > 0
             ? (currentAssets > 0
                 ? currentAssets / currentLiabilities
-                : (asNumber(latestMonthlyFinancial?.cash) + asNumber(latestMonthlyFinancial?.ar)) / currentLiabilities)
+                : (cashAndEquivalents(latestMonthlyFinancial) + asNumber(latestMonthlyFinancial?.ar)) / currentLiabilities)
             : null;
         const quickRatio =
           currentLiabilities > 0
-            ? (asNumber(latestMonthlyFinancial?.cash) + asNumber(latestMonthlyFinancial?.ar)) / currentLiabilities
+            ? (cashAndEquivalents(latestMonthlyFinancial) + asNumber(latestMonthlyFinancial?.ar)) / currentLiabilities
             : null;
         const dsoDays =
           Number.isFinite(asNumber(arSummary?.dso)) && asNumber(arSummary?.dso) > 0

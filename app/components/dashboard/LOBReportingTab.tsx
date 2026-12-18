@@ -288,6 +288,7 @@ export default function LOBReportingTab({
         otherExpense: monthData.otherExpense || 0,
         // Balance sheet fields
         cash: monthData.cash || 0,
+        escrowAccounts: monthData.escrowAccounts || 0,
         ar: monthData.ar || 0,
         retainageReceivables: monthData.retainageReceivables || 0,
         contractAssets: monthData.contractAssets || 0,
@@ -354,7 +355,7 @@ export default function LOBReportingTab({
         'taxLicense', 'phoneComm', 'infrastructure', 'autoTravel', 'salesExpense', 
         'marketing', 'mealsEntertainment', 'otherExpense',
         // Balance sheet fields
-        'cash', 'ar', 'retainageReceivables', 'contractAssets', 'inventory', 'otherCA',
+        'cash', 'escrowAccounts', 'ar', 'retainageReceivables', 'contractAssets', 'inventory', 'otherCA',
         'fixedAssets', 'constructionEquipment', 'officeEquipment', 'shopEquipment',
         'investments', 'rightOfUseLeases', 'otherAssets',
         'ap', 'loc', 'contractLiabilities', 'otherCL', 'ltd', 'ownersCapital', 'ownersDraw', 'commonStock',
@@ -452,7 +453,7 @@ export default function LOBReportingTab({
                              'taxLicense', 'phoneComm', 'infrastructure', 'autoTravel', 'salesExpense', 
                              'marketing', 'mealsEntertainment', 'otherExpense',
                              // Balance sheet fields
-                             'cash', 'ar', 'retainageReceivables', 'contractAssets', 'inventory', 'otherCA',
+                             'cash', 'escrowAccounts', 'ar', 'retainageReceivables', 'contractAssets', 'inventory', 'otherCA',
                              'fixedAssets', 'constructionEquipment', 'officeEquipment', 'shopEquipment',
                              'investments', 'rightOfUseLeases', 'otherAssets',
                              'ap', 'loc', 'contractLiabilities', 'otherCL', 'ltd', 'ownersCapital', 'ownersDraw', 'commonStock',
@@ -500,12 +501,13 @@ export default function LOBReportingTab({
         
         // Sum across all LOBs (use totals)
         const cash = fields.cash;
+        const escrowAccounts = fields.escrowAccounts;
         const ar = fields.ar;
         const retainageReceivables = fields.retainageReceivables;
         const contractAssets = fields.contractAssets;
         const inventory = fields.inventory;
         const otherCA = fields.otherCA;
-        const tca = cash + ar + retainageReceivables + contractAssets + inventory + otherCA;
+        const tca = cash + escrowAccounts + ar + retainageReceivables + contractAssets + inventory + otherCA;
         const fixedAssets = fields.fixedAssets || fields.constructionEquipment + fields.officeEquipment + fields.shopEquipment;
         const constructionEquipment = fields.constructionEquipment;
         const officeEquipment = fields.officeEquipment;
@@ -540,6 +542,7 @@ export default function LOBReportingTab({
           stateIncomeTaxes: fields.stateIncomeTaxes,
           federalIncomeTaxes: fields.federalIncomeTaxes,
           cash,
+          escrowAccounts,
           ar,
           retainageReceivables,
           contractAssets,
@@ -578,12 +581,13 @@ export default function LOBReportingTab({
         };
         
         const cash = getLOBVal('cash');
+        const escrowAccounts = getLOBVal('escrowAccounts');
         const ar = getLOBVal('ar');
         const retainageReceivables = getLOBVal('retainageReceivables');
         const contractAssets = getLOBVal('contractAssets');
         const inventory = getLOBVal('inventory');
         const otherCA = getLOBVal('otherCA');
-        const tca = cash + ar + retainageReceivables + contractAssets + inventory + otherCA;
+        const tca = cash + escrowAccounts + ar + retainageReceivables + contractAssets + inventory + otherCA;
         const constructionEquipment = getLOBVal('constructionEquipment');
         const officeEquipment = getLOBVal('officeEquipment');
         const shopEquipment = getLOBVal('shopEquipment');
@@ -618,6 +622,7 @@ export default function LOBReportingTab({
           stateIncomeTaxes: getLOBVal('stateIncomeTaxes'),
           federalIncomeTaxes: getLOBVal('federalIncomeTaxes'),
           cash,
+          escrowAccounts,
           ar,
           retainageReceivables,
           contractAssets,

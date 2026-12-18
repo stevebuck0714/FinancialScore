@@ -1257,6 +1257,7 @@ model MonthlyFinancial {
   extraordinaryItems       Float           @default(0)
   lobBreakdowns            Json? // Comprehensive LOB breakdowns for all fields
   cash                     Float           @default(0)
+  escrowAccounts           Float           @default(0)
   ar                       Float           @default(0)
   retainageReceivables     Float           @default(0)
   contractAssets           Float           @default(0)
@@ -3570,6 +3571,7 @@ model DailyFinancialSnapshot {
 
   // Balance sheet snapshot fields (point-in-time)
   cash                    Float @default(0)
+  escrowAccounts          Float @default(0)
   ar                      Float @default(0)
   retainageReceivables    Float @default(0)
   contractAssets          Float @default(0)
@@ -3686,6 +3688,7 @@ model BalanceSheetAnchor {
   anchorDate DateTime // EOD balance-sheet date (UTC midnight)
 
   cash                    Float @default(0)
+  escrowAccounts          Float @default(0)
   ar                      Float @default(0)
   retainageReceivables    Float @default(0)
   contractAssets          Float @default(0)

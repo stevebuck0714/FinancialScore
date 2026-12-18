@@ -42,6 +42,7 @@ export type Mappings = {
   netProfit?: string;
   // Balance Sheet - Assets
   cash?: string;
+  escrowAccounts?: string;
   ar?: string;
   retainageReceivables?: string;
   contractAssets?: string;
@@ -81,6 +82,7 @@ export type NormalRow = {
   revenue: number;
   expense: number;
   cash: number;
+  escrowAccounts: number;
   ar: number;
   retainageReceivables: number;
   contractAssets: number;
@@ -154,6 +156,7 @@ export type MonthlyDataRow = {
   totalAssets: number;
   totalLiab: number;
   cash: number;
+  escrowAccounts: number;
   ar: number;
   retainageReceivables: number;
   contractAssets: number;

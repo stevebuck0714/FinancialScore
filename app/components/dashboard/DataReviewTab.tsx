@@ -1520,6 +1520,7 @@ export default function DataReviewTab({ selectedCompanyId, companyName, accountM
                       </td>
                     ))}
                   </tr>
+                  {renderBalanceSheetLine('escrowAccounts', 'Total Escrow Accounts')}
                   <tr style={{ borderBottom: "1px solid #f1f5f9" }}>
                     <td
                       style={{

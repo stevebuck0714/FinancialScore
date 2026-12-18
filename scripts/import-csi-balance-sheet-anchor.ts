@@ -24,6 +24,7 @@ type Args = {
 
 const BS_FIELDS = [
   'cash',
+  'escrowAccounts',
   'ar',
   'retainageReceivables',
   'contractAssets',
@@ -170,7 +171,7 @@ function buildRollup(rows: ParsedRow[]): Record<(typeof BS_FIELDS)[number], numb
       bs[bucket] += amount;
     }
   }
-  bs.tca = bs.cash + bs.ar + bs.retainageReceivables + bs.contractAssets + bs.inventory + bs.otherCA;
+  bs.tca = bs.cash + bs.escrowAccounts + bs.ar + bs.retainageReceivables + bs.contractAssets + bs.inventory + bs.otherCA;
   bs.totalAssets =
     bs.tca +
     bs.fixedAssets +

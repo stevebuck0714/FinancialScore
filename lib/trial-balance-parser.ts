@@ -843,6 +843,7 @@ export function processTrialBalanceToMonthly(
       
       // Balance Sheet - Assets
       cash: 0,
+      escrowAccounts: 0,
       ar: 0,
       retainageReceivables: 0,
       contractAssets: 0,
@@ -933,7 +934,7 @@ export function processTrialBalanceToMonthly(
     }
     
     // Current Assets total
-    monthlyRecord.tca = Number(monthlyRecord.cash || 0) + Number(monthlyRecord.ar || 0) +
+    monthlyRecord.tca = Number(monthlyRecord.cash || 0) + Number(monthlyRecord.escrowAccounts || 0) + Number(monthlyRecord.ar || 0) +
       Number(monthlyRecord.retainageReceivables || 0) + Number(monthlyRecord.contractAssets || 0) +
       Number(monthlyRecord.inventory || 0) + Number(monthlyRecord.otherCA || 0);
     monthlyRecord.fixedAssets = Number(monthlyRecord.fixedAssets || 0) +
@@ -1082,6 +1083,7 @@ export function processTrialBalanceToDailySnapshotsAndLines(
       nonOperatingExpense: 0,
       extraordinaryItems: 0,
       cash: 0,
+      escrowAccounts: 0,
       ar: 0,
       retainageReceivables: 0,
       contractAssets: 0,
@@ -1157,7 +1159,7 @@ export function processTrialBalanceToDailySnapshotsAndLines(
       Number(dailyRecord.cogsCommissions || 0) + Number(dailyRecord.cogsOther || 0);
     if (!hasSectorCogsMapping && cogsFromComponents > 0) dailyRecord.cogsTotal = cogsFromComponents;
 
-    dailyRecord.tca = Number(dailyRecord.cash || 0) + Number(dailyRecord.ar || 0) +
+    dailyRecord.tca = Number(dailyRecord.cash || 0) + Number(dailyRecord.escrowAccounts || 0) + Number(dailyRecord.ar || 0) +
       Number(dailyRecord.retainageReceivables || 0) + Number(dailyRecord.contractAssets || 0) +
       Number(dailyRecord.inventory || 0) + Number(dailyRecord.otherCA || 0);
     dailyRecord.fixedAssets = Number(dailyRecord.fixedAssets || 0) +

@@ -44,6 +44,10 @@ import {
  *   accrued one month in arrears, and real estate taxes and insurance spread
  *   evenly over each calendar year. Every adjustment is an `activityLines` /
  *   `balanceLines` entry from CONSOLIDATION and has a matching entry in `notes`.
+ * - Escrows: SLN accounts mapped to Total Escrow Accounts (even lender escrows
+ *   otherwise treated as owner-level) carry the lender's balances; in those
+ *   months BGAH's escrow-mapped accounts are left out and the difference is a
+ *   consolidation adjustment in equity, outside `unreconciled`.
  */
 
 type Line = {
@@ -129,7 +133,8 @@ const EXPENSE_FIELDS = new Set([
   'stateIncomeTaxes', 'federalIncomeTaxes', 'phoneComm', 'infrastructure', 'autoTravel', 'salesExpense', 'marketing',
   'trainingCert', 'mealsEntertainment', 'interestExpense', 'depreciationAmortization', 'otherExpense', 'nonOperatingExpense',
 ]);
-const CURRENT_ASSET_FIELDS = ['cash', 'ar', 'retainageReceivables', 'contractAssets', 'inventory', 'otherCA'];
+const CURRENT_ASSET_FIELDS = ['cash', 'escrowAccounts', 'ar', 'retainageReceivables', 'contractAssets', 'inventory', 'otherCA'];
+const ESCROW_FIELD = 'escrowAccounts';
 const FIXED_ASSET_FIELDS = ['fixedAssets', 'constructionEquipment', 'officeEquipment', 'shopEquipment'];
 const OTHER_ASSET_FIELDS = ['investments', 'rightOfUseLeases', 'otherAssets'];
 const CURRENT_LIABILITY_FIELDS = ['ap', 'loc', 'contractLiabilities', 'otherCL'];
@@ -172,6 +177,7 @@ const ADJUSTMENT = {
   realEstateTaxes: 'GAAP adjustment: real estate taxes spread evenly over the year',
   insurance: 'GAAP adjustment: insurance spread evenly over the year',
 };
+const ESCROW_ADJUSTMENT = 'Consolidation adjustment: escrows restated to SLN lender balances';
 
 const normalizeType = (type: string) => String(type || '').toLowerCase().replace(/[^a-z]/g, '');
 const normalizeKey = (value: unknown) => String(value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -462,6 +468,17 @@ export function buildConsolidatedMonthlyRows(input: {
   };
   const consolidationLine = (accountName: string, accountType: string) => ({ accountCode: '', accountName, accountType });
 
+  // SLN accounts mapped to Total Escrow Accounts carry the lender's escrow balances. In months SLN reports them,
+  // BGAH's escrow accounts are left out and the difference is a consolidation adjustment in equity.
+  const slnBalanceTarget = new Map(input.slnMappings.map((mapping) => [String(mapping.accountCode), mapping.targetField]));
+  const isSlnEscrow = (line: Line) => String(line.reportType).toUpperCase() === 'BALANCE' && slnBalanceTarget.get(String(line.accountCode)) === ESCROW_FIELD;
+  const slnEscrowMonths = new Set(input.slnLines.filter(isSlnEscrow).map((line) => monthOf(line.periodEnd)));
+  const slnEscrowBalance = new Map<string, number>();
+  const slnEscrowAdded = new Map<string, number>();
+  const bgahEscrowReplaced = new Map<string, number>();
+  const slnEscrowAccounts = new Set<string>();
+  const replacedBgahEscrowAccounts = new Set<string>();
+
   for (const line of input.bgahLines) {
     const month = monthOf(line.periodEnd);
     const amount = Number(line.amount || 0);
@@ -507,6 +524,11 @@ export function buildConsolidatedMonthlyRows(input: {
       addTo(bgahEquityResidual, month, amount);
       continue;
     }
+    if (field === ESCROW_FIELD && slnEscrowMonths.has(month)) {
+      addTo(bgahEscrowReplaced, month, amount);
+      replacedBgahEscrowAccounts.add(line.accountName);
+      continue;
+    }
     let presentedLine = line;
     if (side === 'asset' && classifyFixedAssetAccount(line.accountName) === 'construction_in_progress' && !FIXED_ASSET_FIELDS.includes(field)) {
       field = 'fixedAssets';
@@ -531,7 +553,7 @@ export function buildConsolidatedMonthlyRows(input: {
         loanFeeAccounts.add(line.accountName);
         const basis = loanFeeBasis.get(month);
         loanFeeBasis.set(month, { field, accountType: line.accountType, amount: (basis?.amount || 0) + amount });
-      } else if (normalizeType(line.accountType) === 'fixedasset' || classifyFixedAssetAccount(line.accountName) === 'construction_in_progress') {
+      } else if (field !== ESCROW_FIELD && (normalizeType(line.accountType) === 'fixedasset' || classifyFixedAssetAccount(line.accountName) === 'construction_in_progress')) {
         const isLand = CONTRIBUTED_LAND_ACCOUNT.test(line.accountName) || classifyFixedAssetAccount(line.accountName) === 'land';
         if (!isLand && NON_DEPRECIABLE_PROPERTY.test(line.accountName)) excludedPropertyAccounts.add(line.accountName);
         else if (!isLand) {
@@ -598,9 +620,16 @@ export function buildConsolidatedMonthlyRows(input: {
     if (String(line.reportType).toUpperCase() !== 'BALANCE') continue;
     const month = monthOf(line.periodEnd);
     coverage.get(month)!.slnBalance = true;
-    if (!SLN_WORKING_CAPITAL_TYPES.has(normalizeType(line.accountType)) || SLN_OWNER_LEVEL_ACCOUNT.test(line.accountName)) continue;
+    const escrow = isSlnEscrow(line);
+    const workingCapital = SLN_WORKING_CAPITAL_TYPES.has(normalizeType(line.accountType)) && !SLN_OWNER_LEVEL_ACCOUNT.test(line.accountName);
+    if (!escrow && !workingCapital) continue;
     const amount = Number(line.amount || 0);
-    const field = TYPE_FIELD[normalizeType(line.accountType)];
+    const field = escrow ? ESCROW_FIELD : TYPE_FIELD[normalizeType(line.accountType)];
+    if (escrow) {
+      slnEscrowAccounts.add(line.accountName);
+      addTo(slnEscrowBalance, month, amount);
+      if (!workingCapital) addTo(slnEscrowAdded, month, amount);
+    }
     const row = rows.get(month)!;
     row[field] = Number(row[field] || 0) + amount;
     addBalanceLine('SLN', month, line, amount);
@@ -885,10 +914,12 @@ export function buildConsolidatedMonthlyRows(input: {
     if (cover.bgah) entities.push('BGAH');
     const adjustmentRetained = quickBooksAccumulatedRemoved + cumulativeCapitalizedInterest - quickBooksCapitalizedRemoved - cumulativeDepreciation + loanFeeRetained
       - cumulativeInterestAccrual + spreadRetained;
-    const expectedRetained = (bgahEquityResidual.get(month) || 0) + cumulativeSlnNet + timing + adjustmentRetained + (slnEquity.get(month) || 0);
+    const escrowRestatement = cover.bgah ? (slnEscrowAdded.get(month) || 0) - (bgahEscrowReplaced.get(month) || 0) : 0;
+    const expectedRetained = (bgahEquityResidual.get(month) || 0) + cumulativeSlnNet + timing + adjustmentRetained + (slnEquity.get(month) || 0) + escrowRestatement;
     const retainedLine = consolidationLine('Cumulative Earnings (Deficit)', 'Equity');
     if (cover.bgah) {
-      addBalanceLine('CONSOLIDATION', month, retainedLine, expectedRetained);
+      addBalanceLine('CONSOLIDATION', month, retainedLine, expectedRetained - escrowRestatement);
+      addBalanceLine('CONSOLIDATION', month, consolidationLine(ESCROW_ADJUSTMENT, 'Equity'), escrowRestatement);
       addBalanceLine('CONSOLIDATION', month, consolidationLine('Intercompany difference not yet explained', 'Equity'), row.retainedEarnings - expectedRetained);
     } else {
       addBalanceLine('CONSOLIDATION', month, retainedLine, row.retainedEarnings);
@@ -934,6 +965,17 @@ export function buildConsolidatedMonthlyRows(input: {
     taxSpread: taxSpread.adjustment,
     insuranceSpread: insuranceSpread.adjustment,
     replacementReserveDeposits: Object.values(mapped.amounts.get(REPLACEMENT_RESERVE_KEY) || {}).reduce((total, amount) => total + amount, 0),
+    escrows: {
+      slnAccounts: [...slnEscrowAccounts].sort(),
+      replacedBgahAccounts: [...replacedBgahEscrowAccounts].sort(),
+      slnBalance: slnEscrowBalance,
+      slnAdded: slnEscrowAdded,
+      bgahReplaced: bgahEscrowReplaced,
+      restatement: new Map(months.flatMap((month) => {
+        const amount = coverage.get(month)!.bgah ? (slnEscrowAdded.get(month) || 0) - (bgahEscrowReplaced.get(month) || 0) : 0;
+        return Math.abs(amount) >= 0.005 ? [[month, amount] as const] : [];
+      })),
+    },
   });
 
   return {
@@ -989,6 +1031,14 @@ function buildNotes(facts: {
   taxSpread: Map<string, number>;
   insuranceSpread: Map<string, number>;
   replacementReserveDeposits: number;
+  escrows: {
+    slnAccounts: string[];
+    replacedBgahAccounts: string[];
+    slnBalance: Map<string, number>;
+    slnAdded: Map<string, number>;
+    bgahReplaced: Map<string, number>;
+    restatement: Map<string, number>;
+  };
 }): ConsolidationNote[] {
   const lastMonth = facts.months.at(-1)!;
   const { plan } = facts;
@@ -1174,6 +1224,39 @@ function buildNotes(facts: {
         : 'No real estate tax or insurance payments are reported, so nothing is spread.',
     ],
   });
+
+  const { escrows } = facts;
+  const escrowMonth = [...escrows.slnBalance.keys()].sort().at(-1);
+  if (escrowMonth) {
+    const slnBalance = escrows.slnBalance.get(escrowMonth) || 0;
+    const bgahReplaced = escrows.bgahReplaced.get(escrowMonth) || 0;
+    notes.push({
+      key: 'escrows',
+      title: 'Escrow accounts',
+      paragraphs: [
+        'Escrows held by the lender for real estate taxes, insurance and replacement reserves, and tenant security deposit cash, are presented as Total Escrow Accounts and included in cash and cash equivalents.',
+        ...(escrows.replacedBgahAccounts.length
+          ? [`SLN's statements carry the lender's escrow balances, which change each month as deposits are made with the mortgage payment and taxes and insurance are paid from escrow. BGAH's QuickBooks escrow accounts are not updated for that activity. In months SLN reports its escrow accounts, SLN's balances are used and BGAH's are left out; the difference is shown in equity as "${ESCROW_ADJUSTMENT}".`]
+          : []),
+      ],
+      items: [
+        `SLN escrow accounts: ${escrows.slnAccounts.join('; ')}.`,
+        ...(escrows.replacedBgahAccounts.length ? [`BGAH QuickBooks escrow accounts replaced by SLN's balances: ${escrows.replacedBgahAccounts.join('; ')}.`] : []),
+      ],
+      tables: escrows.replacedBgahAccounts.length
+        ? [{
+            title: `Escrow balances at ${monthLabel(escrowMonth)}`,
+            columns: ['Amount'],
+            rows: [
+              { label: 'SLN escrow accounts (presented)', values: [slnBalance] },
+              { label: 'Less: SLN escrow accounts already carried as property working capital', values: [-(slnBalance - (escrows.slnAdded.get(escrowMonth) || 0))] },
+              { label: 'Less: BGAH QuickBooks escrow accounts (not presented)', values: [-bgahReplaced] },
+              { label: ESCROW_ADJUSTMENT, values: [escrows.restatement.get(escrowMonth) || 0], total: true },
+            ],
+          }]
+        : undefined,
+    });
+  }
 
   const openItems = [
     'Real estate taxes and insurance during construction are expensed; under ASC 970 they may be capitalized as property cost until the property is ready for use.',

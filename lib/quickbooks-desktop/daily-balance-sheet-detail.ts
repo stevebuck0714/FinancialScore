@@ -147,7 +147,7 @@ function buildBalanceSheetDetail(
   return { asOf, rows };
 }
 
-const ASSET_FIELDS = ['cash', 'ar', 'retainageReceivables', 'contractAssets', 'inventory', 'otherCA', 'fixedAssets', 'constructionEquipment', 'officeEquipment', 'shopEquipment', 'investments', 'rightOfUseLeases', 'otherAssets'] as const;
+const ASSET_FIELDS = ['cash', 'escrowAccounts', 'ar', 'retainageReceivables', 'contractAssets', 'inventory', 'otherCA', 'fixedAssets', 'constructionEquipment', 'officeEquipment', 'shopEquipment', 'investments', 'rightOfUseLeases', 'otherAssets'] as const;
 const LIABILITY_FIELDS = ['ap', 'loc', 'contractLiabilities', 'otherCL', 'ltd'] as const;
 const EQUITY_FIELDS = ['ownersCapital', 'ownersDraw', 'commonStock', 'preferredStock', 'retainedEarnings', 'additionalPaidInCapital', 'treasuryStock'] as const;
 const LINE_FIELDS = [...ASSET_FIELDS, ...LIABILITY_FIELDS, ...EQUITY_FIELDS];
@@ -159,7 +159,7 @@ function balanceSheetFromDetail(detail: DailyBalanceSheetDetail, dateKey: string
     if (row.targetField in values) values[row.targetField] += Number(row.valuesByDate[dateKey] || 0);
   }
   const sum = (fields: readonly string[]) => fields.reduce((total, field) => total + values[field], 0);
-  const tca = sum(['cash', 'ar', 'retainageReceivables', 'contractAssets', 'inventory', 'otherCA']);
+  const tca = sum(['cash', 'escrowAccounts', 'ar', 'retainageReceivables', 'contractAssets', 'inventory', 'otherCA']);
   const totalAssets = sum(ASSET_FIELDS);
   const tcl = sum(['ap', 'loc', 'contractLiabilities', 'otherCL']);
   const totalLiab = tcl + values.ltd;

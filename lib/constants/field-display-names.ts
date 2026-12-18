@@ -75,6 +75,8 @@ export const FIELD_DISPLAY_NAMES: Record<string, string> = {
   
   // Balance Sheet - Assets
   cash: 'Cash',
+  escrowAccounts: 'Total Escrow Accounts',
+  cashAndCashEquivalents: 'Cash and Cash Equivalents',
   ar: 'Accounts Receivable',
   retainageReceivables: 'Retainage Receivables',
   contractAssets: 'Contract Assets',

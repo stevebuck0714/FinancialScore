@@ -545,6 +545,7 @@ const QBD_COGS_TARGET_FIELDS = new Set([
 
 const QBD_BALANCE_SHEET_TARGET_FIELDS = new Set([
   'cash',
+  'escrowAccounts',
   'ar',
   'retainageReceivables',
   'contractAssets',
@@ -577,6 +578,7 @@ const QBD_BALANCE_SHEET_TARGET_FIELDS = new Set([
 
 const QBD_MONTHLY_BS_PRESERVE_FIELDS = [
   'cash',
+  'escrowAccounts',
   'ar',
   'retainageReceivables',
   'contractAssets',
@@ -650,6 +652,7 @@ const QBD_FINANCIAL_REBUILD_REQUESTS = new Set([
 
 const QBD_BALANCE_SHEET_ANCHOR_FIELDS = [
   'cash',
+  'escrowAccounts',
   'ar',
   'retainageReceivables',
   'contractAssets',
@@ -869,6 +872,7 @@ function recomputeQbdBalanceSheetTotals(row: QbdMappedMonthlyRow) {
   const number = (field: string) => Number(row[field] || 0);
   const tca =
     number('cash') +
+    number('escrowAccounts') +
     number('ar') +
     number('retainageReceivables') +
     number('contractAssets') +

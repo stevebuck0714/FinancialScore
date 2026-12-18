@@ -1,6 +1,7 @@
 import type { MonthlyDataRow } from '../types';
 import { filterClosedReportingMonths } from '@/lib/date-utils';
 import { calculateEbitda } from '@/lib/financial/ebitda';
+import { cashAndEquivalents } from '@/lib/financial/cash-equivalents';
 
 export type RatioTrendPoint = {
   month: string;
@@ -80,7 +81,7 @@ export type BalanceSheetPosition = {
 /** Point-in-time balance sheet totals, falling back to component sums when a total is missing or understated. */
 export function balanceSheetPosition(row: MonthlyDataRow): BalanceSheetPosition {
   const m = row as any;
-  const cash = toNumber(m.cash);
+  const cash = cashAndEquivalents(m);
   const ar = toNumber(m.ar);
   const inventory = toNumber(m.inventory);
   const otherCA = toNumber(m.otherCA);
@@ -204,7 +205,7 @@ export function buildRatioTrendData(monthly: MonthlyDataRow[]): RatioTrendPoint[
         const rInventory = toNumber(r.inventory);
         const rAr = toNumber(r.ar);
         const rAp = toNumber(r.ap);
-        const rCash = toNumber(r.cash);
+        const rCash = cashAndEquivalents(r);
         const rOtherCA = toNumber(r.otherCA);
         const rTca = toNumber(r.tca) || (rCash + rAr + rInventory + rOtherCA);
         const rFixedAssets = toNumber(r.fixedAssets);

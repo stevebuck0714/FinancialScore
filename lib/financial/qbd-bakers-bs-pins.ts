@@ -61,6 +61,7 @@ const BAKERS_RECLASS_NAME_PATTERNS = [
 
 export const BAKERS_BS_ROLLUP_FIELDS = [
   'cash',
+  'escrowAccounts',
   'ar',
   'retainageReceivables',
   'contractAssets',
@@ -162,7 +163,7 @@ export function resolveBakersLocTarget(opts: {
 export function recomputeBakersBsTotals(row: BakersBsBalances): BakersBsBalances {
   const n = (field: string) => Number(row[field] || 0);
   const tca =
-    n('cash') + n('ar') + n('retainageReceivables') + n('contractAssets') + n('inventory') + n('otherCA');
+    n('cash') + n('escrowAccounts') + n('ar') + n('retainageReceivables') + n('contractAssets') + n('inventory') + n('otherCA');
   const fixedAssets =
     n('fixedAssets') || n('constructionEquipment') + n('officeEquipment') + n('shopEquipment');
   const totalAssets = tca + fixedAssets + n('investments') + n('rightOfUseLeases') + n('otherAssets');

@@ -614,6 +614,7 @@ function initMonthRow(month: string) {
     nonOperatingExpense: 0,
     extraordinaryItems: 0,
     cash: 0,
+    escrowAccounts: 0,
     ar: 0,
     retainageReceivables: 0,
     contractAssets: 0,
@@ -672,6 +673,7 @@ type OpeningBalanceSeedRow = {
 
 const BS_TARGET_FIELDS = new Set([
   'cash',
+  'escrowaccounts',
   'ar',
   'retainagereceivables',
   'contractassets',
@@ -753,6 +755,7 @@ const BUCKET_KEY_BY_TARGET_FIELD: Record<string, keyof ReturnType<typeof initMon
   extraordinaryitems: 'extraordinaryItems',
   // Balance sheet — assets
   cash: 'cash',
+  escrowaccounts: 'escrowAccounts',
   ar: 'ar',
   retainagereceivables: 'retainageReceivables',
   contractassets: 'contractAssets',
@@ -894,6 +897,7 @@ function applyMappedAmount(
   }
   if (
     lower === 'cash' ||
+    lower === 'escrowaccounts' ||
     lower === 'ar' ||
     lower === 'retainagereceivables' ||
     lower === 'contractassets' ||
@@ -1206,7 +1210,7 @@ export function buildCsiMonthlyDataFromGlResponses(params: {
   const monthlyData = Array.from(monthly.entries())
     .sort((a, b) => (a[0] < b[0] ? -1 : 1))
     .map(([, row]) => {
-      row.tca = row.cash + row.ar + row.inventory + row.otherCA;
+      row.tca = row.cash + row.escrowAccounts + row.ar + row.inventory + row.otherCA;
       row.tcl = row.ap + row.loc + row.otherCL;
       row.totalLAndE = row.totalLiab + row.totalEquity;
 

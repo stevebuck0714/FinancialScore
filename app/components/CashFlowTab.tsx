@@ -8,6 +8,7 @@ import { useCompanyMoneyFormatter } from '@/app/hooks/useCompanyMoneyFormatter';
 import { formatMonthShort } from '@/lib/date-utils';
 import PageCurrencyBadge from './PageCurrencyBadge';
 import type { MonthlyDataRow } from '../types';
+import { cashAndEquivalents } from '@/lib/financial/cash-equivalents';
 
 interface CashFlowTabProps {
   selectedCompanyId: string;
@@ -175,7 +176,7 @@ export default function CashFlowTab({
     // Net Change and FCF
     const netCashChange = operatingCashFlow + investingCashFlow + financingCashFlow;
     const freeCashFlow = operatingCashFlow - Math.max(0, capitalExpenditures);
-    const endingCash = curr.cash || 0;
+    const endingCash = cashAndEquivalents(curr);
     
     // Cash Flow Margin
     const cashFlowMargin = (curr.revenue || 0) > 0 ? (operatingCashFlow / (curr.revenue || 1)) * 100 : 0;

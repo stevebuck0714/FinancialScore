@@ -5,6 +5,7 @@ import SimpleChart from './SimpleChart';
 import { formatMoneyCompact } from '@/lib/format/currency';
 import { DEFAULT_BASE_CURRENCY } from '@/lib/constants/currencies';
 import PageCurrencyBadge from './PageCurrencyBadge';
+import { cashAndEquivalents } from '@/lib/financial/cash-equivalents';
 
 interface WorkingCapitalTabProps {
   selectedCompanyId: string;
@@ -40,7 +41,7 @@ export default function WorkingCapitalTab({
 
   const monthly = Array.isArray(prefetchedMonthlyData) ? prefetchedMonthlyData : [];
   const currentAssetsFor = (month: any): number =>
-    month?.tca || ((month?.cash || 0) + (month?.ar || 0) + (month?.retainageReceivables || 0) +
+    month?.tca || ((month?.cash || 0) + (month?.escrowAccounts || 0) + (month?.ar || 0) + (month?.retainageReceivables || 0) +
       (month?.contractAssets || 0) + (month?.inventory || 0) + (month?.otherCA || 0));
   const currentLiabilitiesFor = (month: any): number =>
     Math.abs(month?.tcl || ((month?.ap || 0) + (month?.loc || 0) + (month?.contractLiabilities || 0) + (month?.otherCL || 0)));
@@ -432,6 +433,11 @@ export default function WorkingCapitalTab({
                 value: lastMonth.cash || 0,
                 color: '#10b981'
               },
+              ...(lastMonth.escrowAccounts ? [{
+                name: 'Total Escrow Accounts',
+                value: lastMonth.escrowAccounts,
+                color: '#22c55e'
+              }] : []),
               {
                 name: 'Accounts Receivable',
                 value: lastMonth.ar || 0,
@@ -540,7 +546,7 @@ export default function WorkingCapitalTab({
           <SimpleChart
             data={monthly.slice(-36).map((month, index) => ({
               month: formatMonthLabel(month.month, index),
-              cash: (month.cash || 0) / 1000
+              cash: cashAndEquivalents(month) / 1000
             }))}
             valueKey="cash"
             title=""

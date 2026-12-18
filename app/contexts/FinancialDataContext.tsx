@@ -79,6 +79,7 @@ export function FinancialDataProvider({ children }: FinancialDataProviderProps) 
       ownersRetirement: 0,
       operatingExpenseTotal: m.expense || 0,
       cash: m.cash || 0,
+      escrowAccounts: m.escrowAccounts || 0,
       ar: m.ar || 0,
       retainageReceivables: m.retainageReceivables || 0,
       contractAssets: m.contractAssets || 0,

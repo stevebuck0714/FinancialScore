@@ -467,6 +467,7 @@ function classifyTargetFieldFamily(targetField: string): 'revenue' | 'cogs' | 'e
   if (
     [
       'cash',
+      'escrowaccounts',
       'ar',
       'retainagereceivables',
       'contractassets',

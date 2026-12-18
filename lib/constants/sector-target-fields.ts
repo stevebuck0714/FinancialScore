@@ -271,6 +271,9 @@ const SECTOR_SCHEMA_BY_CODE: Record<string, SectorSchema> = {
     ],
     extraRevenueOptions: PROPERTY_REVENUE_TARGET_OPTIONS,
     extraExpenseOptions: PROPERTY_EXPENSE_TARGET_OPTIONS,
+    asset: [
+      { value: 'escrowAccounts', label: 'Total Escrow Accounts' },
+    ],
   },
   '54': {
     revenue: [

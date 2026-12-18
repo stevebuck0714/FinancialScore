@@ -20,7 +20,7 @@ import {
   utcMidnightForEstDate,
 } from '@/lib/time/eastern';
 
-const ASSET_FIELDS = ['cash', 'ar', 'retainageReceivables', 'contractAssets', 'inventory', 'otherCA', 'fixedAssets', 'constructionEquipment', 'officeEquipment', 'shopEquipment', 'investments', 'rightOfUseLeases', 'otherAssets'];
+const ASSET_FIELDS = ['cash', 'escrowAccounts', 'ar', 'retainageReceivables', 'contractAssets', 'inventory', 'otherCA', 'fixedAssets', 'constructionEquipment', 'officeEquipment', 'shopEquipment', 'investments', 'rightOfUseLeases', 'otherAssets'];
 const LIABILITY_FIELDS = ['ap', 'loc', 'contractLiabilities', 'otherCL', 'ltd'];
 const OTHER_EQUITY_FIELDS = ['ownersCapital', 'ownersDraw', 'commonStock', 'preferredStock', 'additionalPaidInCapital', 'treasuryStock'];
 const BALANCE_FIELDS = new Set([...ASSET_FIELDS, ...LIABILITY_FIELDS, ...OTHER_EQUITY_FIELDS, 'retainedEarnings']);
@@ -43,7 +43,7 @@ function retainedEarningsBridge(lineTotals: Map<string, number>) {
   const get = (field: string) => lineTotals.get(field) || 0;
   const fixedAssetsTotal = get('fixedAssets') || get('constructionEquipment') + get('officeEquipment') + get('shopEquipment');
   const totalAssets =
-    get('cash') + get('ar') + get('retainageReceivables') + get('contractAssets') + get('inventory') + get('otherCA') +
+    get('cash') + get('escrowAccounts') + get('ar') + get('retainageReceivables') + get('contractAssets') + get('inventory') + get('otherCA') +
     fixedAssetsTotal + get('investments') + get('rightOfUseLeases') + get('otherAssets');
   const totalLiab = LIABILITY_FIELDS.reduce((sum, field) => sum + get(field), 0);
   const otherEquity = OTHER_EQUITY_FIELDS.reduce((sum, field) => sum + get(field), 0);

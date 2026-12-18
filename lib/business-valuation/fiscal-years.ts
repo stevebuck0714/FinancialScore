@@ -134,6 +134,7 @@ export const INCOME_STATEMENT_FIELDS = [
 
 export const BALANCE_SHEET_FIELDS = [
   'cash',
+  'escrowAccounts',
   'ar',
   'inventory',
   'otherCA',

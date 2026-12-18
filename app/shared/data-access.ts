@@ -14,6 +14,7 @@
 
 import type { MonthlyDataRow } from '@/app/types';
 import { calculateEbitda } from '@/lib/financial/ebitda';
+import { cashAndEquivalents } from '@/lib/financial/cash-equivalents';
 
 /**
  * Financial ratios and metrics available for covenant calculations
@@ -95,7 +96,7 @@ export interface CovenantDataAccess {
 function calculateRatios(data: MonthlyDataRow): CovenantFinancialRatios {
   const ebitda = calculateEbitda(data);
   const totalDebt = (data.ltd || 0) + (data.loc || 0); // Funded debt: long-term debt + current LOC
-  const cash = data.cash || 0;
+  const cash = cashAndEquivalents(data);
   const netDebt = totalDebt - cash;
   const interestExpense = data.interestExpense || 0;
   const revenue = data.revenue || 0;

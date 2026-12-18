@@ -9,6 +9,7 @@ import { getCogsTargetFieldOptions } from '@/lib/constants/sector-target-fields'
 import { getFieldDisplayName } from '@/lib/constants/field-display-names';
 import { filterClosedReportingMonths } from '@/lib/date-utils';
 import { calculateEbitda } from '@/lib/financial/ebitda';
+import { cashAndEquivalents } from '@/lib/financial/cash-equivalents';
 
 const LEGACY_COGS_KEYS = [
   'cogsPayroll',
@@ -367,11 +368,11 @@ export default function TrendAnalysisView({
                   case 'EBITDA':
                     return calculateEbitda(m);
                   case 'Cash':
-                    return toNumber(m.cash);
+                    return cashAndEquivalents(m);
                   case 'Accounts Receivable':
                     return toNumber(m.ar);
                   case 'Current Assets':
-                    return toNumber(m.tca) || (toNumber(m.cash) + toNumber(m.ar) + toNumber(m.inventory) + toNumber(m.otherCA));
+                    return toNumber(m.tca) || (toNumber(m.cash) + toNumber(m.escrowAccounts) + toNumber(m.ar) + toNumber(m.inventory) + toNumber(m.otherCA));
                   case 'Fixed Assets':
                     return toNumber(m.fixedAssets);
                   case 'Total Assets':

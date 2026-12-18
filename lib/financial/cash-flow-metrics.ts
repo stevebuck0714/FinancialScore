@@ -1,4 +1,5 @@
 import type { MonthlyDataRow } from '@/app/types';
+import { cashAndEquivalents } from '@/lib/financial/cash-equivalents';
 
 const numberValue = (value: unknown) => {
   const numeric = Number(value);
@@ -71,7 +72,7 @@ export function buildCashFlowMetricSeries(monthly: MonthlyDataRow[]): CashFlowMe
       operatingCashFlow,
       freeCashFlow,
       cashFlowMargin: revenue > 0 ? (operatingCashFlow / revenue) * 100 : 0,
-      daysCashOnHand: cogs + expense > 0 ? numberValue(current.cash) / ((cogs + expense) / 30) : 0,
+      daysCashOnHand: cogs + expense > 0 ? cashAndEquivalents(current) / ((cogs + expense) / 30) : 0,
       cashConversionRate: netIncome > 0 ? (operatingCashFlow / netIncome) * 100 : null,
       dio,
       dso,

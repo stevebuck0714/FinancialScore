@@ -281,7 +281,7 @@ export async function loadSbaQoeReport(companyId: string): Promise<SbaQoeReport>
       receivables: row.ar + row.retainageReceivables,
       payables: row.ap,
       cash: row.cash,
-      currentAssets: row.tca || row.cash + row.ar + row.retainageReceivables + row.contractAssets + row.inventory + row.otherCA,
+      currentAssets: row.tca || row.cash + row.escrowAccounts + row.ar + row.retainageReceivables + row.contractAssets + row.inventory + row.otherCA,
       totalAssets: row.totalAssets,
       currentLiabilities: Math.abs(row.tcl || row.ap + row.loc + row.contractLiabilities + row.otherCL),
       debt: row.loc + row.ltd,

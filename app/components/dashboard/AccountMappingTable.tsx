@@ -245,6 +245,7 @@ export default function AccountMappingTable({
       if (
         [
           'cash',
+          'escrowaccounts',
           'ar',
           'retainagereceivables',
           'contractassets',

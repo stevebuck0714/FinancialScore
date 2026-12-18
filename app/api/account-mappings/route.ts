@@ -225,6 +225,7 @@ function getTargetFieldFamily(targetField: string): "revenue" | "cogs" | "expens
   if (
     [
       "cash",
+      "escrowaccounts",
       "ar",
       "retainagereceivables",
       "contractassets",

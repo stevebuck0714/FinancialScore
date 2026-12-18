@@ -80,7 +80,7 @@ const summary = (key: string, revenue: number, cogs: number): FiscalPeriodSummar
   },
   balanceSheet: {
     month: '2025-12',
-    cash: 50000, ar: 10000, inventory: 60000, otherCA: 0, tca: 120000, fixedAssets: 80000, otherAssets: 0, totalAssets: 200000,
+    cash: 50000, escrowAccounts: 0, ar: 10000, inventory: 60000, otherCA: 0, tca: 120000, fixedAssets: 80000, otherAssets: 0, totalAssets: 200000,
     ap: 20000, loc: 0, otherCL: 10000, tcl: 30000, ltd: 50000, totalLiab: 80000, totalEquity: 120000,
   },
 });

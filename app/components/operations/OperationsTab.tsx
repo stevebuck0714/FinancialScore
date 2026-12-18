@@ -39,6 +39,7 @@ import ProductRevenueRollupReport from './ProductRevenueRollupReport';
 import ProductGoalUpdateReport from './ProductGoalUpdateReport';
 import ProductReportsChart from './ProductReportsChart';
 import { calculateEbitda } from '@/lib/financial/ebitda';
+import { cashAndEquivalents } from '@/lib/financial/cash-equivalents';
 import ProductYtdGapReport from './ProductYtdGapReport';
 import ProductSgpPriceChangesReport from './ProductSgpPriceChangesReport';
 import DutiesTariffsReport from './DutiesTariffsReport';
@@ -18035,6 +18036,8 @@ export default function OperationsTab({
         grossProfit: Number(row.revenue || 0) - Number(row.cogsTotal || 0),
         netIncome: Number(row.netIncome || (Number(row.revenue || 0) - Number(row.cogsTotal || 0) - Number(row.expense || 0))),
         cash: Number(row.cash || 0),
+        escrowAccounts: Number(row.escrowAccounts || 0),
+        cashAndCashEquivalents: cashAndEquivalents(row),
         ar: Number(row.ar || 0),
         retainageReceivables: Number(row.retainageReceivables || 0),
         contractAssets: Number(row.contractAssets || 0),
@@ -18112,9 +18115,16 @@ export default function OperationsTab({
         (field, key) => (rollupByKey[key] ? Number(rollupByKey[key][field] || 0) : null),
         incomeAccountDetailByField,
       ) as Array<(typeof incomeRowDefs)[number] & { toggleField?: string; toggleExpanded?: boolean; isAccountDetail?: boolean }>;
+      const rollupHasEscrow = rollupKeys.some((key) => Number(rollupByKey[key]?.escrowAccounts || 0) !== 0);
       const balanceRowDefs = [
         { label: 'Current Assets', styleType: 'section', suppressValues: true },
         { label: `  ${getFieldDisplayName('cash')}`, styleType: 'normal', detailField: 'cash', valuesByDate: rollupSeries('cash') },
+        ...(rollupHasEscrow
+          ? [
+              { label: `  ${getFieldDisplayName('escrowAccounts')}`, styleType: 'normal' as const, detailField: 'escrowAccounts', valuesByDate: rollupSeries('escrowAccounts') },
+              { label: `  ${getFieldDisplayName('cashAndCashEquivalents')}`, styleType: 'subtotal' as const, valuesByDate: rollupSeries('cashAndCashEquivalents') },
+            ]
+          : []),
         { label: `  ${getFieldDisplayName('accountsReceivable')}`, styleType: 'normal', detailField: 'ar', valuesByDate: rollupSeries('ar') },
         { label: `  ${getFieldDisplayName('retainageReceivables')}`, styleType: 'normal', detailField: 'retainageReceivables', valuesByDate: rollupSeries('retainageReceivables') },
         { label: `  ${getFieldDisplayName('contractAssets')}`, styleType: 'normal', detailField: 'contractAssets', valuesByDate: rollupSeries('contractAssets') },
@@ -18462,6 +18472,7 @@ export default function OperationsTab({
       cogsTotal: ['cogstotal', 'cogs', 'costofgoodssold'],
       expense: ['expense', 'expenses', 'totalexpense', 'operatingexpense'],
       cash: ['cash', 'cashbalance', 'endingcash'],
+      escrowAccounts: ['escrowaccounts', 'totalescrowaccounts'],
       ar: ['ar', 'accountsreceivable', 'tradear', 'netar'],
       retainageReceivables: ['retainagereceivables', 'retainagereceivable'],
       contractAssets: ['contractassets', 'contractasset'],
@@ -18549,13 +18560,14 @@ export default function OperationsTab({
       // Balance sheet must use snapshot point-in-time values.
       // Using mapped movement fallback here can shift values across adjacent days.
       const cash = getSnapshotOnlyValue(row, 'cash');
+      const escrowAccounts = getSnapshotOnlyValue(row, 'escrowAccounts');
       const ar = getSnapshotOnlyValue(row, 'ar');
       const retainageReceivables = getSnapshotOnlyValue(row, 'retainageReceivables');
       const contractAssets = getSnapshotOnlyValue(row, 'contractAssets');
       const inventory = getSnapshotOnlyValue(row, 'inventory');
       const otherCA = getSnapshotOnlyValue(row, 'otherCA');
       const tcaRaw = getSnapshotOnlyValue(row, 'tca');
-      const tca = tcaRaw !== 0 ? tcaRaw : cash + ar + retainageReceivables + contractAssets + inventory + otherCA;
+      const tca = tcaRaw !== 0 ? tcaRaw : cash + escrowAccounts + ar + retainageReceivables + contractAssets + inventory + otherCA;
       const fixedAssetsRaw = getSnapshotOnlyValue(row, 'fixedAssets');
       const constructionEquipment = getSnapshotOnlyValue(row, 'constructionEquipment');
       const officeEquipment = getSnapshotOnlyValue(row, 'officeEquipment');
@@ -18593,6 +18605,7 @@ export default function OperationsTab({
       const hasIncomeActivity = Number(incomeActivityByDayKey[dateKey] || 0) > 0 || revenue !== 0 || cogsTotal !== 0 || opex !== 0;
       const hasBalanceSource =
         cash !== 0 ||
+        escrowAccounts !== 0 ||
         ar !== 0 ||
         retainageReceivables !== 0 ||
         contractAssets !== 0 ||
@@ -18631,6 +18644,8 @@ export default function OperationsTab({
         federalIncomeTaxes,
         netIncome,
         cash,
+        escrowAccounts,
+        cashAndCashEquivalents: cash + escrowAccounts,
         ar,
         retainageReceivables,
         contractAssets,
@@ -18895,9 +18910,16 @@ export default function OperationsTab({
       incomeAccountDetailByField,
     ) as Array<StatementRowDef & { toggleField?: string; toggleExpanded?: boolean; isAccountDetail?: boolean }>;
 
+    const statementHasEscrow = statementDays.some((day) => day.escrowAccounts !== 0);
     const balanceRowDefs: StatementRowDef[] = [
       { label: 'Current Assets', styleType: 'section', suppressValues: true },
       { key: 'cash', label: `  ${getFieldDisplayName('cash')}`, styleType: 'normal' },
+      ...(statementHasEscrow
+        ? [
+            { key: 'escrowAccounts', label: `  ${getFieldDisplayName('escrowAccounts')}`, styleType: 'normal' as const },
+            { key: 'cashAndCashEquivalents', label: `  ${getFieldDisplayName('cashAndCashEquivalents')}`, styleType: 'subtotal' as const },
+          ]
+        : []),
       { key: 'ar', label: `  ${getFieldDisplayName('accountsReceivable')}`, styleType: 'normal' },
       { key: 'retainageReceivables', label: `  ${getFieldDisplayName('retainageReceivables')}`, styleType: 'normal' },
       { key: 'contractAssets', label: `  ${getFieldDisplayName('contractAssets')}`, styleType: 'normal' },
@@ -18933,7 +18955,7 @@ export default function OperationsTab({
       { key: 'totalEquity', label: getFieldDisplayName('totalEquity'), styleType: 'subtotal' },
       { key: 'totalLAndE', label: getFieldDisplayName('totalLiabilitiesAndEquity'), styleType: 'total' },
     ];
-    const balanceTotalFields = new Set(['tca', 'totalAssets', 'tcl', 'totalLiab', 'totalEquity', 'totalLAndE']);
+    const balanceTotalFields = new Set(['cashAndCashEquivalents', 'tca', 'totalAssets', 'tcl', 'totalLiab', 'totalEquity', 'totalLAndE']);
     const balanceRowDefsWithDetail = withBalanceAccountDetail(
       balanceRowDefs.map((rowDef) => ({
         ...rowDef,
@@ -19019,8 +19041,8 @@ export default function OperationsTab({
           changeAdditionalPaidInCapital +
           changeTreasuryStock
       );
-      const previousCash = previousRow ? getSnapshotOnlyValue(previousRow, 'cash') : day.cash;
-      const changeCash = roundCash(day.cash - previousCash);
+      const previousCash = previousRow ? cashAndEquivalents(previousRow) : day.cashAndCashEquivalents;
+      const changeCash = roundCash(day.cashAndCashEquivalents - previousCash);
       const otherReconciling = roundCash(changeCash - operatingCash - investingCash - financingCash);
       return {
         date: day.dateLabel,
@@ -19053,7 +19075,7 @@ export default function OperationsTab({
         financingCash,
         otherReconciling,
         changeCash,
-        endingCash: day.cash,
+        endingCash: day.cashAndCashEquivalents,
       };
     });
     type CashFlowRowDef = {
@@ -19121,8 +19143,8 @@ export default function OperationsTab({
           ]
         : []),
       { key: 'otherReconciling', label: 'Other reconciling items' },
-      { key: 'changeCash', label: 'Net increase (decrease) in cash', styleType: 'section', alwaysShow: true },
-      { key: 'endingCash', label: 'Cash at end of period', styleType: 'total', alwaysShow: true },
+      { key: 'changeCash', label: statementHasEscrow ? 'Net increase (decrease) in cash and cash equivalents' : 'Net increase (decrease) in cash', styleType: 'section', alwaysShow: true },
+      { key: 'endingCash', label: statementHasEscrow ? 'Cash and cash equivalents at end of period' : 'Cash at end of period', styleType: 'total', alwaysShow: true },
     ].filter((rowDef) => {
       if (rowDef.alwaysShow || rowDef.suppressValues) return true;
       if (!rowDef.key) return true;

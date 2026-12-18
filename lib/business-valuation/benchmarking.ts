@@ -1,6 +1,7 @@
 import { optionalText } from './deal-terms';
 import { completeFiscalYears, type SnapshotEarningsInput } from './earnings-base';
 import type { FiscalPeriodSummary } from './fiscal-years';
+import { cashAndEquivalents } from '@/lib/financial/cash-equivalents';
 
 export const ASSET_SIZE_BANDS = ['<500k', '500k-1m', '1m-5m', '5m-10m', '10m-25m', '25m-50m', '50m-100m', '100m-250m', '250m-500m', '>500m'] as const;
 export const ALL_ASSET_SIZES = 'All Asset Sizes';
@@ -48,13 +49,13 @@ export const BENCHMARK_METRICS: Array<{
   { key: 'depreciation', label: 'Depreciation and amortization', group: 'INCOME', unit: 'PCT', tableMetrics: ['Depreciation', 'Amortization'], higherIsBetter: null, compute: (s) => pctOf(s.income.depreciationAmortization, s.income.revenue) },
   { key: 'ebit', label: 'EBIT', group: 'INCOME', unit: 'PCT', tableMetrics: ['EBIT/Revenue'], higherIsBetter: true, compute: (s) => pctOf(s.income.operatingIncome + s.income.interestExpense, s.income.revenue) },
   { key: 'ebitda', label: 'EBITDA', group: 'INCOME', unit: 'PCT', tableMetrics: ['EBITDA/Revenue'], higherIsBetter: true, compute: (s) => pctOf(s.income.ebitda, s.income.revenue) },
-  { key: 'cash', label: 'Cash', group: 'BALANCE', unit: 'PCT', tableMetrics: ['Cash and Equivalents'], higherIsBetter: null, compute: (s) => (s.balanceSheet ? pctOf(s.balanceSheet.cash, s.balanceSheet.totalAssets) : null) },
+  { key: 'cash', label: 'Cash', group: 'BALANCE', unit: 'PCT', tableMetrics: ['Cash and Equivalents'], higherIsBetter: null, compute: (s) => (s.balanceSheet ? pctOf(cashAndEquivalents(s.balanceSheet), s.balanceSheet.totalAssets) : null) },
   { key: 'receivables', label: 'Accounts receivable', group: 'BALANCE', unit: 'PCT', tableMetrics: ['Notes and accounts receivable'], higherIsBetter: null, compute: (s) => (s.balanceSheet ? pctOf(s.balanceSheet.ar, s.balanceSheet.totalAssets) : null) },
   { key: 'inventory', label: 'Inventory', group: 'BALANCE', unit: 'PCT', tableMetrics: ['Inventories'], higherIsBetter: null, compute: (s) => (s.balanceSheet ? pctOf(s.balanceSheet.inventory, s.balanceSheet.totalAssets) : null) },
   { key: 'fixedAssets', label: 'Fixed assets', group: 'BALANCE', unit: 'PCT', tableMetrics: ['Property, Plant and Equipment'], higherIsBetter: null, compute: (s) => (s.balanceSheet ? pctOf(s.balanceSheet.fixedAssets, s.balanceSheet.totalAssets) : null) },
   { key: 'payables', label: 'Accounts payable', group: 'BALANCE', unit: 'PCT', tableMetrics: ['Accounts payable'], higherIsBetter: null, compute: (s) => (s.balanceSheet ? pctOf(s.balanceSheet.ap, s.balanceSheet.totalAssets) : null) },
   { key: 'currentRatio', label: 'Current ratio', group: 'RATIO', unit: 'RATIO', tableMetrics: ['Current Ratio'], higherIsBetter: true, compute: (s) => (s.balanceSheet ? ratio(s.balanceSheet.tca, s.balanceSheet.tcl) : null) },
-  { key: 'quickRatio', label: 'Quick ratio', group: 'RATIO', unit: 'RATIO', tableMetrics: ['Quick Ratio'], higherIsBetter: true, compute: (s) => (s.balanceSheet ? ratio(s.balanceSheet.cash + s.balanceSheet.ar, s.balanceSheet.tcl) : null) },
+  { key: 'quickRatio', label: 'Quick ratio', group: 'RATIO', unit: 'RATIO', tableMetrics: ['Quick Ratio'], higherIsBetter: true, compute: (s) => (s.balanceSheet ? ratio(cashAndEquivalents(s.balanceSheet) + s.balanceSheet.ar, s.balanceSheet.tcl) : null) },
   { key: 'daysReceivables', label: 'Days receivables', group: 'RATIO', unit: 'DAYS', tableMetrics: ["Days' Receivables"], higherIsBetter: false, compute: (s) => (s.balanceSheet && s.income.revenue > 0 ? (s.balanceSheet.ar / s.income.revenue) * 365 : null) },
   { key: 'daysInventory', label: 'Days inventory', group: 'RATIO', unit: 'DAYS', tableMetrics: ["Days' Inventory"], higherIsBetter: false, compute: (s) => (s.balanceSheet && s.income.cogsTotal > 0 ? (s.balanceSheet.inventory / s.income.cogsTotal) * 365 : null) },
   { key: 'daysPayables', label: 'Days payables', group: 'RATIO', unit: 'DAYS', tableMetrics: ["Days' Payables"], higherIsBetter: null, compute: (s) => (s.balanceSheet && s.income.cogsTotal > 0 ? (s.balanceSheet.ap / s.income.cogsTotal) * 365 : null) },

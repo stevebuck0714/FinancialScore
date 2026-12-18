@@ -5,6 +5,7 @@ import CovenantsTab from '@/app/covenants/components/CovenantsTab';
 import type { MonthlyDataRow, User } from '@/app/types';
 import { useCompanyMoneyFormatter } from '@/app/hooks/useCompanyMoneyFormatter';
 import { isLocByMappingAndName } from '@/lib/loans/classify-loc';
+import { cashAndEquivalents } from '@/lib/financial/cash-equivalents';
 import {
   DAY_COUNT_OPTIONS,
   attachActualsToSchedule,
@@ -450,7 +451,7 @@ export default function LoansTab({ selectedCompanyId, companyName, currentUser =
       };
     }).reverse();
     const highestUtilization = trendRows.reduce((max, row) => row.utilizationPct === null ? max : Math.max(max, row.utilizationPct), 0);
-    const cashOnHand = latestMonthly ? Number(latestMonthly.cash || 0) : null;
+    const cashOnHand = latestMonthly ? cashAndEquivalents(latestMonthly) : null;
     const revenueYtd = monthlyRows
       .filter((row) => new Date(monthKeyFromRow(row)).getFullYear() === currentYear)
       .reduce((sum, row) => sum + Number(row.revenue || 0), 0);

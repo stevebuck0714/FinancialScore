@@ -348,6 +348,7 @@ export async function POST(request: NextRequest) {
               nonOperatingIncome: month.nonOperatingIncome || 0,
               extraordinaryItems: month.extraordinaryItems || 0,
               cash: month.cash || 0,
+              escrowAccounts: month.escrowAccounts || 0,
               ar: month.ar || 0,
               retainageReceivables: month.retainageReceivables || 0,
               contractAssets: month.contractAssets || 0,

@@ -8,6 +8,7 @@ import LoansManagement from './LoansManagement';
 import { useCompanyMoneyFormatter } from '@/app/hooks/useCompanyMoneyFormatter';
 import { isLocByMappingAndName } from '@/lib/loans/classify-loc';
 import { calculateEbitda } from '@/lib/financial/ebitda';
+import { cashAndEquivalents } from '@/lib/financial/cash-equivalents';
 
 interface Loan {
   id: string;
@@ -923,7 +924,7 @@ export default function CovenantsTab({
     const netProfit = m.netProfit || m.netIncome || (revenue - cogs - expense);
 
     // Balance sheet items - use SAME extraction as RatiosTab
-    const cash = m.cash || 0;
+    const cash = cashAndEquivalents(m);
     const ar = m.ar || 0;
     const inventory = m.inventory || 0;
     const otherCA = m.otherCA || 0;

@@ -1,5 +1,6 @@
 import type { MonthlyDataRow } from '@/app/types';
 import { buildCashFlowMetricInsights, buildCashFlowMetricSeries } from '@/lib/financial/cash-flow-metrics';
+import { cashAndEquivalents } from '@/lib/financial/cash-equivalents';
 import { calculateOperatingWorkingCapital } from '@/lib/financial/operating-working-capital';
 import { buildDepreciationSplitter, maintenanceCapexFromTtm } from '@/lib/financial/depreciation-split';
 import { getSdeSectorBenchmarks } from '@/lib/sde-sector-benchmarks';
@@ -728,6 +729,7 @@ function buildWorkingCapitalBalanceSeries(monthly: MonthlyDataRow[]) {
     const currentAssets =
       Number((month as any)?.tca) ||
       (Number((month as any)?.cash) || 0) +
+        (Number((month as any)?.escrowAccounts) || 0) +
         (Number((month as any)?.ar) || 0) +
         (Number((month as any)?.retainageReceivables) || 0) +
         (Number((month as any)?.contractAssets) || 0) +
@@ -743,7 +745,7 @@ function buildWorkingCapitalBalanceSeries(monthly: MonthlyDataRow[]) {
 
     return {
       month: String((month as any)?.month || ''),
-      cash: Number((month as any)?.cash) || 0,
+      cash: cashAndEquivalents(month as any),
       inventory: Number((month as any)?.inventory) || 0,
       currentAssets,
       currentLiabilities,

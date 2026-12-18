@@ -37,7 +37,7 @@ const MONTHLY_FINANCIAL_MEASURES = [
   'subcontractors', 'rent', 'taxLicense', 'stateIncomeTaxes', 'federalIncomeTaxes', 'phoneComm',
   'infrastructure', 'autoTravel', 'salesExpense', 'marketing', 'trainingCert', 'mealsEntertainment',
   'interestExpense', 'depreciationAmortization', 'otherExpense', 'nonOperatingIncome', 'nonOperatingExpense',
-  'extraordinaryItems', 'cash', 'ar', 'retainageReceivables', 'contractAssets', 'inventory', 'otherCA', 'tca',
+  'extraordinaryItems', 'cash', 'escrowAccounts', 'ar', 'retainageReceivables', 'contractAssets', 'inventory', 'otherCA', 'tca',
   'fixedAssets', 'constructionEquipment', 'officeEquipment', 'shopEquipment', 'investments', 'rightOfUseLeases',
   'otherAssets', 'totalAssets', 'ap', 'loc', 'contractLiabilities', 'otherCL', 'tcl', 'ltd', 'totalLiab',
   'ownersCapital', 'ownersDraw', 'commonStock', 'preferredStock', 'retainedEarnings', 'additionalPaidInCapital',

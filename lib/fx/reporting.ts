@@ -22,6 +22,7 @@ const MONEY_KEYS = new Set([
   'cogsOther',
   'cogs',
   'cash',
+  'escrowAccounts',
   'ar',
   'ap',
   'inventory',

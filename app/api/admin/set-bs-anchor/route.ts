@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
  *   companyId: string
  *   anchorDate: string             // YYYY-MM-DD (EOD balance-sheet date)
  *   balances: {
- *     cash?, ar?, retainageReceivables?, contractAssets?, inventory?, otherCA?,
+ *     cash?, escrowAccounts?, ar?, retainageReceivables?, contractAssets?, inventory?, otherCA?,
  *     fixedAssets?, constructionEquipment?, officeEquipment?, shopEquipment?,
  *     investments?, rightOfUseLeases?, otherAssets?,
  *     ap?, loc?, contractLiabilities?, otherCL?, ltd?,
@@ -33,6 +33,7 @@ export const dynamic = 'force-dynamic';
 
 const ANCHOR_FIELDS = [
   'cash',
+  'escrowAccounts',
   'ar',
   'retainageReceivables',
   'contractAssets',
@@ -122,7 +123,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // Sanity: report whether the supplied balance sheet balances. This is
     // informational only; we still persist whatever the caller gave us.
     const totalAssets =
-      data.cash + data.ar + data.retainageReceivables + data.contractAssets +
+      data.cash + data.escrowAccounts + data.ar + data.retainageReceivables + data.contractAssets +
       data.inventory + data.otherCA + data.fixedAssets +
       data.constructionEquipment + data.officeEquipment + data.shopEquipment +
       data.investments + data.rightOfUseLeases + data.otherAssets;

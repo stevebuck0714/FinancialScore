@@ -75,6 +75,7 @@ export function normalizeRows(raw: any[], mapping: Mappings): NormalRow[] {
       revenue: N(mapping.revenue),
       expense: N(mapping.expense),
       cash: N(mapping.cash),
+      escrowAccounts: N(mapping.escrowAccounts),
       ar: N(mapping.ar),
       retainageReceivables: N(mapping.retainageReceivables),
       contractAssets: N(mapping.contractAssets),

@@ -309,6 +309,7 @@ export async function GET(request: NextRequest) {
     // Format monthly data to match expected structure
     const monthlyData = reportingRows.map((month: any) => {
       const cash = month.cash || 0;
+      const escrowAccounts = month.escrowAccounts || 0;
       const ar = month.ar || 0;
       const retainageReceivables = month.retainageReceivables || 0;
       const contractAssets = month.contractAssets || 0;
@@ -322,7 +323,7 @@ export async function GET(request: NextRequest) {
       // Some legacy master-data shapes omitted tca/tcl; provide explicit fields with safe fallbacks.
       const tca =
         month.tca ??
-        cash + ar + retainageReceivables + contractAssets + inventory + otherCA;
+        cash + escrowAccounts + ar + retainageReceivables + contractAssets + inventory + otherCA;
       const tcl = month.tcl ?? ap + loc + contractLiabilities + otherCL;
 
       const revenueBreakdown =
@@ -446,6 +447,7 @@ export async function GET(request: NextRequest) {
         nonOperatingExpense,
         extraordinaryItems: month.extraordinaryItems || 0,
         cash,
+        escrowAccounts,
         ar,
         retainageReceivables,
         contractAssets,

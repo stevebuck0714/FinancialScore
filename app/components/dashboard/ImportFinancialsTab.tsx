@@ -612,6 +612,7 @@ const ImportFinancialsTab: React.FC<ImportFinancialsTabProps> = ({
                 </h4>
                 {renderColumnSelector("Total Assets", "assets")}
                 {renderColumnSelector("Cash", "cash")}
+                {renderColumnSelector("Total Escrow Accounts", "escrowAccounts")}
                 {renderColumnSelector("Accounts Receivable", "ar")}
                 {renderColumnSelector("Retainage Receivables", "retainageReceivables")}
                 {renderColumnSelector("Contract Assets", "contractAssets")}

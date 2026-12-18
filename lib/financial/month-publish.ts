@@ -35,6 +35,7 @@ export const PNL_SUM_FIELDS = [
 
 export const BS_LAST_DAY_FIELDS = [
   'cash',
+  'escrowAccounts',
   'ar',
   'retainageReceivables',
   'contractAssets',

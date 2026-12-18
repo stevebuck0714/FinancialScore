@@ -84,6 +84,7 @@ const GROUP_B_ACCOUNTING_SYSTEMS = new Set([
 
 const BS_TARGET_FIELDS = new Set([
   'cash',
+  'escrowaccounts',
   'ar',
   'retainagereceivables',
   'contractassets',

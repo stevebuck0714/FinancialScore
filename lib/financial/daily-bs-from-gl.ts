@@ -67,6 +67,7 @@ function shouldBlockPollutedGlFinancialRebuild(companyId: string, startDate?: Da
 
 const ASSET_TARGET_FIELDS = new Set<string>([
   'cash',
+  'escrowAccounts',
   'ar',
   'retainageReceivables',
   'contractAssets',
@@ -181,6 +182,7 @@ const TOKEN_TO_DFS_COLUMN: Record<string, string> = {
   extraordinaryitems: 'extraordinaryItems',
   // BS — assets
   cash: 'cash',
+  escrowaccounts: 'escrowAccounts',
   ar: 'ar',
   retainagereceivables: 'retainageReceivables',
   contractassets: 'contractAssets',
@@ -324,6 +326,7 @@ export function resolveDfsColumnsForTargetField(rawTargetField: string): readonl
 // specially because we layer YTD P&L on top of the booked RE anchor).
 const ANCHOR_BS_FIELDS = [
   'cash',
+  'escrowAccounts',
   'ar',
   'retainageReceivables',
   'contractAssets',
@@ -574,6 +577,7 @@ async function sumDailyPnlGLByAccount(
 type ComputedSnapshot = {
   // BS
   cash: number;
+  escrowAccounts: number;
   ar: number;
   retainageReceivables: number;
   contractAssets: number;
@@ -762,6 +766,7 @@ function computeFiscalYearStart(
 export type AnchorRecord = {
   anchorDate: Date;
   cash: number;
+  escrowAccounts: number;
   ar: number;
   retainageReceivables: number;
   contractAssets: number;
@@ -823,6 +828,7 @@ async function findAnchorForDate(
   return {
     anchorDate: row.anchorDate,
     cash: row.cash,
+    escrowAccounts: (row as any).escrowAccounts || 0,
     ar: row.ar,
     retainageReceivables: (row as any).retainageReceivables || 0,
     contractAssets: (row as any).contractAssets || 0,
@@ -1056,6 +1062,7 @@ export async function computeDailyBalanceSheetFromGL(
 
   // ---- Balance sheet ----
   const cash = anchorVal('cash') + get(bsByField, 'cash');
+  const escrowAccounts = anchorVal('escrowAccounts') + get(bsByField, 'escrowAccounts');
   const ar = anchorVal('ar') + get(bsByField, 'ar');
   const retainageReceivables = anchorVal('retainageReceivables') + get(bsByField, 'retainageReceivables');
   const contractAssets = anchorVal('contractAssets') + get(bsByField, 'contractAssets');
@@ -1069,7 +1076,7 @@ export async function computeDailyBalanceSheetFromGL(
   const rightOfUseLeases = anchorVal('rightOfUseLeases') + get(bsByField, 'rightOfUseLeases');
   const otherAssets = anchorVal('otherAssets') + get(bsByField, 'otherAssets');
   const fixedAssetsTotal = fixedAssets || constructionEquipment + officeEquipment + shopEquipment;
-  const tca = cash + ar + retainageReceivables + contractAssets + inventory + otherCA;
+  const tca = cash + escrowAccounts + ar + retainageReceivables + contractAssets + inventory + otherCA;
   const totalAssets = tca + fixedAssetsTotal + investments + rightOfUseLeases + otherAssets;
 
   const ap = anchorVal('ap') + get(bsByField, 'ap');
@@ -1156,6 +1163,7 @@ export async function computeDailyBalanceSheetFromGL(
   //      through-snapshotDate (the bug this fix corrects). ----
   const out = emptySnapshot();
   out.cash = cash;
+  out.escrowAccounts = escrowAccounts;
   out.ar = ar;
   out.retainageReceivables = retainageReceivables;
   out.contractAssets = contractAssets;
@@ -1238,6 +1246,7 @@ export type RebuildDailyBSOptions = {
 // which writer last touched a row.
 const REBUILD_BS_UPDATE_FIELDS: ReadonlyArray<keyof ComputedSnapshot> = [
   'cash',
+  'escrowAccounts',
   'ar',
   'retainageReceivables',
   'contractAssets',
@@ -1418,6 +1427,7 @@ export async function rebuildDailyFinancialSnapshotsFromGL(
   const allAnchors: AnchorRecord[] = allAnchorRows.map((row) => ({
     anchorDate: row.anchorDate,
     cash: row.cash,
+    escrowAccounts: (row as any).escrowAccounts || 0,
     ar: row.ar,
     retainageReceivables: (row as any).retainageReceivables || 0,
     contractAssets: (row as any).contractAssets || 0,

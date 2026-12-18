@@ -735,6 +735,7 @@ function buildDailyFinancialMockPayload(params: {
       cogsTotal,
       expense,
       cash,
+      escrowAccounts: 0,
       ar,
       ap,
       retainageReceivables: 0,
@@ -850,6 +851,7 @@ type StatementRollup = 'daily' | 'monthly' | 'quarterly' | 'annual';
 const DAILY_STATEMENT_INCOME_FIELDS = ['revenue', 'cogsTotal', 'expense'] as const;
 const DAILY_STATEMENT_BALANCE_FIELDS = [
   'cash',
+  'escrowAccounts',
   'ar',
   'ap',
   'retainageReceivables',
@@ -930,6 +932,7 @@ function aggregateDailyStatementRows(
   expense: number;
   netIncome: number;
   cash: number;
+  escrowAccounts: number;
   ar: number;
   ap: number;
   retainageReceivables: number;
@@ -972,6 +975,7 @@ function aggregateDailyStatementRows(
       cogsTotal: number;
       expense: number;
       cash: number;
+      escrowAccounts: number;
       ar: number;
       ap: number;
       retainageReceivables: number;
@@ -1039,6 +1043,7 @@ function aggregateDailyStatementRows(
         cogsTotal: 0,
         expense: 0,
         cash: 0,
+        escrowAccounts: 0,
         ar: 0,
         ap: 0,
         retainageReceivables: 0,
@@ -1091,7 +1096,7 @@ function aggregateDailyStatementRows(
     .map(([periodKey, bucket]) => {
       const tca = bucket.tca !== 0
         ? bucket.tca
-        : bucket.cash + bucket.ar + bucket.retainageReceivables + bucket.contractAssets + bucket.inventory + bucket.otherCA;
+        : bucket.cash + bucket.escrowAccounts + bucket.ar + bucket.retainageReceivables + bucket.contractAssets + bucket.inventory + bucket.otherCA;
       const fixedAssets = bucket.fixedAssets !== 0
         ? bucket.fixedAssets
         : bucket.constructionEquipment + bucket.officeEquipment + bucket.shopEquipment;
@@ -1121,6 +1126,7 @@ function aggregateDailyStatementRows(
         expense: bucket.expense,
         netIncome: bucket.revenue - bucket.cogsTotal - bucket.expense,
         cash: bucket.cash,
+        escrowAccounts: bucket.escrowAccounts,
         ar: bucket.ar,
         ap: bucket.ap,
         retainageReceivables: bucket.retainageReceivables,
