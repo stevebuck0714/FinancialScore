@@ -192,6 +192,7 @@ model Company {
   dataRoomDocuments               DataRoomDocument[]
   bankTransactions                BankTransaction[]
   creditCardImports               CreditCardImport[]
+  valuationMarketComparison       ValuationMarketComparison?
   creditCardTransactions          CreditCardTransaction[]
   cashProofEngagements            CashProofEngagement[]
   qoeEngagementTracker            QoeEngagementTracker?
@@ -626,6 +627,19 @@ model BankTransaction {
 
   @@unique([dataRoomDocumentId, externalId])
   @@index([companyId, accountLast4, date])
+}
+
+// Valuation > Market Comparison: comparable sales and selected multiples, one per company.
+// Kept apart from the Business Valuation engagement's market approach.
+model ValuationMarketComparison {
+  id              String   @id @default(cuid())
+  companyId       String   @unique
+  data            Json
+  updatedByUserId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 }
 
 // One-time company card import. The Plaid Item is deleted immediately after

@@ -221,11 +221,19 @@ export type MarketApproachResult = {
   warnings: string[];
 };
 
+/** Company figures the multiples are applied to. */
+export type MarketCompanyFigures = Pick<EarningsBaseResult, 'sde' | 'normalizedEbitda'> & { workingCapital: Pick<EarningsBaseResult['workingCapital'], 'revenue'> };
+
 export function computeMarketApproach(
   market: MarketApproach,
-  earnings: Pick<EarningsBaseResult, 'sde' | 'normalizedEbitda' | 'workingCapital'>,
+  earnings: MarketCompanyFigures,
   balanceSheet: MarketBalanceSheet,
-  options: { transactionStructure: string | null; valuationDate: string | null },
+  options: {
+    transactionStructure: string | null;
+    valuationDate: string | null;
+    /** False where there is no asset or stock structure to compare the sales against. */
+    checkSaleStructure?: boolean;
+  },
 ): MarketApproachResult {
   const included = market.comparables.filter((item) => item.included);
   const companyMetrics: Record<MetricKey, number | null> = { sde: earnings.sde, ebitda: earnings.normalizedEbitda, revenue: earnings.workingCapital.revenue };
@@ -277,7 +285,8 @@ export function computeMarketApproach(
   if (realEstateMissing) warnings.push(`${sales(realEstateMissing)} ${verb(realEstateMissing, 'includes', 'include')} real estate with no value given, so ${verb(realEstateMissing, 'it is', 'they are')} left out of the multiples. Enter the real estate value or exclude the sale.`);
   const notPositive = problems.filter((problem) => problem === 'NOT_POSITIVE').length;
   if (notPositive) warnings.push(`${sales(notPositive)} ${verb(notPositive, 'has', 'have')} an adjusted price of zero or less after removing inventory or real estate; check the amounts.`);
-  const otherStructure = included.filter((item) => item.saleStructure && item.saleStructure !== (isStock ? 'STOCK' : 'ASSET')).length;
+  const otherStructure =
+    options.checkSaleStructure === false ? 0 : included.filter((item) => item.saleStructure && item.saleStructure !== (isStock ? 'STOCK' : 'ASSET')).length;
   if (otherStructure) warnings.push(`${sales(otherStructure)} ${otherStructure === 1 ? 'was a' : 'were'} ${isStock ? 'asset' : 'stock'} sale${otherStructure === 1 ? '' : 's'}, while this engagement values ${isStock ? 'the stock' : 'the assets'}; support their comparability or exclude them.`);
   if (selectedKeys.length === 0 && included.length > 0) warnings.push('Select at least one multiple.');
   if (selectedKeys.length > 0 && !weightsValid) {

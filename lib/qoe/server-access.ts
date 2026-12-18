@@ -30,6 +30,13 @@ export async function canUseQoeTab(companyId: string, tab: QoeTabId): Promise<bo
   return allowedQoeTabs(access.sidebarAccess).includes(tab);
 }
 
+/** Whether the signed-in user may use the Valuation section for this company. Company access is checked separately. */
+export async function canUseValuation(companyId: string): Promise<boolean> {
+  const access = await loadCompanyUserAccess(companyId);
+  if (!access.limited) return true;
+  return !Array.isArray(access.sidebarAccess) || access.sidebarAccess.includes(VALUATION_SECTION);
+}
+
 /**
  * Bank and credit-card statement loading is reachable from the Quality of Earnings tab, or from the Valuation
  * Bank Statements tab when a Site Admin has turned it on for the company. A missing section list means full

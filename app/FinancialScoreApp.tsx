@@ -7,6 +7,7 @@ import { isLocByMappingAndName } from '@/lib/loans/classify-loc';
 import { viewToTrafficSection } from '@/lib/traffic/sections';
 import { QOE_SECTION, QOE_TABS, allowedQoeTabs } from '@/lib/qoe/access';
 import { VALUATION_BANK_STATEMENTS_TAB, isValuationBankStatementsEnabled } from '@/lib/valuation/bank-statements';
+import ValuationMarketComparison from './components/valuation/ValuationMarketComparison';
 import type { SbaNarrative, SbaSection } from '@/lib/qoe/sba-report';
 import { BUSINESS_VALUATION_SECTION } from '@/lib/business-valuation/access';
 import { isBusinessValuationEnabled } from '@/lib/business-valuation/engagement';
@@ -3915,7 +3916,7 @@ function FinancialScorePage() {
   const [competitorSearchScopes, setCompetitorSearchScopes] = useState<CompetitorSearchScope[]>(DEFAULT_COMPETITOR_SEARCH_SCOPES);
   const [researchSourcesText, setResearchSourcesText] = useState('');
   const [businessContextLastUpdatedAt, setBusinessContextLastUpdatedAt] = useState<string | null>(null);
-  const [sdeModuleTab, setSdeModuleTab] = useState<'engagement-tracker' | 'ebitda-adjustments' | 'cash-proof' | 'bank-statements' | 'credit-card-review' | typeof VALUATION_BANK_STATEMENTS_TAB | 'income-statement' | 'revenue-quality' | 'customer-quality' | 'working-capital' | 'cash-flow-quality' | 'balance-sheet-quality' | 'recommendations'>('recommendations');
+  const [sdeModuleTab, setSdeModuleTab] = useState<'engagement-tracker' | 'ebitda-adjustments' | 'cash-proof' | 'bank-statements' | 'credit-card-review' | typeof VALUATION_BANK_STATEMENTS_TAB | 'income-statement' | 'market-comparison' | 'revenue-quality' | 'customer-quality' | 'working-capital' | 'cash-flow-quality' | 'balance-sheet-quality' | 'recommendations'>('recommendations');
   const [bankStatementsReviewId, setBankStatementsReviewId] = useState<string | null>(null);
   useEffect(() => {
     if (currentView !== 'qoe-report' || !selectedCompanyId) {
@@ -3972,7 +3973,7 @@ function FinancialScorePage() {
   }, [currentView, valuationMethodTab, sdeModuleTab, allowedQoeTabIds, firstQoeTab]);
   useEffect(() => {
     if (currentView !== 'valuation') return;
-    const valuationTabs: string[] = ['recommendations', 'ebitda-adjustments', 'income-statement', 'revenue-quality', 'customer-quality', 'working-capital', 'cash-flow-quality', 'balance-sheet-quality'];
+    const valuationTabs: string[] = ['recommendations', 'ebitda-adjustments', 'income-statement', 'market-comparison', 'revenue-quality', 'customer-quality', 'working-capital', 'cash-flow-quality', 'balance-sheet-quality'];
     if (isValuationBankStatementsTabEnabled) valuationTabs.push(VALUATION_BANK_STATEMENTS_TAB);
     if (!valuationTabs.includes(sdeModuleTab)) setSdeModuleTab('recommendations');
   }, [currentView, sdeModuleTab, isValuationBankStatementsTabEnabled]);
@@ -15805,6 +15806,7 @@ function FinancialScorePage() {
           valuationMethodTab === 'sde' &&
         (sdeModuleTab === 'ebitda-adjustments' ||
           sdeModuleTab === VALUATION_BANK_STATEMENTS_TAB ||
+          sdeModuleTab === 'market-comparison' ||
           (currentView === 'quality-of-earnings' && sdeModuleTab === 'engagement-tracker'))
             ? 'none'
             : undefined,
@@ -15873,6 +15875,7 @@ function FinancialScorePage() {
           {sdeTabButton('recommendations', 'Executive Summary')}
           {sdeTabButton('ebitda-adjustments', 'Recasted EBITDA')}
           {sdeTabButton('income-statement', 'Income Statement')}
+          {sdeTabButton('market-comparison', 'Market Comparison')}
           <ValuationTabMenu label="Financial Quality Analysis" items={VALUATION_FINANCIAL_QUALITY_TABS} activeId={activeQualityTab} onSelect={openSdeTab} />
           <button type="button" onClick={() => setValuationMethodTab('business-overview')} style={tabStyle(valuationMethodTab === 'business-overview')}>
             Business Overview / Market Position
@@ -15882,7 +15885,7 @@ function FinancialScorePage() {
             <div style={{ marginLeft: 'auto', paddingBottom: '6px' }}>{renderValuationSaveButton()}</div>
           )}
         </div>
-        {valuationMethodTab === 'sde' && sdeModuleTab !== 'balance-sheet-quality' && sdeModuleTab !== VALUATION_BANK_STATEMENTS_TAB && (
+        {valuationMethodTab === 'sde' && sdeModuleTab !== 'balance-sheet-quality' && sdeModuleTab !== VALUATION_BANK_STATEMENTS_TAB && sdeModuleTab !== 'market-comparison' && (
           <div style={{ fontSize: '12px', color: '#64748b', marginTop: '10px' }}>
             Data source: Company financial data ({latestFinancialSource || 'connected source'}) | Scoring mode: Financial-data baseline
           </div>
@@ -25854,6 +25857,14 @@ function FinancialScorePage() {
                 )}
                 {sdeModuleTab === VALUATION_BANK_STATEMENTS_TAB && currentView === 'valuation' && isValuationBankStatementsTabEnabled && (
                   <ValuationBankStatementsWorkspace key={selectedCompanyId || 'none'} companyId={selectedCompanyId || null} />
+                )}
+                {sdeModuleTab === 'market-comparison' && currentView === 'valuation' && (
+                  <ValuationMarketComparison
+                    key={selectedCompanyId || 'none'}
+                    companyId={selectedCompanyId || null}
+                    qualityOfEarnings={qualityOfEarnings}
+                    revenue={ttmRevenue}
+                  />
                 )}
                 {sdeModuleTab === 'income-statement' && (
                   <SdeAdjustedIncomeStatement
