@@ -44,7 +44,7 @@ const placeAccount = (type: string, name: string): { bucket: Bucket; sign: 1 | -
   if (ASSET_TYPES.includes(type)) {
     if (type === 'fixedasset') return { bucket: /depreciation/i.test(name) ? 'depreciation' : 'propertyEquipment', sign: 1 };
     if (type === 'otherasset') return { bucket: 'otherAssets', sign: 1 };
-    if (/escrow|security deposit|prepaid real estate tax|r\/e tax|replacement reserve/i.test(name)) return { bucket: 'escrow', sign: 1 };
+    if (/escrow|security deposit|r\/e tax|replacement reserve/i.test(name)) return { bucket: 'escrow', sign: 1 };
     if (type === 'bank') return { bucket: 'cash', sign: 1 };
     if (type === 'accountsreceivable' || /receivable/i.test(name)) return { bucket: 'tenantReceivable', sign: 1 };
     return { bucket: 'otherCurrentAssets', sign: 1 };

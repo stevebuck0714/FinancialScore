@@ -25,6 +25,17 @@ type Props = {
   onFeedChange: (feed: string) => void;
 };
 
+const FEED_SCOPES: Record<string, string> = {
+  SLN: 'Financial Statements and Entity Financials',
+  QBD: 'Entity Financials only',
+  BGAH: 'Entity Financials only',
+};
+
+function feedLabel(name: string): string {
+  const display = name === 'QBD' ? 'QBD (QuickBooks Desktop)' : name;
+  return FEED_SCOPES[name] ? `${display}: ${FEED_SCOPES[name]}` : display;
+}
+
 function classificationFor(accountType: string): string {
   const type = String(accountType || '').toLowerCase();
   if (type === 'income') return 'manual:Revenue';
@@ -51,7 +62,12 @@ export default function RealEstateFeedMappingPanel({ companyId, industrySectorCa
     let active = true;
     fetch(`/api/operations/real-estate/account-mappings?companyId=${encodeURIComponent(companyId)}`, { cache: 'no-store' })
       .then((response) => response.json())
-      .then((payload) => { if (active) setFeeds(Array.isArray(payload?.feeds) ? payload.feeds : []); })
+      .then((payload) => {
+        if (!active) return;
+        const loaded: string[] = Array.isArray(payload?.feeds) ? payload.feeds : [];
+        // QuickBooks Desktop lines replace the BGAH workbook everywhere, so BGAH mappings are unused while QBD is loaded.
+        setFeeds(loaded.includes('QBD') ? loaded.filter((name) => name !== 'BGAH') : loaded);
+      })
       .catch(() => { if (active) setFeeds([]); });
     return () => { active = false; };
   }, [companyId]);
@@ -80,6 +96,10 @@ export default function RealEstateFeedMappingPanel({ companyId, industrySectorCa
       .finally(() => active && setLoadedFeed(feed));
     return () => { active = false; };
   }, [companyId, feed]);
+
+  useEffect(() => {
+    if (feeds.length > 0 && feed !== PRIMARY_FINANCIAL_FEED && !feeds.includes(feed)) onFeedChange(PRIMARY_FINANCIAL_FEED);
+  }, [feeds, feed, onFeedChange]);
 
   if (feeds.length === 0) return null;
 
@@ -129,8 +149,8 @@ export default function RealEstateFeedMappingPanel({ companyId, industrySectorCa
           onChange={(event) => { setMessage(null); onFeedChange(event.target.value); }}
           style={{ padding: '8px 10px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '13px', background: 'white', minWidth: '240px' }}
         >
-          <option value={PRIMARY_FINANCIAL_FEED}>{primaryFeedLabel}</option>
-          {feeds.map((name) => <option key={name} value={name}>{name}</option>)}
+          <option value={PRIMARY_FINANCIAL_FEED}>{primaryFeedLabel}: Financial Statements</option>
+          {feeds.map((name) => <option key={name} value={name}>{feedLabel(name)}</option>)}
         </select>
         {feed !== PRIMARY_FINANCIAL_FEED && (
           <span style={{ fontSize: '12px', color: '#64748b' }}>
@@ -142,7 +162,7 @@ export default function RealEstateFeedMappingPanel({ companyId, industrySectorCa
       {feed !== PRIMARY_FINANCIAL_FEED && (
         <div style={{ marginTop: '12px' }}>
           <p style={{ margin: '0 0 12px', fontSize: '12px', color: '#475569' }}>
-            Map each {feed} account to its property income statement line. Unsaved accounts are pre-filled with a suggested line by name; review them and click Save Mappings. Combined BGAH + SLN statements use these feed mappings; the combined view is never mapped directly.
+            Map each {feed} account to its property income statement line. Unsaved accounts are pre-filled with a suggested line by name; review them and click Save Mappings. {FEED_SCOPES[feed] ? `Used for ${FEED_SCOPES[feed]}.` : ''}{feed === 'QBD' ? ' The consolidated Financial Statements use the first Financial Feed option instead.' : ''} The combined view is never mapped directly.
           </p>
           {loading ? (
             <div style={{ padding: '16px', color: '#64748b', fontSize: '13px' }}>Loading {feed} accounts…</div>
