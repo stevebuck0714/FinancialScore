@@ -6406,6 +6406,7 @@ function FinancialScorePage() {
               ownersRetirement: 0,
               operatingExpenseTotal: m.expense || 0,
               cash: m.cash || 0,
+              escrowAccounts: m.escrowAccounts || 0,
               ar: m.ar || 0,
               retainageReceivables: m.retainageReceivables || 0,
               contractAssets: m.contractAssets || 0,
@@ -6434,7 +6435,6 @@ function FinancialScorePage() {
               retainedEarnings: m.retainedEarnings || 0,
               additionalPaidInCapital: m.additionalPaidInCapital || 0,
               treasuryStock: m.treasuryStock || 0,
-              escrowAccounts: m.escrowAccounts || 0,
               totalEquity: m.totalEquity || 0,
               totalLAndE: m.totalLAndE || 0,
               // LOB Breakdown fields
@@ -6523,6 +6523,7 @@ function FinancialScorePage() {
                 netProfit: m.netProfit || 0,
                 // Balance Sheet
                 cash: m.cash || 0,
+                escrowAccounts: m.escrowAccounts || 0,
                 ar: m.ar || 0,
                 retainageReceivables: m.retainageReceivables || 0,
                 contractAssets: m.contractAssets || 0,
@@ -6551,7 +6552,6 @@ function FinancialScorePage() {
                 preferredStock: m.preferredStock || 0,
                 retainedEarnings: m.retainedEarnings || 0,
                 additionalPaidInCapital: m.additionalPaidInCapital || 0,
-                escrowAccounts: m.escrowAccounts || 0,
                 treasuryStock: m.treasuryStock || 0,
                 totalEquity: m.totalEquity || 0,
                 totalLAndE: m.totalLAndE || 0,
@@ -7196,6 +7196,7 @@ function FinancialScorePage() {
             // Balance Sheet - Assets
             totalAssets: m.totalAssets || 0,
             cash: m.cash || 0,
+            escrowAccounts: m.escrowAccounts || 0,
             ar: m.ar || 0,
             retainageReceivables: m.retainageReceivables || 0,
             contractAssets: m.contractAssets || 0,
@@ -7224,7 +7225,6 @@ function FinancialScorePage() {
             preferredStock: m.preferredStock || 0,
             retainedEarnings: m.retainedEarnings || 0,
             additionalPaidInCapital: m.additionalPaidInCapital || 0,
-            escrowAccounts: m.escrowAccounts || 0,
             treasuryStock: m.treasuryStock || 0,
             totalEquity: m.totalEquity || 0,
             totalLAndE: m.totalLAndE || 0,
@@ -7344,6 +7344,7 @@ function FinancialScorePage() {
           totalAssets: parseFloat(row[mapping.totalAssets!]) || 0,
           totalLiab: parseFloat(row[mapping.totalLiab!]) || 0,
           cash: parseFloat(row[mapping.cash!]) || 0,
+          escrowAccounts: parseFloat(row[mapping.escrowAccounts!]) || 0,
           ar: parseFloat(row[mapping.ar!]) || 0,
           retainageReceivables: parseFloat(row[mapping.retainageReceivables!]) || 0,
           contractAssets: parseFloat(row[mapping.contractAssets!]) || 0,
@@ -7372,7 +7373,6 @@ function FinancialScorePage() {
           treasuryStock: parseFloat(row[mapping.treasuryStock!]) || 0,
           totalEquity: parseFloat(row[mapping.totalEquity!]) || 0,
           totalLAndE: parseFloat(row[mapping.totalLAndE!]) || 0
-          escrowAccounts: parseFloat(row[mapping.escrowAccounts!]) || 0,
           };
         });
         
@@ -7465,6 +7465,7 @@ function FinancialScorePage() {
       // Assets
       if (!mapping.totalAssets && (n.includes('totalasset') || n === 'totalassets' || n === 'assets')) mapping.totalAssets = col;
       if (!mapping.cash && n === 'cash') mapping.cash = col;
+      if (!mapping.escrowAccounts && (n.includes('escrowaccount') || n.includes('totalescrow'))) mapping.escrowAccounts = col;
       if (!mapping.ar && (n.includes('accountsreceivable') || n.includes('receivable') || n === 'ar')) mapping.ar = col;
       if (!mapping.retainageReceivables && (n.includes('retainagereceivable') || n.includes('retainagereceivables'))) mapping.retainageReceivables = col;
       if (!mapping.contractAssets && (n.includes('contractasset') || n.includes('contractassets'))) mapping.contractAssets = col;
@@ -7493,7 +7494,6 @@ function FinancialScorePage() {
       if (!mapping.ownersDraw && (n.includes('ownersdraw') || n.includes('ownerdraw') || n.includes('ownerdistribution'))) mapping.ownersDraw = col;
       if (!mapping.commonStock && (n.includes('commonstock'))) mapping.commonStock = col;
       if (!mapping.preferredStock && (n.includes('preferredstock'))) mapping.preferredStock = col;
-      if (!mapping.escrowAccounts && (n.includes('escrowaccount') || n.includes('totalescrow'))) mapping.escrowAccounts = col;
       if (!mapping.retainedEarnings && (n.includes('retainedearnings'))) mapping.retainedEarnings = col;
       if (!mapping.additionalPaidInCapital && (n.includes('additionalpaidincapital') || n.includes('paidincapital'))) mapping.additionalPaidInCapital = col;
       if (!mapping.treasuryStock && (n.includes('treasurystock'))) mapping.treasuryStock = col;
@@ -10881,6 +10881,7 @@ function FinancialScorePage() {
       'expense',
       'cogsTotal',
       'cash',
+      'escrowAccounts',
       'ar',
       'retainageReceivables',
       'contractAssets',
@@ -10909,7 +10910,6 @@ function FinancialScorePage() {
     }
     
     // Otherwise, process from CSV rawRows
-      'escrowAccounts',
     if (!rawRows || rawRows.length === 0 || !mapping.date) return [];
     return rawRows.map((row, i) => ({
       month: row[mapping.date] || `Month ${i + 1}`,
@@ -10944,6 +10944,7 @@ function FinancialScorePage() {
       totalAssets: parseFloat(row[mapping.totalAssets!]) || 0,
       totalLiab: parseFloat(row[mapping.totalLiab!]) || 0,
       cash: parseFloat(row[mapping.cash!]) || 0,
+      escrowAccounts: parseFloat(row[mapping.escrowAccounts!]) || 0,
       ar: parseFloat(row[mapping.ar!]) || 0,
       retainageReceivables: parseFloat(row[mapping.retainageReceivables!]) || 0,
       contractAssets: parseFloat(row[mapping.contractAssets!]) || 0,
@@ -10972,7 +10973,6 @@ function FinancialScorePage() {
       additionalPaidInCapital: parseFloat(row[mapping.additionalPaidInCapital!]) || 0,
       treasuryStock: parseFloat(row[mapping.treasuryStock!]) || 0,
       totalEquity: parseFloat(row[mapping.totalEquity!]) || 0,
-      escrowAccounts: parseFloat(row[mapping.escrowAccounts!]) || 0,
       totalLAndE: parseFloat(row[mapping.totalLAndE!]) || 0
     }));
   }, [rawRows, mapping, loadedMonthlyData, latestFinancialSource]).map(m => {
@@ -17349,6 +17349,7 @@ function FinancialScorePage() {
                     <div>
                       <h4 style={{ fontSize: '15px', fontWeight: '600', color: '#475569', marginBottom: '12px', borderBottom: '2px solid #e2e8f0', paddingBottom: '8px' }}>Assets</h4>
                       {renderColumnSelector('Cash', 'cash')}
+                      {renderColumnSelector('Total Escrow Accounts', 'escrowAccounts')}
                       {renderColumnSelector('Accounts Receivable', 'ar')}
                       {renderColumnSelector('Retainage Receivables', 'retainageReceivables')}
                       {renderColumnSelector('Contract Assets', 'contractAssets')}
@@ -17377,7 +17378,6 @@ function FinancialScorePage() {
                   </div>
                   
                   <div style={{ marginTop: '20px', padding: '12px', background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: '8px' }}>
-                      {renderColumnSelector('Total Escrow Accounts', 'escrowAccounts')}
                     <p style={{ fontSize: '13px', color: '#0c4a6e', margin: 0 }}>
                       <strong>Tip:</strong> At minimum, map Date, Total Revenue, Total Expenses, Total Assets, and Total Liabilities for basic analysis. 
                       Map detailed P&L and balance sheet items for comprehensive analysis and reporting.
@@ -24815,6 +24815,7 @@ function FinancialScorePage() {
               const currentAssets =
                 Number((m as any)?.tca) ||
                 (Number((m as any)?.cash) || 0) +
+                  (Number((m as any)?.escrowAccounts) || 0) +
                   (Number((m as any)?.ar) || 0) +
                   (Number((m as any)?.retainageReceivables) || 0) +
                   (Number((m as any)?.contractAssets) || 0) +
@@ -24857,7 +24858,6 @@ function FinancialScorePage() {
                   ? 'Low positive CCC typically indicates efficient working capital conversion and healthy operating cash discipline.'
                 : currentCcc <= cccWarn
                     ? 'Moderate CCC suggests normal cash tie-up; monitor trend and driver mix (DSO, DIO, DPO).'
-                  (Number((m as any)?.escrowAccounts) || 0) +
                     : `High CCC versus ${sdeSectorBenchmarks.sectorLabel} norms suggests significant cash tied in operations and can reduce transaction readiness.`;
               const annualRevenue = last12.reduce((sum, row) => sum + row.revenue, 0);
               const annualCogs = last12.reduce((sum, row) => sum + row.cogs, 0);
@@ -31601,6 +31601,7 @@ function FinancialScorePage() {
                     
                     // Assets - Use Data Review fields and imported totals
                     const cash = latest.cash || 0;
+                    const escrowAccounts = latest.escrowAccounts || 0;
                     const ar = latest.ar || 0;
                     const retainageReceivables = latest.retainageReceivables || 0;
                     const contractAssets = latest.contractAssets || 0;
@@ -31643,7 +31644,6 @@ function FinancialScorePage() {
                     const totalLAndE = totalLiabilities + totalEquity;
                     
                     return { label: p.label, cash, escrowAccounts, ar, retainageReceivables, contractAssets, inventory, otherCA, tca, fixedAssets, constructionEquipment, officeEquipment, shopEquipment, investments, rightOfUseLeases, otherAssets, totalAssets, ap, loc, contractLiabilities, otherCL, tcl, ltd, totalLiabilities, ownersCapital, ownersDraw, commonStock, preferredStock, retainedEarnings, additionalPaidInCapital, treasuryStock, paidInCapital, totalEquity, totalLAndE };
-                    const escrowAccounts = latest.escrowAccounts || 0;
                   });
                   const Row = ({ label, values, indent = 0, bold = false }: any) => (
                     <div style={{ display: 'grid', gridTemplateColumns: `180px repeat(${balanceData.length}, 110px)`, gap: '4px', padding: '4px 0', fontSize: bold ? '14px' : '13px', fontWeight: bold ? '600' : 'normal' }}>
@@ -31667,8 +31667,8 @@ function FinancialScorePage() {
                         <div style={{ margin: '8px 0 4px', fontSize: '15px', fontWeight: '700', color: '#1e293b' }}>ASSETS</div>
                         <div style={{ margin: '8px 0 4px', fontSize: '14px', fontWeight: '600', color: '#475569' }}>Current Assets</div>
                         {currentAssetReportRows.map((row) => {
-                          const values = balanceData.map((p) => Number(p[row.key]) || 0);
-                          return hasAnyBalanceValue(values) ? <Row key={row.key} label={row.label} values={values} indent={row.indent} /> : null;
+                          const values = balanceData.map((p) => balanceRowValue(p, row.key));
+                          return hasAnyBalanceValue(values) ? <Row key={row.key} label={row.label} values={values} indent={row.indent} bold={row.subtotal} /> : null;
                         })}
                         <Row label="Total Current Assets" values={balanceData.map(p => p.tca)} bold />
                         {nonCurrentAssetReportRows.map((row) => {
@@ -31687,8 +31687,8 @@ function FinancialScorePage() {
                         })}
                         <Row label="Total Current Liabilities" values={balanceData.map(p => p.tcl)} bold />
                         {longTermLiabilityReportRows.map((row) => {
-                          const values = balanceData.map((p) => balanceRowValue(p, row.key));
-                          return hasAnyBalanceValue(values) ? <Row key={row.key} label={row.label} values={values} indent={row.indent} bold={row.subtotal} /> : null;
+                          const values = balanceData.map((p) => Number(p[row.key]) || 0);
+                          return hasAnyBalanceValue(values) ? <Row key={row.key} label={row.label} values={values} indent={row.indent} /> : null;
                         })}
                         <div style={{ display: 'grid', gridTemplateColumns: `180px repeat(${balanceData.length}, 110px)`, gap: '4px', padding: '10px 8px', background: '#fef3c7', borderRadius: '4px', margin: '8px 0', fontWeight: '700', color: '#92400e' }}>
                           <div>TOTAL LIABILITIES</div>
@@ -31791,9 +31791,9 @@ function FinancialScorePage() {
                       <div style={{ marginBottom: '16px' }}>
                         <div style={{ fontWeight: '600', color: '#475569', marginBottom: '8px' }}>Current Assets</div>
                         {currentAssetReportRows.map((row) => {
-                          const value = Number((latestMonth as any)?.[row.key]) || 0;
+                          const value = balanceRowValue(latestMonth, row.key);
                           return value !== 0 ? (
-                            <div key={row.key} style={{ display: 'flex', justifyContent: 'space-between', padding: `4px 0 4px ${row.indent}px`, fontSize: '14px' }}>
+                            <div key={row.key} style={{ display: 'flex', justifyContent: 'space-between', padding: `4px 0 4px ${row.indent}px`, fontSize: '14px', fontWeight: row.subtotal ? 600 : undefined }}>
                               <span style={{ color: '#64748b' }}>{row.label}</span>
                               <span style={{ color: '#64748b' }}>${value.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span>
                             </div>
@@ -31835,9 +31835,9 @@ function FinancialScorePage() {
                       <div style={{ marginBottom: '16px' }}>
                         <div style={{ fontWeight: '600', color: '#475569', marginBottom: '8px' }}>Current Liabilities</div>
                         {currentLiabilityReportRows.map((row) => {
-                          const value = balanceRowValue(latestMonth, row.key);
+                          const value = Number((latestMonth as any)?.[row.key]) || 0;
                           return value !== 0 ? (
-                            <div key={row.key} style={{ display: 'flex', justifyContent: 'space-between', padding: `4px 0 4px ${row.indent}px`, fontSize: '14px', fontWeight: row.subtotal ? 600 : undefined }}>
+                            <div key={row.key} style={{ display: 'flex', justifyContent: 'space-between', padding: `4px 0 4px ${row.indent}px`, fontSize: '14px' }}>
                               <span style={{ color: '#64748b' }}>{row.label}</span>
                               <span style={{ color: '#64748b' }}>${value.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span>
                             </div>
