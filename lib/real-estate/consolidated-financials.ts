@@ -479,6 +479,56 @@ export function buildConsolidatedMonthlyRows(input: {
   const slnEscrowAccounts = new Set<string>();
   const replacedBgahEscrowAccounts = new Set<string>();
 
+  // Pieces of the intercompany difference, as balances by month. Signed so they add up to the difference:
+  // BGAH's Due to/from SLN (left out) plus SLN's own equity, net assets and owner-level balances that are not carried.
+  const sideSign = (accountType: string) => {
+    const side = sideOf(accountType);
+    return side === 'asset' ? 1 : side ? -1 : 0;
+  };
+  const bgahIntercompany = new Map<string, number>();
+  const bgahImbalance = new Map<string, number>();
+  const intercompanyAccounts = new Set<string>();
+  for (const line of input.bgahLines) {
+    if (String(line.reportType).toUpperCase() !== 'BALANCE') continue;
+    const month = monthOf(line.periodEnd);
+    const sign = line.accountCode === 'qbd_net_income' ? -1 : sideSign(line.accountType);
+    addTo(bgahImbalance, month, sign * Number(line.amount || 0));
+    if (line.accountCode !== 'qbd_net_income' && INTERCOMPANY_ACCOUNT.test(line.accountName)) {
+      addTo(bgahIntercompany, month, sign * Number(line.amount || 0));
+      intercompanyAccounts.add(line.accountName);
+    }
+  }
+  const slnNetAssets = new Map<string, number>();
+  const slnEquityTotal = new Map<string, number>();
+  const slnTransfers = new Map<string, number>();
+  const slnOwnerLevel = new Map<string, number>();
+  const slnOwnerLevelAccounts = new Map<string, Map<string, number>>();
+  const slnTransferAccounts = new Set<string>();
+  for (const line of input.slnLines) {
+    if (String(line.reportType).toUpperCase() !== 'BALANCE') continue;
+    const month = monthOf(line.periodEnd);
+    const amount = Number(line.amount || 0);
+    const side = sideOf(line.accountType);
+    if (side === 'equity') {
+      addTo(slnEquityTotal, month, amount);
+      if (/transfer to owner/i.test(line.accountName)) {
+        addTo(slnTransfers, month, amount);
+        slnTransferAccounts.add(line.accountName);
+      }
+      continue;
+    }
+    if (!side) continue;
+    const signed = (side === 'asset' ? 1 : -1) * amount;
+    addTo(slnNetAssets, month, signed);
+    if (SLN_WORKING_CAPITAL_TYPES.has(normalizeType(line.accountType)) && !SLN_OWNER_LEVEL_ACCOUNT.test(line.accountName)) continue;
+    addTo(slnOwnerLevel, month, signed);
+    const label = `${line.accountName} (${side})`;
+    const byMonth = slnOwnerLevelAccounts.get(label) || new Map<string, number>();
+    byMonth.set(month, (byMonth.get(month) || 0) + amount);
+    slnOwnerLevelAccounts.set(label, byMonth);
+  }
+  const intercompanyParts: Array<{ month: string; unreconciled: number; parts: number[] }> = [];
+
   for (const line of input.bgahLines) {
     const month = monthOf(line.periodEnd);
     const amount = Number(line.amount || 0);
@@ -921,6 +971,18 @@ export function buildConsolidatedMonthlyRows(input: {
       addBalanceLine('CONSOLIDATION', month, retainedLine, expectedRetained - escrowRestatement);
       addBalanceLine('CONSOLIDATION', month, consolidationLine(ESCROW_ADJUSTMENT, 'Equity'), escrowRestatement);
       addBalanceLine('CONSOLIDATION', month, consolidationLine('Intercompany difference not yet explained', 'Equity'), row.retainedEarnings - expectedRetained);
+      const slnEquityNow = slnEquityTotal.get(month) || 0;
+      const slnTransfersNow = slnTransfers.get(month) || 0;
+      const parts = [
+        -(bgahIntercompany.get(month) || 0),
+        slnTransfersNow,
+        slnEquityNow - slnTransfersNow + cumulativePrincipal + cumulativeCapital - cumulativeSlnNet,
+        -(slnOwnerLevel.get(month) || 0),
+        (slnNetAssets.get(month) || 0) - slnEquityNow,
+        bgahImbalance.get(month) || 0,
+      ];
+      const unreconciled = row.retainedEarnings - expectedRetained;
+      intercompanyParts.push({ month, unreconciled, parts: [...parts, unreconciled - parts.reduce((total, part) => total + part, 0)] });
     } else {
       addBalanceLine('CONSOLIDATION', month, retainedLine, row.retainedEarnings);
     }
@@ -975,6 +1037,12 @@ export function buildConsolidatedMonthlyRows(input: {
         const amount = coverage.get(month)!.bgah ? (slnEscrowAdded.get(month) || 0) - (bgahEscrowReplaced.get(month) || 0) : 0;
         return Math.abs(amount) >= 0.005 ? [[month, amount] as const] : [];
       })),
+    },
+    intercompany: {
+      parts: intercompanyParts,
+      bgahAccounts: [...intercompanyAccounts].sort(),
+      slnTransferAccounts: [...slnTransferAccounts].sort(),
+      slnOwnerLevelAccounts,
     },
   });
 
@@ -1038,6 +1106,12 @@ function buildNotes(facts: {
     slnAdded: Map<string, number>;
     bgahReplaced: Map<string, number>;
     restatement: Map<string, number>;
+  };
+  intercompany: {
+    parts: Array<{ month: string; unreconciled: number; parts: number[] }>;
+    bgahAccounts: string[];
+    slnTransferAccounts: string[];
+    slnOwnerLevelAccounts: Map<string, Map<string, number>>;
   };
 }): ConsolidationNote[] {
   const lastMonth = facts.months.at(-1)!;
@@ -1255,6 +1329,52 @@ function buildNotes(facts: {
             ],
           }]
         : undefined,
+    });
+  }
+
+  const { intercompany } = facts;
+  if (intercompany.parts.some((entry) => Math.abs(entry.unreconciled) >= 0.5)) {
+    const ownerLevelMonths = [...new Set([...intercompany.slnOwnerLevelAccounts.values()].flatMap((byMonth) => [...byMonth.keys()]))].sort();
+    const firstOwnerMonth = ownerLevelMonths[0];
+    const lastOwnerMonth = ownerLevelMonths.at(-1);
+    notes.push({
+      key: 'intercompany',
+      title: 'Intercompany difference not yet explained',
+      paragraphs: [
+        "Combined retained earnings is the balancing amount of the combined balance sheet. It should equal BGAH's equity plus SLN's earnings (as combined) plus the GAAP adjustments; the difference is shown in equity as \"Intercompany difference not yet explained\".",
+        "The table splits each month's change in that difference by source. Each column is that item's effect on the change. When cash SLN transfers to BGAH is booked in the same month on both sides, the BGAH Due to/from SLN and SLN Transfer to Owner columns offset. SLN earnings not in combined earnings is SLN's equity change other than transfers, less SLN's earnings as combined (with loan principal and capital improvements paid through SLN). SLN owner-level balances left out are SLN balance sheet accounts the combination does not carry (land, development, the mortgage, lender escrows and reserves). The first month shows opening balances.",
+      ],
+      items: [
+        `BGAH accounts eliminated as Due to/from SLN: ${intercompany.bgahAccounts.join('; ') || 'none found'}.`,
+        `SLN transfer accounts: ${intercompany.slnTransferAccounts.join('; ') || 'none found'}.`,
+      ],
+      tables: [
+        {
+          title: 'Change in the intercompany difference by month',
+          columns: [
+            'Unexplained difference', 'Change in month', 'BGAH Due to/from SLN', 'SLN Transfer to Owner', 'SLN earnings not in combined earnings',
+            'SLN owner-level balances left out', 'SLN balance sheet out of balance', 'BGAH balance sheet out of balance', 'Other',
+          ],
+          rows: intercompany.parts.map((entry, index) => {
+            const previous = intercompany.parts[index - 1];
+            const changes = entry.parts.map((part, partIndex) => part - (previous ? previous.parts[partIndex] : 0));
+            return { label: monthLabel(entry.month), values: [entry.unreconciled, entry.unreconciled - (previous?.unreconciled || 0), ...changes].map(round) };
+          }),
+        },
+        ...(firstOwnerMonth && lastOwnerMonth
+          ? [{
+              title: `SLN owner-level balances left out, as on SLN's balance sheet (${monthLabel(firstOwnerMonth)} to ${monthLabel(lastOwnerMonth)})`,
+              columns: [monthLabel(firstOwnerMonth), monthLabel(lastOwnerMonth), 'Change'],
+              rows: [...intercompany.slnOwnerLevelAccounts.entries()]
+                .sort((a, b) => a[0].localeCompare(b[0]))
+                .map(([label, byMonth]) => {
+                  const first = byMonth.get(firstOwnerMonth) || 0;
+                  const last = byMonth.get(lastOwnerMonth) || 0;
+                  return { label, values: [round(first), round(last), round(last - first)] };
+                }),
+            }]
+          : []),
+      ],
     });
   }
 
