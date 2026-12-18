@@ -8,7 +8,7 @@ import { getDataRoomState } from '@/lib/dataroom/state';
 import { resolveDataRoomCapabilities } from '@/lib/dataroom/access';
 import { loadBankStatementsState } from '@/lib/bank-statements/service';
 import { canReviewStatementExports } from '@/lib/bank-statements/access';
-import { canUseQoeTab } from '@/lib/qoe/server-access';
+import { canLoadStatements } from '@/lib/qoe/server-access';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
       await auditForbiddenAccess('BankStatements', companyId, 'READ');
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
-    if (!(await canUseQoeTab(companyId, 'bank-statements'))) {
+    if (!(await canLoadStatements(companyId, 'bank-statements'))) {
       return NextResponse.json({ error: 'Forbidden: Bank Statements access required' }, { status: 403 });
     }
 

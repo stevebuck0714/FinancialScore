@@ -1503,9 +1503,16 @@ export async function PATCH(request: NextRequest) {
     // Valuation settings (stored in userDefinedAllocations.valuation)
     const hasValuationSettingsUpdate =
       updateFields.valuationEnabledByAdmin !== undefined ||
+      updateFields.valuationBankStatementsEnabledByAdmin !== undefined ||
       updateFields.valuationMonthlyPrice !== undefined ||
       updateFields.valuationQuarterlyPrice !== undefined ||
       updateFields.valuationAnnualPrice !== undefined;
+    if (updateFields.valuationBankStatementsEnabledByAdmin !== undefined && context.role !== 'SITEADMIN') {
+      return NextResponse.json(
+        { error: 'Only site admins can update service access settings' },
+        { status: 403 },
+      );
+    }
     if (hasValuationSettingsUpdate) {
       const currentUDA =
         updateData.userDefinedAllocations &&
@@ -1560,6 +1567,10 @@ export async function PATCH(request: NextRequest) {
         valuation: {
           ...currentValuation,
           enabledByAdmin: nextEnabled,
+          bankStatementsEnabledByAdmin:
+            updateFields.valuationBankStatementsEnabledByAdmin !== undefined
+              ? Boolean(updateFields.valuationBankStatementsEnabledByAdmin)
+              : currentValuation.bankStatementsEnabledByAdmin === true,
           pricing: {
             ...currentPricing,
             monthly: Number.isFinite(nextMonthly) ? nextMonthly : 0,

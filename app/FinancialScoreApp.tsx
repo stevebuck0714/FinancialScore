@@ -6,6 +6,7 @@ import { formatEstDate, formatEstDateLabel, formatEstDateTime } from '@/lib/time
 import { isLocByMappingAndName } from '@/lib/loans/classify-loc';
 import { viewToTrafficSection } from '@/lib/traffic/sections';
 import { QOE_SECTION, QOE_TABS, allowedQoeTabs } from '@/lib/qoe/access';
+import { VALUATION_BANK_STATEMENTS_TAB, isValuationBankStatementsEnabled } from '@/lib/valuation/bank-statements';
 import type { SbaNarrative, SbaSection } from '@/lib/qoe/sba-report';
 import { BUSINESS_VALUATION_SECTION } from '@/lib/business-valuation/access';
 import { isBusinessValuationEnabled } from '@/lib/business-valuation/engagement';
@@ -71,10 +72,17 @@ const PERFORMANCE_ANALYSIS_TABS = [
 ] as const;
 const VALUATION_TABS = [
   { id: 'sde', label: 'SDE ANALYSIS' },
-  { id: 'ebitda', label: 'EBITDA ANALYSIS' },
-  { id: 'dcf', label: 'DCF ANALYSIS' },
-  { id: 'business-overview', label: 'BUSINESS OVERVIEW / MARKET POSITION' },
   { id: 'valuation-reports', label: 'SDE REPORTS' },
+  { id: 'ebitda', label: 'EBITDA VALUATION' },
+  { id: 'dcf', label: 'DCF VALUATION' },
+] as const;
+/** SDE Analysis pages grouped under the Financial Quality Analysis menu tab. */
+const VALUATION_FINANCIAL_QUALITY_TABS = [
+  { id: 'revenue-quality', label: 'Revenue Quality' },
+  { id: 'customer-quality', label: 'Customer Quality' },
+  { id: 'working-capital', label: 'Working Capital' },
+  { id: 'cash-flow-quality', label: 'Cash Flow Quality' },
+  { id: 'balance-sheet-quality', label: 'Balance Sheet Quality' },
 ] as const;
 const VALUATION_REPORT_VIEWS = ['valuation-reports'] as const;
 const isValuationReportView = (view: string) => (VALUATION_REPORT_VIEWS as readonly string[]).includes(view);
@@ -255,6 +263,7 @@ const QoeEngagementTracker = dynamic(() => import('./components/valuation/QoeEng
 const BusinessValuationWorkspace = dynamic(() => import('./components/business-valuation/BusinessValuationWorkspace'), { ssr: false, loading: ReportChunkLoading });
 const BankStatementsWorkspace = dynamic(() => import('./components/valuation/BankStatementsWorkspace'), { ssr: false });
 const CreditCardReviewWorkspace = dynamic(() => import('./components/valuation/CreditCardReviewWorkspace'), { ssr: false });
+const ValuationBankStatementsWorkspace = dynamic(() => import('./components/valuation/ValuationBankStatementsWorkspace'), { ssr: false });
 const CashProofReportSection = dynamic(() => import('./components/valuation/CashProofReportSection'), { ssr: false, loading: ReportChunkLoading });
 const QoeTransmittalLetter = dynamic(() => import('./components/valuation/QoeTransmittalLetter'), { ssr: false, loading: ReportChunkLoading });
 import { formatCompetitorNaics, parseBusinessOverviewNarrative, stripBusinessContextMarkdown } from '@/lib/business-overview/narrative';
@@ -272,6 +281,7 @@ import toast, { Toaster } from 'react-hot-toast';
 import { formatMoney, formatMoneyCompact, formatSignedMoney } from '@/lib/format/currency';
 import { resolveDisplayCurrency } from '@/lib/constants/currencies';
 import PageCurrencyBadge from './components/PageCurrencyBadge';
+import ValuationTabMenu from './components/valuation/ValuationTabMenu';
 import DollarInput from './components/valuation/DollarInput';
 
 // Constants (now imported from ./constants)
@@ -2364,6 +2374,11 @@ function FinancialScorePage() {
     }
     return true;
   }, [companies, selectedCompanyId]);
+  const isValuationBankStatementsTabEnabled = useMemo(() => {
+    if (!selectedCompanyId || !Array.isArray(companies)) return false;
+    const selectedCompany = companies.find((c) => c.id === selectedCompanyId) as any;
+    return isValuationBankStatementsEnabled(selectedCompany?.userDefinedAllocations);
+  }, [companies, selectedCompanyId]);
   const isCustomReportsEnabledByAdmin = useMemo(() => {
     if (!selectedCompanyId) return false;
     if (typeof customReportsEnabledByCompany[selectedCompanyId] === 'boolean') {
@@ -3900,7 +3915,7 @@ function FinancialScorePage() {
   const [competitorSearchScopes, setCompetitorSearchScopes] = useState<CompetitorSearchScope[]>(DEFAULT_COMPETITOR_SEARCH_SCOPES);
   const [researchSourcesText, setResearchSourcesText] = useState('');
   const [businessContextLastUpdatedAt, setBusinessContextLastUpdatedAt] = useState<string | null>(null);
-  const [sdeModuleTab, setSdeModuleTab] = useState<'engagement-tracker' | 'ebitda-adjustments' | 'cash-proof' | 'bank-statements' | 'credit-card-review' | 'income-statement' | 'revenue-quality' | 'customer-quality' | 'working-capital' | 'cash-flow-quality' | 'balance-sheet-quality' | 'recommendations'>('recommendations');
+  const [sdeModuleTab, setSdeModuleTab] = useState<'engagement-tracker' | 'ebitda-adjustments' | 'cash-proof' | 'bank-statements' | 'credit-card-review' | typeof VALUATION_BANK_STATEMENTS_TAB | 'income-statement' | 'revenue-quality' | 'customer-quality' | 'working-capital' | 'cash-flow-quality' | 'balance-sheet-quality' | 'recommendations'>('recommendations');
   const [bankStatementsReviewId, setBankStatementsReviewId] = useState<string | null>(null);
   useEffect(() => {
     if (currentView !== 'qoe-report' || !selectedCompanyId) {
@@ -3958,8 +3973,9 @@ function FinancialScorePage() {
   useEffect(() => {
     if (currentView !== 'valuation') return;
     const valuationTabs: string[] = ['recommendations', 'ebitda-adjustments', 'income-statement', 'revenue-quality', 'customer-quality', 'working-capital', 'cash-flow-quality', 'balance-sheet-quality'];
+    if (isValuationBankStatementsTabEnabled) valuationTabs.push(VALUATION_BANK_STATEMENTS_TAB);
     if (!valuationTabs.includes(sdeModuleTab)) setSdeModuleTab('recommendations');
-  }, [currentView, sdeModuleTab]);
+  }, [currentView, sdeModuleTab, isValuationBankStatementsTabEnabled]);
   useEffect(() => {
     if (sdeModuleTab !== 'bank-statements') setBankStatementsReviewId(null);
   }, [sdeModuleTab]);
@@ -15607,6 +15623,274 @@ function FinancialScorePage() {
       ? new Date(demoAccessState.expiresAtIso).toLocaleDateString('en-US')
       : null;
 
+  /** Saves the valuation settings. Rendered once per view; Recasted EBITDA clicks it by id while it is hidden. */
+  const renderValuationSaveButton = () => (
+    <button
+      id="valuation-save-settings-btn"
+      onClick={async () => {
+        console.log('?? Saving valuation settings for company:', selectedCompanyId);
+        setValuationSaveStatus('saving');
+        try {
+          const last12 = monthly.slice(-12);
+          const sumTtmField = (fieldName: string): number =>
+            last12.reduce((sum, month) => sum + (Number((month as any)?.[fieldName]) || 0), 0);
+          const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '');
+          const sumTtmByKeywords = (
+            keywords: string[],
+            breakdownTypes: Array<'expense' | 'revenue'> = ['expense', 'revenue']
+          ): number => {
+            const normalizedKeywords = keywords.map(normalize);
+            return last12.reduce((sum, month) => {
+              const buckets: Array<Record<string, unknown>> = [];
+              if (breakdownTypes.includes('expense') && (month as any)?.expenseBreakdown && typeof (month as any).expenseBreakdown === 'object') {
+                buckets.push((month as any).expenseBreakdown);
+              }
+              if (breakdownTypes.includes('revenue') && (month as any)?.revenueBreakdown && typeof (month as any).revenueBreakdown === 'object') {
+                buckets.push((month as any).revenueBreakdown);
+              }
+              let monthSum = 0;
+              for (const bucket of buckets) {
+                for (const [key, rawValue] of Object.entries(bucket)) {
+                  const normalizedKey = normalize(key);
+                  if (normalizedKeywords.some((kw) => normalizedKey.includes(kw))) {
+                    monthSum += Number(rawValue) || 0;
+                  }
+                }
+              }
+              return sum + monthSum;
+            }, 0);
+          };
+  
+          const ttmRevenue = last12.reduce((sum, m) => sum + (m.revenue || 0), 0);
+          const ttmCOGS = last12.reduce((sum, m) => sum + (m.cogsTotal || 0), 0);
+          const ttmExpense = last12.reduce((sum, m) => sum + (m.expense || 0), 0);
+          const ttmDepreciation = last12.reduce((sum, m) => sum + (m.depreciationAmortization || 0), 0);
+          const ttmInterest = last12.reduce((sum, m) => sum + (m.interestExpense || 0), 0);
+          const ttmStateTaxes = last12.reduce((sum, m) => sum + (m.stateIncomeTaxes || 0), 0);
+          const ttmFederalTaxes = last12.reduce((sum, m) => sum + (m.federalIncomeTaxes || 0), 0);
+          const ttmNetIncome = ttmRevenue - ttmCOGS - ttmExpense;
+          const ttmTaxesAnalysis = ttmStateTaxes + ttmFederalTaxes;
+          const ttmNetIncomeAfterTax = ttmNetIncome - ttmTaxesAnalysis;
+          const ttmDepreciationBreakdown = sumTtmByKeywords(['depreciation'], ['expense']);
+          const ttmAmortizationBreakdown = sumTtmByKeywords(['amortization'], ['expense']);
+          const ttmDepreciationOnly = ttmDepreciationBreakdown > 0 ? ttmDepreciationBreakdown : ttmDepreciation;
+          const ttmAmortizationOnly = ttmAmortizationBreakdown > 0 ? ttmAmortizationBreakdown : 0;
+          const ttmEbitdaAnalysis = ttmNetIncomeAfterTax + ttmInterest + ttmTaxesAnalysis + ttmDepreciationOnly + ttmAmortizationOnly;
+  
+          const ownerSalaryAdj = Math.abs(sumTtmField('ownerBasePay'));
+          const ownersDrawAdj = Math.abs(sumTtmField('ownersDraw'));
+          const ownerSalaryAssigned = ebitdaLineItemTotals.OWNER_COMP?.ownerSalary ?? 0;
+          const ownersDrawAssigned = ebitdaLineItemTotals.OWNER_COMP?.ownersDraw ?? 0;
+          const marketReplacementSalaryAssigned = ebitdaLineItemTotals.OWNER_COMP?.marketReplacementSalary ?? 0;
+          const ownerCompOtherAssigned = ebitdaLineItemTotals.OWNER_COMP?.ownerCompOther ?? 0;
+          const effectiveOwnerSalaryAdj = ownerSalaryAssigned + Math.abs(sdeManualInputs.ownerSalary ?? 0);
+          const effectiveOwnersDrawAdj = ownersDrawAssigned + Math.abs(sdeManualInputs.ownersDraw ?? 0);
+          const effectiveMarketReplacementSalary = marketReplacementSalaryAssigned + Math.abs(sdeManualInputs.marketReplacementSalary ?? 0);
+          const effectiveOwnerCompOther = ownerCompOtherAssigned + (sdeManualInputs.ownerCompOther ?? 0);
+          const coreSellerAdjustment = effectiveOwnerSalaryAdj + effectiveOwnersDrawAdj - effectiveMarketReplacementSalary + effectiveOwnerCompOther;
+  
+          const legalSettlements = sumTtmByKeywords(['legalsettlement', 'settlement'], ['expense']);
+          const majorRepairs = sumTtmByKeywords(['majorrepair', 'majorrepairs'], ['expense']);
+          const consultingExpense = sumTtmByKeywords(['consulting'], ['expense']);
+          const erpInstall = sumTtmByKeywords(['erpinstall', 'erpimplementation'], ['expense']);
+          const relocation = sumTtmByKeywords(['relocation', 'movingexpense'], ['expense']);
+          const covidCosts = sumTtmByKeywords(['covid'], ['expense']);
+          const effectiveLegalSettlements = (ebitdaLineItemTotals.NON_RECURRING?.legalSettlements ?? 0) + (sdeManualInputs.legalSettlements ?? legalSettlements);
+          const effectiveMajorRepairs = (ebitdaLineItemTotals.NON_RECURRING?.majorRepairs ?? 0) + (sdeManualInputs.majorRepairs ?? majorRepairs);
+          const effectiveConsulting = (ebitdaLineItemTotals.NON_RECURRING?.consulting ?? 0) + (sdeManualInputs.consulting ?? consultingExpense);
+          const effectiveErpInstall = (ebitdaLineItemTotals.NON_RECURRING?.erpInstall ?? 0) + (sdeManualInputs.erpInstall ?? erpInstall);
+          const effectiveRelocation = (ebitdaLineItemTotals.NON_RECURRING?.relocation ?? 0) + (sdeManualInputs.relocation ?? relocation);
+          const effectiveNonRecurringOther = (ebitdaLineItemTotals.NON_RECURRING?.nonRecurringOther ?? 0) + (sdeManualInputs.nonRecurringOther ?? 0);
+          const nonRecurringExpenseAdj =
+            effectiveLegalSettlements +
+            effectiveMajorRepairs +
+            effectiveConsulting +
+            effectiveErpInstall +
+            effectiveRelocation +
+            effectiveNonRecurringOther;
+  
+          const personalTravel = sumTtmByKeywords(['personaltravel'], ['expense']);
+          const familyPayroll = sumTtmByKeywords(['familypayroll'], ['expense']);
+          const autoLeases = sumTtmByKeywords(['autolease', 'vehiclelease'], ['expense']);
+          const mealsAndEntertainmentAdj = sumTtmField('mealsEntertainment');
+          const clubDues = sumTtmByKeywords(['clubdues'], ['expense']);
+          const effectivePersonalTravel = (ebitdaLineItemTotals.PERSONAL?.personalTravel ?? 0) + (sdeManualInputs.personalTravel ?? personalTravel);
+          const effectiveFamilyPayroll = (ebitdaLineItemTotals.PERSONAL?.familyPayroll ?? 0) + (sdeManualInputs.familyPayroll ?? familyPayroll);
+          const effectiveAutoLeases = (ebitdaLineItemTotals.PERSONAL?.autoLeases ?? 0) + (sdeManualInputs.autoLeases ?? autoLeases);
+          const effectiveMealsEntertainment = (ebitdaLineItemTotals.PERSONAL?.mealsEntertainment ?? 0) + (sdeManualInputs.mealsEntertainment ?? mealsAndEntertainmentAdj);
+          const effectiveClubDues = (ebitdaLineItemTotals.PERSONAL?.clubDues ?? 0) + (sdeManualInputs.clubDues ?? clubDues);
+          const effectiveRentToMarket = (ebitdaLineItemTotals.PERSONAL?.rentToMarket ?? 0) + (sdeManualInputs.rentToMarket ?? 0);
+          const effectivePersonalOther = (ebitdaLineItemTotals.PERSONAL?.personalOther ?? 0) + (sdeManualInputs.personalOther ?? 0);
+          const personalDiscretionaryAdj =
+            effectivePersonalTravel +
+            effectiveFamilyPayroll +
+            effectiveAutoLeases +
+            effectiveMealsEntertainment +
+            effectiveClubDues +
+            effectiveRentToMarket +
+            effectivePersonalOther;
+  
+          const assetSales = sumTtmByKeywords(['assetsale', 'gainonsale'], ['revenue']);
+          const insuranceProceeds = sumTtmByKeywords(['insuranceproceed'], ['revenue']);
+          const oneTimeContract = sumTtmByKeywords(['onetimecontract'], ['revenue']);
+          const effectiveAssetSales = (ebitdaLineItemTotals.ONE_TIME_REVENUE?.assetSales ?? 0) + (sdeManualInputs.assetSales ?? assetSales);
+          const effectiveInsuranceProceeds = (ebitdaLineItemTotals.ONE_TIME_REVENUE?.insuranceProceeds ?? 0) + (sdeManualInputs.insuranceProceeds ?? insuranceProceeds);
+          const effectiveOneTimeContract = (ebitdaLineItemTotals.ONE_TIME_REVENUE?.oneTimeContract ?? 0) + (sdeManualInputs.oneTimeContract ?? oneTimeContract);
+          const effectiveOneTimeRevenueOther = (ebitdaLineItemTotals.ONE_TIME_REVENUE?.oneTimeRevenueOther ?? 0) + (sdeManualInputs.oneTimeRevenueOther ?? 0);
+          const oneTimeRevenueAdj = effectiveAssetSales + effectiveInsuranceProceeds + effectiveOneTimeContract + effectiveOneTimeRevenueOther;
+  
+          const qoeOwnerSalaryAdjustment = coreSellerAdjustment;
+          const qoePersonalAutoLease = personalDiscretionaryAdj;
+          const qoeOneTimeExpenses = nonRecurringExpenseAdj;
+          const qoeOneTimeRevenue = -oneTimeRevenueAdj;
+          const qoeTotalAdjustments = qoeOwnerSalaryAdjustment + qoePersonalAutoLease + qoeOneTimeExpenses + qoeOneTimeRevenue;
+          const qualityOfEarnings = ttmEbitdaAnalysis + qoeTotalAdjustments;
+  
+          const sdeAnalysisTotals = {
+            ttmNetIncomeAfterTax,
+            ttmInterest,
+            ttmTaxesAnalysis,
+            ttmDepreciationOnly,
+            ttmAmortizationOnly,
+            ttmEbitdaAnalysis,
+            ownerSalaryAdj: effectiveOwnerSalaryAdj,
+            ownersDrawAdj: effectiveOwnersDrawAdj,
+            marketReplacementSalary: effectiveMarketReplacementSalary,
+            coreSellerAdjustment,
+            personalDiscretionaryAdj,
+            nonRecurringExpenseAdj,
+            oneTimeRevenueAdj,
+            qoeOwnerSalaryAdjustment,
+            qoePersonalAutoLease,
+            qoeOneTimeExpenses,
+            qoeOneTimeRevenue,
+            qoeTotalAdjustments,
+            qualityOfEarnings,
+          };
+  
+          const response = await fetch('/api/valuation-settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              companyId: selectedCompanyId,
+              sdeMultiplier,
+              ebitdaMultiplier,
+              dcfDiscountRate,
+              dcfTerminalGrowth,
+              sdeManualInputs,
+              sdeAnalysisTotals,
+            })
+          });
+          const result = await response.json();
+          console.log('?? Save response:', result);
+          if (response.ok) {
+            setSdeAnalysisTotalsState(sdeAnalysisTotals);
+            setSdeIncomeStatementRefreshKey((key) => key + 1);
+            setValuationSaveStatus('saved');
+            setTimeout(() => setValuationSaveStatus('idle'), 3000);
+          } else {
+            console.error('? Failed to save valuation settings:', result);
+            setValuationSaveStatus('error');
+            setTimeout(() => setValuationSaveStatus('idle'), 3000);
+          }
+        } catch (error) {
+          console.error('? Error saving valuation settings:', error);
+          setValuationSaveStatus('error');
+          setTimeout(() => setValuationSaveStatus('idle'), 3000);
+        }
+      }}
+      disabled={valuationSaveStatus === 'saving'}
+      style={{
+        display:
+          valuationMethodTab === 'sde' &&
+        (sdeModuleTab === 'ebitda-adjustments' ||
+          sdeModuleTab === VALUATION_BANK_STATEMENTS_TAB ||
+          (currentView === 'quality-of-earnings' && sdeModuleTab === 'engagement-tracker'))
+            ? 'none'
+            : undefined,
+        padding: '8px 14px',
+        background:
+          valuationSaveStatus === 'saved'
+            ? '#ecfdf3'
+            : valuationSaveStatus === 'error'
+              ? '#fef2f2'
+              : valuationSaveStatus === 'saving'
+                ? '#f8fafc'
+                : '#1f70c1',
+        color:
+          valuationSaveStatus === 'saved'
+            ? '#166534'
+            : valuationSaveStatus === 'error'
+              ? '#991b1b'
+              : valuationSaveStatus === 'saving'
+                ? '#64748b'
+                : 'white',
+        border:
+          valuationSaveStatus === 'saved'
+            ? '1px solid #86efac'
+            : valuationSaveStatus === 'error'
+              ? '1px solid #fecaca'
+              : valuationSaveStatus === 'saving'
+                ? '1px solid #cbd5e1'
+                : '1px solid #1f70c1',
+        borderRadius: '6px',
+        fontSize: '13px',
+        fontWeight: '600',
+        cursor: valuationSaveStatus === 'saving' ? 'not-allowed' : 'pointer',
+        whiteSpace: 'nowrap',
+        transition: 'all 0.2s ease'
+      }}
+    >
+      {valuationSaveStatus === 'saving' ? 'Saving...' : valuationSaveStatus === 'saved' ? 'Saved' : valuationSaveStatus === 'error' ? 'Retry Save' : 'Save Changes'}
+    </button>
+  );
+
+  /** Second Valuation row (under SDE Analysis), with Save Changes at the right end. */
+  const renderValuationSdeTabRow = (showSave: boolean) => {
+    const tabStyle = (active: boolean): React.CSSProperties => ({
+      padding: '8px 12px',
+      border: 'none',
+      borderBottom: active ? '3px solid #2751d0' : '3px solid transparent',
+      fontSize: '12px',
+      fontWeight: 600,
+      cursor: 'pointer',
+      background: 'none',
+      color: active ? '#2751d0' : '#64748b',
+    });
+    const openSdeTab = (id: typeof sdeModuleTab) => {
+      setValuationMethodTab('sde');
+      setSdeModuleTab(id);
+    };
+    const sdeTabButton = (id: typeof sdeModuleTab, label: string) => (
+      <button key={id} type="button" onClick={() => openSdeTab(id)} style={tabStyle(valuationMethodTab === 'sde' && sdeModuleTab === id)}>
+        {label}
+      </button>
+    );
+    const activeQualityTab = valuationMethodTab === 'sde' ? VALUATION_FINANCIAL_QUALITY_TABS.find((tab) => tab.id === sdeModuleTab)?.id ?? null : null;
+    return (
+      <div style={{ background: 'white', borderRadius: '10px', padding: '12px', marginBottom: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)' }}>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', borderBottom: '2px solid #e2e8f0' }}>
+          {sdeTabButton('recommendations', 'Executive Summary')}
+          {sdeTabButton('ebitda-adjustments', 'Recasted EBITDA')}
+          {sdeTabButton('income-statement', 'Income Statement')}
+          <ValuationTabMenu label="Financial Quality Analysis" items={VALUATION_FINANCIAL_QUALITY_TABS} activeId={activeQualityTab} onSelect={openSdeTab} />
+          <button type="button" onClick={() => setValuationMethodTab('business-overview')} style={tabStyle(valuationMethodTab === 'business-overview')}>
+            Business Overview / Market Position
+          </button>
+          {isValuationBankStatementsTabEnabled && sdeTabButton(VALUATION_BANK_STATEMENTS_TAB, 'Bank Statements')}
+          {showSave && valuationMethodTab === 'sde' && (
+            <div style={{ marginLeft: 'auto', paddingBottom: '6px' }}>{renderValuationSaveButton()}</div>
+          )}
+        </div>
+        {valuationMethodTab === 'sde' && sdeModuleTab !== 'balance-sheet-quality' && sdeModuleTab !== VALUATION_BANK_STATEMENTS_TAB && (
+          <div style={{ fontSize: '12px', color: '#64748b', marginTop: '10px' }}>
+            Data source: Company financial data ({latestFinancialSource || 'connected source'}) | Scoring mode: Financial-data baseline
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="app-shell" style={{ height: '100vh', background: '#f8fafc', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
       <Toaster />
@@ -22544,7 +22828,8 @@ function FinancialScorePage() {
               .map((tab) => {
                 const active = isValuationReportView(tab.id)
                   ? currentView === tab.id
-                  : currentView === 'valuation' && valuationMethodTab === tab.id;
+                  : currentView === 'valuation' &&
+                    (valuationMethodTab === tab.id || (tab.id === 'sde' && valuationMethodTab === 'business-overview'));
                 return (
                   <button
                     key={tab.id}
@@ -22672,6 +22957,9 @@ function FinancialScorePage() {
                   </button>
                 );
               })}
+              {currentView === 'quality-of-earnings' && valuationMethodTab === 'sde' && monthly.length > 0 && (
+                <div style={{ marginLeft: 'auto', padding: '4px 0 6px 16px', flexShrink: 0 }}>{renderValuationSaveButton()}</div>
+              )}
             </div>
           </nav>
         </div>
@@ -23569,6 +23857,9 @@ function FinancialScorePage() {
       )}
 
       {/* Valuation View - No Data Available */}
+      {currentView === 'valuation' && selectedCompanyId && monthly.length === 0 && valuationMethodTab === 'sde' && (
+        <div style={{ ...VALUATION_PAGE_CONTAINER_STYLE.wide, paddingBottom: 0 }}>{renderValuationSdeTabRow(false)}</div>
+      )}
       {(currentView === 'valuation' || currentView === 'quality-of-earnings') && selectedCompanyId && monthly.length === 0 && valuationMethodTab !== 'business-overview' && (
         <div style={{ maxWidth: '900px', margin: '0 auto', padding: '24px 20px' }}>
           <div style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '24px', color: '#334155', textAlign: 'center' }}>
@@ -23590,235 +23881,23 @@ function FinancialScorePage() {
 
       {/* Valuation View */}
       {(currentView === 'valuation' || currentView === 'quality-of-earnings') && selectedCompanyId && (monthly.length > 0 || valuationMethodTab === 'business-overview') && (
-        <div style={valuationMethodTab === 'sde' ? VALUATION_PAGE_CONTAINER_STYLE.wide : VALUATION_PAGE_CONTAINER_STYLE.standard}>
-          <div style={{ display: 'flex', justifyContent: valuationMethodTab === 'sde' ? 'flex-end' : 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-            {valuationMethodTab !== 'sde' && (
-            <h1 style={{ fontSize: '32px', fontWeight: '700', color: '#1F70C1', margin: 0 }}>
-              {valuationMethodTab === 'ebitda' ? 'EBITDA Valuation' : valuationMethodTab === 'dcf' ? 'DCF Valuation' : 'Business Overview / Market Position'}
-            </h1>
-            )}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-              {valuationMethodTab !== 'business-overview' && (
-              <button
-                id="valuation-save-settings-btn"
-                onClick={async () => {
-                  console.log('?? Saving valuation settings for company:', selectedCompanyId);
-                  setValuationSaveStatus('saving');
-                  try {
-                    const last12 = monthly.slice(-12);
-                    const sumTtmField = (fieldName: string): number =>
-                      last12.reduce((sum, month) => sum + (Number((month as any)?.[fieldName]) || 0), 0);
-                    const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '');
-                    const sumTtmByKeywords = (
-                      keywords: string[],
-                      breakdownTypes: Array<'expense' | 'revenue'> = ['expense', 'revenue']
-                    ): number => {
-                      const normalizedKeywords = keywords.map(normalize);
-                      return last12.reduce((sum, month) => {
-                        const buckets: Array<Record<string, unknown>> = [];
-                        if (breakdownTypes.includes('expense') && (month as any)?.expenseBreakdown && typeof (month as any).expenseBreakdown === 'object') {
-                          buckets.push((month as any).expenseBreakdown);
-                        }
-                        if (breakdownTypes.includes('revenue') && (month as any)?.revenueBreakdown && typeof (month as any).revenueBreakdown === 'object') {
-                          buckets.push((month as any).revenueBreakdown);
-                        }
-                        let monthSum = 0;
-                        for (const bucket of buckets) {
-                          for (const [key, rawValue] of Object.entries(bucket)) {
-                            const normalizedKey = normalize(key);
-                            if (normalizedKeywords.some((kw) => normalizedKey.includes(kw))) {
-                              monthSum += Number(rawValue) || 0;
-                            }
-                          }
-                        }
-                        return sum + monthSum;
-                      }, 0);
-                    };
-
-                    const ttmRevenue = last12.reduce((sum, m) => sum + (m.revenue || 0), 0);
-                    const ttmCOGS = last12.reduce((sum, m) => sum + (m.cogsTotal || 0), 0);
-                    const ttmExpense = last12.reduce((sum, m) => sum + (m.expense || 0), 0);
-                    const ttmDepreciation = last12.reduce((sum, m) => sum + (m.depreciationAmortization || 0), 0);
-                    const ttmInterest = last12.reduce((sum, m) => sum + (m.interestExpense || 0), 0);
-                    const ttmStateTaxes = last12.reduce((sum, m) => sum + (m.stateIncomeTaxes || 0), 0);
-                    const ttmFederalTaxes = last12.reduce((sum, m) => sum + (m.federalIncomeTaxes || 0), 0);
-                    const ttmNetIncome = ttmRevenue - ttmCOGS - ttmExpense;
-                    const ttmTaxesAnalysis = ttmStateTaxes + ttmFederalTaxes;
-                    const ttmNetIncomeAfterTax = ttmNetIncome - ttmTaxesAnalysis;
-                    const ttmDepreciationBreakdown = sumTtmByKeywords(['depreciation'], ['expense']);
-                    const ttmAmortizationBreakdown = sumTtmByKeywords(['amortization'], ['expense']);
-                    const ttmDepreciationOnly = ttmDepreciationBreakdown > 0 ? ttmDepreciationBreakdown : ttmDepreciation;
-                    const ttmAmortizationOnly = ttmAmortizationBreakdown > 0 ? ttmAmortizationBreakdown : 0;
-                    const ttmEbitdaAnalysis = ttmNetIncomeAfterTax + ttmInterest + ttmTaxesAnalysis + ttmDepreciationOnly + ttmAmortizationOnly;
-
-                    const ownerSalaryAdj = Math.abs(sumTtmField('ownerBasePay'));
-                    const ownersDrawAdj = Math.abs(sumTtmField('ownersDraw'));
-                    const ownerSalaryAssigned = ebitdaLineItemTotals.OWNER_COMP?.ownerSalary ?? 0;
-                    const ownersDrawAssigned = ebitdaLineItemTotals.OWNER_COMP?.ownersDraw ?? 0;
-                    const marketReplacementSalaryAssigned = ebitdaLineItemTotals.OWNER_COMP?.marketReplacementSalary ?? 0;
-                    const ownerCompOtherAssigned = ebitdaLineItemTotals.OWNER_COMP?.ownerCompOther ?? 0;
-                    const effectiveOwnerSalaryAdj = ownerSalaryAssigned + Math.abs(sdeManualInputs.ownerSalary ?? 0);
-                    const effectiveOwnersDrawAdj = ownersDrawAssigned + Math.abs(sdeManualInputs.ownersDraw ?? 0);
-                    const effectiveMarketReplacementSalary = marketReplacementSalaryAssigned + Math.abs(sdeManualInputs.marketReplacementSalary ?? 0);
-                    const effectiveOwnerCompOther = ownerCompOtherAssigned + (sdeManualInputs.ownerCompOther ?? 0);
-                    const coreSellerAdjustment = effectiveOwnerSalaryAdj + effectiveOwnersDrawAdj - effectiveMarketReplacementSalary + effectiveOwnerCompOther;
-
-                    const legalSettlements = sumTtmByKeywords(['legalsettlement', 'settlement'], ['expense']);
-                    const majorRepairs = sumTtmByKeywords(['majorrepair', 'majorrepairs'], ['expense']);
-                    const consultingExpense = sumTtmByKeywords(['consulting'], ['expense']);
-                    const erpInstall = sumTtmByKeywords(['erpinstall', 'erpimplementation'], ['expense']);
-                    const relocation = sumTtmByKeywords(['relocation', 'movingexpense'], ['expense']);
-                    const covidCosts = sumTtmByKeywords(['covid'], ['expense']);
-                    const effectiveLegalSettlements = (ebitdaLineItemTotals.NON_RECURRING?.legalSettlements ?? 0) + (sdeManualInputs.legalSettlements ?? legalSettlements);
-                    const effectiveMajorRepairs = (ebitdaLineItemTotals.NON_RECURRING?.majorRepairs ?? 0) + (sdeManualInputs.majorRepairs ?? majorRepairs);
-                    const effectiveConsulting = (ebitdaLineItemTotals.NON_RECURRING?.consulting ?? 0) + (sdeManualInputs.consulting ?? consultingExpense);
-                    const effectiveErpInstall = (ebitdaLineItemTotals.NON_RECURRING?.erpInstall ?? 0) + (sdeManualInputs.erpInstall ?? erpInstall);
-                    const effectiveRelocation = (ebitdaLineItemTotals.NON_RECURRING?.relocation ?? 0) + (sdeManualInputs.relocation ?? relocation);
-                    const effectiveNonRecurringOther = (ebitdaLineItemTotals.NON_RECURRING?.nonRecurringOther ?? 0) + (sdeManualInputs.nonRecurringOther ?? 0);
-                    const nonRecurringExpenseAdj =
-                      effectiveLegalSettlements +
-                      effectiveMajorRepairs +
-                      effectiveConsulting +
-                      effectiveErpInstall +
-                      effectiveRelocation +
-                      effectiveNonRecurringOther;
-
-                    const personalTravel = sumTtmByKeywords(['personaltravel'], ['expense']);
-                    const familyPayroll = sumTtmByKeywords(['familypayroll'], ['expense']);
-                    const autoLeases = sumTtmByKeywords(['autolease', 'vehiclelease'], ['expense']);
-                    const mealsAndEntertainmentAdj = sumTtmField('mealsEntertainment');
-                    const clubDues = sumTtmByKeywords(['clubdues'], ['expense']);
-                    const effectivePersonalTravel = (ebitdaLineItemTotals.PERSONAL?.personalTravel ?? 0) + (sdeManualInputs.personalTravel ?? personalTravel);
-                    const effectiveFamilyPayroll = (ebitdaLineItemTotals.PERSONAL?.familyPayroll ?? 0) + (sdeManualInputs.familyPayroll ?? familyPayroll);
-                    const effectiveAutoLeases = (ebitdaLineItemTotals.PERSONAL?.autoLeases ?? 0) + (sdeManualInputs.autoLeases ?? autoLeases);
-                    const effectiveMealsEntertainment = (ebitdaLineItemTotals.PERSONAL?.mealsEntertainment ?? 0) + (sdeManualInputs.mealsEntertainment ?? mealsAndEntertainmentAdj);
-                    const effectiveClubDues = (ebitdaLineItemTotals.PERSONAL?.clubDues ?? 0) + (sdeManualInputs.clubDues ?? clubDues);
-                    const effectiveRentToMarket = (ebitdaLineItemTotals.PERSONAL?.rentToMarket ?? 0) + (sdeManualInputs.rentToMarket ?? 0);
-                    const effectivePersonalOther = (ebitdaLineItemTotals.PERSONAL?.personalOther ?? 0) + (sdeManualInputs.personalOther ?? 0);
-                    const personalDiscretionaryAdj =
-                      effectivePersonalTravel +
-                      effectiveFamilyPayroll +
-                      effectiveAutoLeases +
-                      effectiveMealsEntertainment +
-                      effectiveClubDues +
-                      effectiveRentToMarket +
-                      effectivePersonalOther;
-
-                    const assetSales = sumTtmByKeywords(['assetsale', 'gainonsale'], ['revenue']);
-                    const insuranceProceeds = sumTtmByKeywords(['insuranceproceed'], ['revenue']);
-                    const oneTimeContract = sumTtmByKeywords(['onetimecontract'], ['revenue']);
-                    const effectiveAssetSales = (ebitdaLineItemTotals.ONE_TIME_REVENUE?.assetSales ?? 0) + (sdeManualInputs.assetSales ?? assetSales);
-                    const effectiveInsuranceProceeds = (ebitdaLineItemTotals.ONE_TIME_REVENUE?.insuranceProceeds ?? 0) + (sdeManualInputs.insuranceProceeds ?? insuranceProceeds);
-                    const effectiveOneTimeContract = (ebitdaLineItemTotals.ONE_TIME_REVENUE?.oneTimeContract ?? 0) + (sdeManualInputs.oneTimeContract ?? oneTimeContract);
-                    const effectiveOneTimeRevenueOther = (ebitdaLineItemTotals.ONE_TIME_REVENUE?.oneTimeRevenueOther ?? 0) + (sdeManualInputs.oneTimeRevenueOther ?? 0);
-                    const oneTimeRevenueAdj = effectiveAssetSales + effectiveInsuranceProceeds + effectiveOneTimeContract + effectiveOneTimeRevenueOther;
-
-                    const qoeOwnerSalaryAdjustment = coreSellerAdjustment;
-                    const qoePersonalAutoLease = personalDiscretionaryAdj;
-                    const qoeOneTimeExpenses = nonRecurringExpenseAdj;
-                    const qoeOneTimeRevenue = -oneTimeRevenueAdj;
-                    const qoeTotalAdjustments = qoeOwnerSalaryAdjustment + qoePersonalAutoLease + qoeOneTimeExpenses + qoeOneTimeRevenue;
-                    const qualityOfEarnings = ttmEbitdaAnalysis + qoeTotalAdjustments;
-
-                    const sdeAnalysisTotals = {
-                      ttmNetIncomeAfterTax,
-                      ttmInterest,
-                      ttmTaxesAnalysis,
-                      ttmDepreciationOnly,
-                      ttmAmortizationOnly,
-                      ttmEbitdaAnalysis,
-                      ownerSalaryAdj: effectiveOwnerSalaryAdj,
-                      ownersDrawAdj: effectiveOwnersDrawAdj,
-                      marketReplacementSalary: effectiveMarketReplacementSalary,
-                      coreSellerAdjustment,
-                      personalDiscretionaryAdj,
-                      nonRecurringExpenseAdj,
-                      oneTimeRevenueAdj,
-                      qoeOwnerSalaryAdjustment,
-                      qoePersonalAutoLease,
-                      qoeOneTimeExpenses,
-                      qoeOneTimeRevenue,
-                      qoeTotalAdjustments,
-                      qualityOfEarnings,
-                    };
-
-                    const response = await fetch('/api/valuation-settings', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({
-                        companyId: selectedCompanyId,
-                        sdeMultiplier,
-                        ebitdaMultiplier,
-                        dcfDiscountRate,
-                        dcfTerminalGrowth,
-                        sdeManualInputs,
-                        sdeAnalysisTotals,
-                      })
-                    });
-                    const result = await response.json();
-                    console.log('?? Save response:', result);
-                    if (response.ok) {
-                      setSdeAnalysisTotalsState(sdeAnalysisTotals);
-                      setSdeIncomeStatementRefreshKey((key) => key + 1);
-                      setValuationSaveStatus('saved');
-                      setTimeout(() => setValuationSaveStatus('idle'), 3000);
-                    } else {
-                      console.error('? Failed to save valuation settings:', result);
-                      setValuationSaveStatus('error');
-                      setTimeout(() => setValuationSaveStatus('idle'), 3000);
-                    }
-                  } catch (error) {
-                    console.error('? Error saving valuation settings:', error);
-                    setValuationSaveStatus('error');
-                    setTimeout(() => setValuationSaveStatus('idle'), 3000);
-                  }
-                }}
-                disabled={valuationSaveStatus === 'saving'}
-                style={{
-                  display:
-                    valuationMethodTab === 'sde' &&
-                    (sdeModuleTab === 'ebitda-adjustments' ||
-                      (currentView === 'quality-of-earnings' && sdeModuleTab === 'engagement-tracker'))
-                      ? 'none'
-                      : undefined,
-                  padding: '8px 14px',
-                  background:
-                    valuationSaveStatus === 'saved'
-                      ? '#ecfdf3'
-                      : valuationSaveStatus === 'error'
-                        ? '#fef2f2'
-                        : valuationSaveStatus === 'saving'
-                          ? '#f8fafc'
-                          : '#1f70c1',
-                  color:
-                    valuationSaveStatus === 'saved'
-                      ? '#166534'
-                      : valuationSaveStatus === 'error'
-                        ? '#991b1b'
-                        : valuationSaveStatus === 'saving'
-                          ? '#64748b'
-                          : 'white',
-                  border:
-                    valuationSaveStatus === 'saved'
-                      ? '1px solid #86efac'
-                      : valuationSaveStatus === 'error'
-                        ? '1px solid #fecaca'
-                        : valuationSaveStatus === 'saving'
-                          ? '1px solid #cbd5e1'
-                          : '1px solid #1f70c1',
-                  borderRadius: '6px',
-                  fontSize: '13px',
-                  fontWeight: '600',
-                  cursor: valuationSaveStatus === 'saving' ? 'not-allowed' : 'pointer',
-                  whiteSpace: 'nowrap',
-                  transition: 'all 0.2s ease'
-                }}
-              >
-                {valuationSaveStatus === 'saving' ? 'Saving...' : valuationSaveStatus === 'saved' ? 'Saved' : valuationSaveStatus === 'error' ? 'Retry Save' : 'Save Changes'}
-              </button>
-              )}
+        <div
+          style={
+            valuationMethodTab === 'sde' || (currentView === 'valuation' && valuationMethodTab === 'business-overview')
+              ? VALUATION_PAGE_CONTAINER_STYLE.wide
+              : VALUATION_PAGE_CONTAINER_STYLE.standard
+          }
+        >
+          {currentView === 'valuation' && (valuationMethodTab === 'sde' || valuationMethodTab === 'business-overview') ? (
+            renderValuationSdeTabRow(true)
+          ) : !(currentView === 'quality-of-earnings' && valuationMethodTab === 'sde') && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+              <h1 style={{ fontSize: '32px', fontWeight: '700', color: '#1F70C1', margin: 0 }}>
+                {valuationMethodTab === 'ebitda' ? 'EBITDA Valuation' : valuationMethodTab === 'dcf' ? 'DCF Valuation' : 'Business Overview / Market Position'}
+              </h1>
+              {valuationMethodTab !== 'business-overview' && renderValuationSaveButton()}
             </div>
-          </div>
+          )}
           
           {valuationMethodTab === 'business-overview' ? (
             <div style={{ display: 'grid', gap: '16px' }}>
@@ -25133,44 +25212,6 @@ function FinancialScorePage() {
                   </div>
                 ) : (
                 <>
-                {currentView === 'valuation' && (
-                <div style={{ background: 'white', borderRadius: '10px', padding: '12px', marginBottom: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)' }}>
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', borderBottom: '2px solid #e2e8f0' }}>
-                    {[
-                      { id: 'recommendations' as const, label: 'Executive Summary' },
-                      { id: 'ebitda-adjustments' as const, label: 'Recasted EBITDA' },
-                      { id: 'income-statement' as const, label: 'Income Statement' },
-                      { id: 'revenue-quality' as const, label: 'Revenue Quality' },
-                      { id: 'customer-quality' as const, label: 'Customer Quality' },
-                      { id: 'working-capital' as const, label: 'Working Capital' },
-                      { id: 'cash-flow-quality' as const, label: 'Cash Flow Quality' },
-                      { id: 'balance-sheet-quality' as const, label: 'Balance Sheet Quality' },
-                    ].map((tab) => (
-                      <button
-                        key={tab.id}
-                        onClick={() => setSdeModuleTab(tab.id)}
-                        style={{
-                          padding: '8px 12px',
-                          border: 'none',
-                          borderBottom: sdeModuleTab === tab.id ? '3px solid #2751d0' : '3px solid transparent',
-                          fontSize: '12px',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                          background: 'none',
-                          color: sdeModuleTab === tab.id ? '#2751d0' : '#64748b'
-                        }}
-                      >
-                        {tab.label}
-                      </button>
-                    ))}
-                  </div>
-                  {sdeModuleTab !== 'balance-sheet-quality' && (
-                    <div style={{ fontSize: '12px', color: '#64748b', marginTop: '10px' }}>
-                      Data source: Company financial data ({latestFinancialSource || 'connected source'}) | Scoring mode: Financial-data baseline
-                    </div>
-                  )}
-                </div>
-                )}
                 {sdeModuleTab === 'ebitda-adjustments' && (
                 <>
                 <EbitdaAdjustmentsProvider
@@ -25810,6 +25851,9 @@ function FinancialScorePage() {
                 )}
                 {sdeModuleTab === 'credit-card-review' && (
                   <CreditCardReviewWorkspace key={selectedCompanyId || 'none'} companyId={selectedCompanyId || null} />
+                )}
+                {sdeModuleTab === VALUATION_BANK_STATEMENTS_TAB && currentView === 'valuation' && isValuationBankStatementsTabEnabled && (
+                  <ValuationBankStatementsWorkspace key={selectedCompanyId || 'none'} companyId={selectedCompanyId || null} />
                 )}
                 {sdeModuleTab === 'income-statement' && (
                   <SdeAdjustedIncomeStatement

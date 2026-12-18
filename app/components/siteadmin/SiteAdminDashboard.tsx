@@ -3,6 +3,7 @@
 
 import React from 'react';
 import { formatEstDateLabel, formatEstDateTime } from '@/lib/time/eastern';
+import { getValuationBankStatementsSettings } from '@/lib/valuation/bank-statements';
 import OperationalDataCoveragePanel from './OperationalDataCoveragePanel';
 import OperationalDateRangeSync from './OperationalDateRangeSync';
 import { US_STATES } from '@/app/constants';
@@ -449,6 +450,7 @@ export default function SiteAdminDashboard(props: any) {
   >({});
   const [savingAiUsagePricingCompanyId, setSavingAiUsagePricingCompanyId] = React.useState<string | null>(null);
   const [savingValuationCompanyId, setSavingValuationCompanyId] = React.useState<string | null>(null);
+  const [savingValuationBankStatementsCompanyId, setSavingValuationBankStatementsCompanyId] = React.useState<string | null>(null);
   const [savingDigitalPresenceCompanyId, setSavingDigitalPresenceCompanyId] = React.useState<string | null>(null);
   const [runningFinancialImportByCompany, setRunningFinancialImportByCompany] = React.useState<Record<string, boolean>>({});
   const [financialImportProgressByCompany, setFinancialImportProgressByCompany] = React.useState<Record<string, string>>({});
@@ -2529,6 +2531,47 @@ export default function SiteAdminDashboard(props: any) {
     }
   };
 
+  const getValuationBankStatementsEnabledByAdmin = (company: any) =>
+    getValuationBankStatementsSettings(company?.userDefinedAllocations).bankStatementsEnabled;
+
+  const saveValuationBankStatementsEnabledByAdmin = async (companyId: string, enabled: boolean) => {
+    setSavingValuationBankStatementsCompanyId(companyId);
+    try {
+      const response = await fetch('/api/companies', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: companyId,
+          valuationBankStatementsEnabledByAdmin: enabled,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        const message = data?.message || data?.error || 'Failed to update Bank Statements setting';
+        if (response.status === 401) {
+          alert(message);
+          if (typeof window !== 'undefined') {
+            window.location.href = '/?sessionExpired=1';
+          }
+          return;
+        }
+        throw new Error(message);
+      }
+
+      setCompanies((prev: any[]) =>
+        Array.isArray(prev)
+          ? prev.map((c: any) => (c.id === companyId ? { ...c, ...(data?.company || {}) } : c))
+          : prev
+      );
+
+      alert(enabled ? 'Valuation Bank Statements enabled for this company.' : 'Valuation Bank Statements disabled for this company.');
+    } catch (error: any) {
+      alert(error?.message || 'Failed to update Bank Statements setting');
+    } finally {
+      setSavingValuationBankStatementsCompanyId(null);
+    }
+  };
+
   const getDigitalPresenceEnabledByAdmin = (company: any) => {
     const uda =
       company?.userDefinedAllocations &&
@@ -2670,6 +2713,21 @@ export default function SiteAdminDashboard(props: any) {
       onToggle: () => saveValuationEnabledByAdmin(company.id, !getValuationEnabledByAdmin(company)),
     });
 
+  /** Sub-feature of Valuation: shown indented under the Valuation card, and only while Valuation is on. */
+  const renderValuationBankStatementsCard = (company: any, headingTag: 'h4' | 'h6' = 'h6') =>
+    getValuationEnabledByAdmin(company) ? (
+      <div style={{ marginLeft: '24px' }}>
+        {renderAdminToggleCard({
+          label: 'Bank Statements',
+          headingTag,
+          colors: { background: '#f5f3ff', border: '#ddd6fe', heading: '#5b21b6' },
+          enabled: getValuationBankStatementsEnabledByAdmin(company),
+          saving: savingValuationBankStatementsCompanyId === company.id,
+          onToggle: () => saveValuationBankStatementsEnabledByAdmin(company.id, !getValuationBankStatementsEnabledByAdmin(company)),
+        })}
+      </div>
+    ) : null;
+
   const renderServicePricingCards = (company: any, headingTag: 'h4' | 'h6' = 'h6') => (
     <>
       {renderServiceAccessCard(company, 'dailyAlerts', 'Daily Alerts', { background: '#fff7ed', border: '#fed7aa', heading: '#c2410c' })}
@@ -2677,6 +2735,7 @@ export default function SiteAdminDashboard(props: any) {
       {renderServiceAccessCard(company, 'askCorelytics', 'Ask Corelytics', { background: '#eff6ff', border: '#bfdbfe', heading: '#1d4ed8' })}
       {renderCorelyticsInsightsCard(company, headingTag)}
       {renderValuationAccessCard(company, headingTag)}
+      {renderValuationBankStatementsCard(company, headingTag)}
       {renderDataRoomAccessCard(company, headingTag)}
       {renderServiceAccessCard(company, 'reportPackages', 'Report Packages', { background: '#f8fafc', border: '#cbd5e1', heading: '#334155' })}
       {renderServiceAccessCard(company, 'expertAnalysis', 'Expert Analysis', { background: '#fff7ed', border: '#fed7aa', heading: '#c2410c' })}

@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { upload } from '@vercel/blob/client';
 import {
   DATAROOM_BANK_STATEMENTS_FOLDER_ID,
+  DATAROOM_CREDIT_CARD_STATEMENTS_FOLDER_ID,
   DATAROOM_MAX_FILE_SIZE_BYTES,
   DATAROOM_MAX_SPREADSHEET_FILE_SIZE_BYTES,
 } from '@/lib/dataroom/constants';
@@ -11,7 +12,9 @@ import { isTransactionFileName } from '@/lib/bank-statements/providers';
 
 type FileProgress = { key: string; name: string; status: 'uploading' | 'done' | 'failed'; message?: string };
 
-async function uploadStatement(companyId: string, file: File, privateStorage: boolean) {
+type StatementFolder = 'bank' | 'credit-card';
+
+async function uploadStatement(companyId: string, file: File, privateStorage: boolean, folderId: string) {
   const blob = await upload(file.name, file, {
     access: privateStorage ? 'private' : 'public',
     handleUploadUrl: privateStorage ? '/api/dataroom/upload-private' : '/api/dataroom/upload',
@@ -25,7 +28,7 @@ async function uploadStatement(companyId: string, file: File, privateStorage: bo
       category: 'OTHER',
       originalFileName: file.name,
       blob,
-      folderId: DATAROOM_BANK_STATEMENTS_FOLDER_ID,
+      folderId,
     }),
   });
   const json = await res.json().catch(() => ({}));
@@ -42,16 +45,23 @@ async function uploadStatement(companyId: string, file: File, privateStorage: bo
   }
 }
 
-/** Drag-and-drop statement uploader; files land in the Data Room Bank Statements folder. */
+/**
+ * Drag-and-drop statement uploader; files land in the Data Room Bank Statements folder, or the Credit Card
+ * Statements folder (PDFs only, since card transaction files come from Plaid).
+ */
 export default function BankStatementUploader({
   companyId,
   privateStorage,
   onUploaded,
+  folder = 'bank',
 }: {
   companyId: string;
   privateStorage: boolean;
   onUploaded: () => void;
+  folder?: StatementFolder;
 }) {
+  const isCard = folder === 'credit-card';
+  const folderId = isCard ? DATAROOM_CREDIT_CARD_STATEMENTS_FOLDER_ID : DATAROOM_BANK_STATEMENTS_FOLDER_ID;
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [progress, setProgress] = useState<FileProgress[]>([]);
@@ -68,9 +78,12 @@ export default function BankStatementUploader({
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
       const key = items[i].key;
-      const isExport = isTransactionFileName(file.name);
+      const isExport = !isCard && isTransactionFileName(file.name);
       if (!isExport && !file.name.toLowerCase().endsWith('.pdf')) {
-        setStatus(key, { status: 'failed', message: 'Upload statement PDFs or transaction files (CSV, XLSX, XLS).' });
+        setStatus(key, {
+          status: 'failed',
+          message: isCard ? 'Upload card statement PDFs.' : 'Upload statement PDFs or transaction files (CSV, XLSX, XLS).',
+        });
         continue;
       }
       if (file.size > (isExport ? DATAROOM_MAX_SPREADSHEET_FILE_SIZE_BYTES : DATAROOM_MAX_FILE_SIZE_BYTES)) {
@@ -78,7 +91,7 @@ export default function BankStatementUploader({
         continue;
       }
       try {
-        await uploadStatement(companyId, file, privateStorage);
+        await uploadStatement(companyId, file, privateStorage, folderId);
         setStatus(key, { status: 'done', message: isExport ? 'Awaiting review by the Corelytics team.' : undefined });
       } catch (e) {
         setStatus(key, { status: 'failed', message: e instanceof Error ? e.message : String(e) });
@@ -112,11 +125,12 @@ export default function BankStatementUploader({
         }}
       >
         <div style={{ fontWeight: 600, color: '#1e293b', marginBottom: '4px' }}>
-          {busy ? 'Uploading…' : 'Drag statement PDFs or transaction files here'}
+          {busy ? 'Uploading…' : isCard ? 'Drag card statement PDFs here' : 'Drag statement PDFs or transaction files here'}
         </div>
         <div style={{ marginBottom: '10px' }}>
-          One PDF per account per month, or a CSV / Excel transaction export with date, description, and amount columns. Files go to the
-          Data Room Bank Statements folder.
+          {isCard
+            ? 'One PDF per card per month. Files go to the Data Room Credit Card Statements folder.'
+            : 'One PDF per account per month, or a CSV / Excel transaction export with date, description, and amount columns. Files go to the Data Room Bank Statements folder.'}
         </div>
         <button
           type="button"
@@ -139,7 +153,7 @@ export default function BankStatementUploader({
         <input
           ref={inputRef}
           type="file"
-          accept="application/pdf,.pdf,.csv,.xlsx,.xls"
+          accept={isCard ? 'application/pdf,.pdf' : 'application/pdf,.pdf,.csv,.xlsx,.xls'}
           multiple
           style={{ display: 'none' }}
           onChange={(e) => void handleFiles(e.target.files)}

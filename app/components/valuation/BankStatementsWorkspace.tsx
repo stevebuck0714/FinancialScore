@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatEstDateTime } from '@/lib/time/eastern';
 import { BANK_STATEMENT_SOURCE_LABELS } from '@/lib/bank-statements/providers';
 import type { BankStatementDocumentView, BankStatementsState, CoverageStatus } from '@/lib/bank-statements/service';
+import BankConnectCard from '../bank-statements/BankConnectCard';
 import BankStatementUploader from '../bank-statements/BankStatementUploader';
 import ExportReviewPanel from '../bank-statements/ExportReviewPanel';
 import { useBankConnect } from '../bank-statements/useBankConnect';
@@ -139,7 +140,6 @@ export default function BankStatementsWorkspace({
 
   const { summary } = data;
   const newestFirstMonths = [...data.months].reverse();
-  const canConnect = data.dataRoomReady && data.canUpload;
   const unplaced = data.documents.filter((d) => d.unplacedReason);
   const REVIEW_ORDER: Record<string, number> = { PENDING: 0, REJECTED: 1, ACCEPTED: 2 };
   const exportFiles = data.documents
@@ -207,49 +207,7 @@ export default function BankStatementsWorkspace({
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '12px' }}>
-        <div style={cardStyle}>
-          <div style={{ fontSize: '14px', fontWeight: 600, color: '#1e293b' }}>Connect a Bank</div>
-          <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px', marginBottom: '10px' }}>
-            The client signs in to their bank in the provider&apos;s secure window. We never see bank credentials, and the connection is
-            removed as soon as the statements are pulled.
-          </div>
-          <div style={{ display: 'grid', gap: '8px' }}>
-            {data.providers.map((p) => (
-              <div key={p.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
-                <div style={{ fontSize: '12px', color: '#334155' }}>
-                  <div style={{ fontWeight: 600 }}>{p.label}</div>
-                  <div style={{ fontSize: '11px', color: '#64748b' }}>{p.coverage}</div>
-                </div>
-                <button
-                  style={{ ...buttonStyle('primary', !p.available || !canConnect || Boolean(bank.busyProvider)), whiteSpace: 'nowrap' }}
-                  disabled={!p.available || !canConnect || Boolean(bank.busyProvider)}
-                  title={p.available ? undefined : 'Available after this connector is set up'}
-                  onClick={() => void bank.connect(p.id)}
-                >
-                  {bank.busyProvider === p.id ? 'Connecting…' : `Connect with ${p.label}`}
-                </button>
-              </div>
-            ))}
-          </div>
-          {bank.status && (
-            <div
-              style={{
-                marginTop: '10px',
-                fontSize: '12px',
-                color: bank.status.tone === 'error' ? '#b91c1c' : bank.status.tone === 'success' ? '#047857' : '#475569',
-              }}
-            >
-              {bank.status.message}
-            </div>
-          )}
-          {!canConnect && (
-            <div style={{ marginTop: '10px', fontSize: '12px', color: '#b45309' }}>
-              {!data.dataRoomReady
-                ? 'Enable the Data Room for this company before connecting a bank.'
-                : 'You do not have upload access to the Bank Statements folder.'}
-            </div>
-          )}
-        </div>
+        <BankConnectCard providers={data.providers} dataRoomReady={data.dataRoomReady} canUpload={data.canUpload} bank={bank} />
 
         <div style={cardStyle}>
           <div style={{ fontSize: '14px', fontWeight: 600, color: '#1e293b' }}>Upload Statements</div>
