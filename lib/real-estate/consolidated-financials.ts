@@ -15,9 +15,11 @@ import {
   CONSOLIDATED_FINANCIALS_SOURCE,
   type ContributedLand,
   type DebtIssuanceTerm,
+  type UnrecordedSlnExpense,
   contributedLand,
   debtIssuanceTerm,
   isConsolidatedReportingCompany,
+  unrecordedSlnExpense,
 } from '@/lib/real-estate/consolidated-reporting-companies';
 
 /**
@@ -48,6 +50,8 @@ import {
  *   otherwise treated as owner-level) carry the lender's balances; in those
  *   months BGAH's escrow-mapped accounts are left out and the difference is a
  *   consolidation adjustment in equity, outside `unreconciled`.
+ * - Expenses SLN paid from its cash but left off its income statement (configured
+ *   per company) are expensed in the month paid as a consolidation adjustment.
  */
 
 type Line = {
@@ -178,6 +182,7 @@ const ADJUSTMENT = {
   insurance: 'GAAP adjustment: insurance spread evenly over the year',
 };
 const ESCROW_ADJUSTMENT = 'Consolidation adjustment: escrows restated to SLN lender balances';
+const unrecordedExpenseLabel = (description: string) => `Consolidation adjustment: ${description} not on SLN's income statement`;
 
 const normalizeType = (type: string) => String(type || '').toLowerCase().replace(/[^a-z]/g, '');
 const normalizeKey = (value: unknown) => String(value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -392,6 +397,7 @@ export function buildConsolidatedMonthlyRows(input: {
   drawTotals?: DrawTotals | null;
   draws?: ConstructionDraw[];
   debtIssuance?: DebtIssuanceTerm | null;
+  unrecordedSlnExpense?: UnrecordedSlnExpense | null;
 }) {
   const allLines = [...input.slnLines, ...input.bgahLines];
   if (!allLines.length) {
@@ -786,6 +792,8 @@ export function buildConsolidatedMonthlyRows(input: {
   let cumulativeDepreciation = 0;
   let cumulativeLoanFeeAmortization = 0;
   let cumulativeInterestAccrual = 0;
+  let cumulativeUnrecordedExpense = 0;
+  const unrecordedExpenseByMonth = new Map<string, number>();
   let previousBase = 0;
   let lastQuickBooksBase = 0;
   let lastBaseMonth: string | null = null;
@@ -834,6 +842,14 @@ export function buildConsolidatedMonthlyRows(input: {
     const accrual = interestAccrual.get(month) || 0;
     if (accrual) post('CONSOLIDATION', month, 'interestExpense', accrual, ADJUSTMENT.accruedInterest);
     cumulativeInterestAccrual += accrual;
+
+    const unrecorded = input.unrecordedSlnExpense;
+    const unrecordedAmount = unrecorded ? Number(unrecorded.byMonth[month] || 0) : 0;
+    if (unrecorded && unrecordedAmount) {
+      post('CONSOLIDATION', month, unrecorded.field, unrecordedAmount, unrecordedExpenseLabel(unrecorded.description));
+      unrecordedExpenseByMonth.set(month, unrecordedAmount);
+    }
+    cumulativeUnrecordedExpense += unrecordedAmount;
 
     lastQuickBooksBase = timedBase.get(month) || 0;
     lastBaseMonth = baseMonthFor.get(month) || null;
@@ -963,7 +979,7 @@ export function buildConsolidatedMonthlyRows(input: {
     if (cover.slnActivity || cover.slnBalance) entities.push('SLN');
     if (cover.bgah) entities.push('BGAH');
     const adjustmentRetained = quickBooksAccumulatedRemoved + cumulativeCapitalizedInterest - quickBooksCapitalizedRemoved - cumulativeDepreciation + loanFeeRetained
-      - cumulativeInterestAccrual + spreadRetained;
+      - cumulativeInterestAccrual + spreadRetained - cumulativeUnrecordedExpense;
     const escrowRestatement = cover.bgah ? (slnEscrowAdded.get(month) || 0) - (bgahEscrowReplaced.get(month) || 0) : 0;
     const expectedRetained = (bgahEquityResidual.get(month) || 0) + cumulativeSlnNet + timing + adjustmentRetained + (slnEquity.get(month) || 0) + escrowRestatement;
     const retainedLine = consolidationLine('Cumulative Earnings (Deficit)', 'Equity');
@@ -976,7 +992,7 @@ export function buildConsolidatedMonthlyRows(input: {
       const parts = [
         -(bgahIntercompany.get(month) || 0),
         slnTransfersNow,
-        slnEquityNow - slnTransfersNow + cumulativePrincipal + cumulativeCapital - cumulativeSlnNet,
+        slnEquityNow - slnTransfersNow + cumulativePrincipal + cumulativeCapital - cumulativeSlnNet + cumulativeUnrecordedExpense,
         -(slnOwnerLevel.get(month) || 0),
         (slnNetAssets.get(month) || 0) - slnEquityNow,
         bgahImbalance.get(month) || 0,
@@ -1038,6 +1054,9 @@ export function buildConsolidatedMonthlyRows(input: {
         return Math.abs(amount) >= 0.005 ? [[month, amount] as const] : [];
       })),
     },
+    unrecordedExpense: input.unrecordedSlnExpense && unrecordedExpenseByMonth.size
+      ? { ...input.unrecordedSlnExpense, amounts: unrecordedExpenseByMonth }
+      : null,
     intercompany: {
       parts: intercompanyParts,
       bgahAccounts: [...intercompanyAccounts].sort(),
@@ -1107,6 +1126,7 @@ function buildNotes(facts: {
     bgahReplaced: Map<string, number>;
     restatement: Map<string, number>;
   };
+  unrecordedExpense: (UnrecordedSlnExpense & { amounts: Map<string, number> }) | null;
   intercompany: {
     parts: Array<{ month: string; unreconciled: number; parts: number[] }>;
     bgahAccounts: string[];
@@ -1332,6 +1352,21 @@ function buildNotes(facts: {
     });
   }
 
+  const { unrecordedExpense } = facts;
+  if (unrecordedExpense) {
+    const total = [...unrecordedExpense.amounts.values()].reduce((sum, amount) => sum + amount, 0);
+    const label = unrecordedExpenseLabel(unrecordedExpense.description);
+    notes.push({
+      key: 'unrecorded-sln-expense',
+      title: `${unrecordedExpense.description.charAt(0).toUpperCase()}${unrecordedExpense.description.slice(1)}`,
+      paragraphs: [
+        `SLN paid ${usd(total)} of ${unrecordedExpense.description} from its cash without recording them on its income statement. SLN's cash and Partners' Equity already reflect the payments, so the combined statements expense them in the month paid, shown as "${label}". This reduces combined earnings and the intercompany difference by the same amount; the balance sheet is unchanged.`,
+        `Amounts are the ${unrecordedExpense.source}.`,
+      ],
+      byYear: [{ label, values: byYear(unrecordedExpense.amounts) }],
+    });
+  }
+
   const { intercompany } = facts;
   if (intercompany.parts.some((entry) => Math.abs(entry.unreconciled) >= 0.5)) {
     const ownerLevelMonths = [...new Set([...intercompany.slnOwnerLevelAccounts.values()].flatMap((byMonth) => [...byMonth.keys()]))].sort();
@@ -1434,6 +1469,7 @@ export async function loadConsolidationInput(companyId: string) {
     },
     draws: drawRows.map((draw) => ({ sequence: Number(draw.sequence), drawDate: draw.drawDate, funded: Number(draw.funded || 0) })),
     debtIssuance: debtIssuanceTerm(companyId),
+    unrecordedSlnExpense: unrecordedSlnExpense(companyId),
   };
 }
 
