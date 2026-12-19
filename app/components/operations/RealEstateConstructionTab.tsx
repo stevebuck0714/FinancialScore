@@ -79,7 +79,7 @@ export default function RealEstateConstructionTab({ selectedCompanyId, operation
     ['draws', 'Draw History', 'constructionDrawHistory'],
     ['sources-uses', 'Sources & Uses', 'constructionSourcesUses'],
     ['fixed-assets', 'Fixed Asset Register', 'fixedAssetRegister'],
-    ['depreciation', 'Depreciation Schedule', 'fixedAssetRegister'],
+    ['depreciation', 'Depreciation Schedule', 'fixedAssetDepreciationSchedule'],
     ['loan', 'Loan Schedule', 'constructionDebtSchedule'],
   ] as Array<[View, string, string]>).filter(([, , key]) => reportEnabled(key));
   const { sortRows, sortableHeader } = useTableSort(th);

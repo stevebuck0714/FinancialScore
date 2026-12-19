@@ -77,6 +77,7 @@ import {
 } from '@/lib/operations/operational-hub-overlay';
 import {
   getAssignedCompanyCatalogReports,
+  getCompanyCodeTabs,
   getCompanyReportTemplate,
   isAtlanticPrecisionCompany,
   isCogentScientificCompany,
@@ -1828,16 +1829,12 @@ export default function OperationsTab({
     .map((moduleKey) => resolveModuleKey(moduleKey))
     .filter((moduleKey) => moduleKey && !['dashboard', 'forecast'].includes(moduleKey));
   const moduleSource: 'layout-config' | 'sector-default' = layoutModules.length > 0 ? 'layout-config' : 'sector-default';
-  // Layout configurations predate the real-estate financial modules. Keep
-  // company-specific layout ordering, but do not let an older saved layout
-  // remove these sector-standard modules from the Operations header.
-  const requiredSectorModules =
-    String(industrySectorCategory || '').trim() === '53'
-      ? ['property_financials', 'investor_ledger', 'entity_financials', 'construction_assets']
-      : [];
+  // Layout configurations predate tabs built for a company. Keep the saved
+  // ordering, but do not let an older layout remove those tabs.
+  const companyCodeTabKeys = getCompanyCodeTabs(selectedCompanyId, companyName).map((tab) => tab.key);
   const resolvedModulesBase = Array.from(new Set([
     ...(moduleSource === 'layout-config' ? layoutModules : sectorModules),
-    ...requiredSectorModules,
+    ...companyCodeTabKeys,
   ]));
   const resolvedModulesWithVendors =
     ['32', '42'].includes(String(industrySectorCategory || '').trim()) && !resolvedModulesBase.includes('vendors')

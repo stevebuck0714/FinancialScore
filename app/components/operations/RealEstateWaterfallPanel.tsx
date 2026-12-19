@@ -249,7 +249,7 @@ export default function RealEstateWaterfallPanel({ companyId, investors, entries
   return <>
     {showWaterfall && <div style={{ ...card, display: 'grid', gap: 14 }}>
       <div>
-        <h3 style={{ margin: 0 }}>Distribution waterfall</h3>
+        <h3 style={{ margin: 0 }}>Distribution Waterfall</h3>
         <p style={{ margin: '6px 0 0', color: '#64748b', fontSize: 13 }}>
           Operating Agreement §8.1: member loans, then the Land Contributor Preferred Return, then the Even-Up Amount to all other Owners, then the balance by Ownership Percentage. Balances as of {formatDate(asOfDate)} EST.
         </p>

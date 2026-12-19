@@ -36,7 +36,78 @@ export const FIVE_GENERATION_BAKERS_COMPANY_IDS = new Set([
   'cmq6pjenb0001l5049udok08d',
 ]);
 
+export const BENNS_GRANT_COMPANY_IDS = new Set([
+  // Production Benns Grant
+  'cmvzrhzis0000kw08conjfsll',
+]);
+
+export type CompanyCodeTab = { key: string; label: string };
+
+/** Operational Hub tabs built for Benns Grant; no other company has them. */
+export const BENNS_GRANT_TABS: CompanyCodeTab[] = [
+  { key: 'property_financials', label: 'Property Financials' },
+  { key: 'investor_ledger', label: 'Investor Ledger' },
+  { key: 'entity_financials', label: 'Entity Financials' },
+  { key: 'construction_assets', label: 'Construction & Fixed Assets' },
+];
+
+/** Report labels match the report titles on each page. */
+const BENNS_GRANT_REPORTS: Array<{ tabKey: string; group: string; reports: Array<{ key: string; label: string }> }> = [
+  {
+    tabKey: 'property_financials',
+    group: 'Property Financials',
+    reports: [
+      { key: 'propertyFinancialOverview', label: 'Property Operations' },
+      { key: 'propertyIncomeExpenseTrend', label: 'Income and Expenses by Month' },
+      { key: 'propertyAccountDetail', label: 'Account Detail' },
+      { key: 'propertyOccupancyTrend', label: 'Occupancy Trends' },
+      { key: 'propertyCashActivity', label: 'Cash Activity' },
+      { key: 'propertyVendorSpend', label: 'Vendor Spend' },
+      { key: 'propertyOperatingMetrics', label: 'Apartment Operating Metrics' },
+      { key: 'propertyDebtService', label: 'Debt Service' },
+      { key: 'propertySourceReconciliation', label: 'BGAH / SLN Source Reconciliation' },
+    ],
+  },
+  {
+    tabKey: 'investor_ledger',
+    group: 'Investor Ledger',
+    reports: [
+      { key: 'investorCapitalRollforward', label: 'Member Capital Rollforward' },
+      { key: 'investorOwnershipTransfers', label: 'Non-Cash Ownership Transfers' },
+      { key: 'investorQuickBooksActivity', label: 'QuickBooks Member Activity' },
+      { key: 'investorWaterfallPreview', label: 'Distribution Waterfall' },
+      { key: 'investorAnnualCapitalRollforward', label: 'Annual Capital Account Rollforward' },
+      { key: 'investorMemberStatements', label: 'Member Statements' },
+    ],
+  },
+  {
+    tabKey: 'entity_financials',
+    group: 'Entity Financials',
+    reports: [
+      { key: 'entityDetailedIncomeStatement', label: 'Entity Financial Statements' },
+      { key: 'entityBookToTaxReconciliation', label: 'Book-to-Tax Reconciliation' },
+      { key: 'entityBooksIntegrityExceptions', label: 'Books Integrity Exceptions' },
+    ],
+  },
+  {
+    tabKey: 'construction_assets',
+    group: 'Construction & Fixed Assets',
+    reports: [
+      { key: 'constructionDrawHistory', label: 'Draw History' },
+      { key: 'constructionSourcesUses', label: 'Sources & Uses' },
+      { key: 'fixedAssetRegister', label: 'Fixed Asset Register' },
+      { key: 'fixedAssetDepreciationSchedule', label: 'Depreciation Schedule' },
+      { key: 'constructionDebtSchedule', label: 'Loan Schedule' },
+    ],
+  },
+];
+
+export const BENNS_GRANT_REPORT_KEYS = new Set(BENNS_GRANT_REPORTS.flatMap((tab) => tab.reports.map((report) => report.key)));
+
 export const COMPANY_REPORT_CATALOG: CompanyReportTemplate[] = [
+  ...BENNS_GRANT_REPORTS.flatMap((tab) =>
+    tab.reports.map((report) => ({ ...report, tabKey: tab.tabKey, group: tab.group, sectorCategories: ['53'] }))
+  ),
   {
     key: 'customersSalesForecast',
     label: 'Customer Sales Forecast',
@@ -635,6 +706,20 @@ export function isHuntRealEstateCompany(
   return name.includes('hunt real estate');
 }
 
+export function isBennsGrantCompany(
+  companyId?: string | null,
+  companyName?: string | null
+): boolean {
+  if (BENNS_GRANT_COMPANY_IDS.has(String(companyId || '').trim())) return true;
+  const name = String(companyName || '').trim().toLowerCase();
+  return name.includes('benns grant') || name === 'bgah demo';
+}
+
+/** Tabs a company has because they were built for it, listed under This company in Site Admin. */
+export function getCompanyCodeTabs(companyId?: string | null, companyName?: string | null): CompanyCodeTab[] {
+  return isBennsGrantCompany(companyId, companyName) ? BENNS_GRANT_TABS : [];
+}
+
 export function isCtrPayrollServicesCompany(
   companyId?: string | null,
   companyName?: string | null
@@ -707,6 +792,9 @@ function catalogVisibleForCompany(
   if (HUNT_REAL_ESTATE_REPORT_KEYS.has(report.key)) {
     return isHuntRealEstateCompany(args.companyId, args.companyName);
   }
+  if (BENNS_GRANT_REPORT_KEYS.has(report.key)) {
+    return isBennsGrantCompany(args.companyId, args.companyName);
+  }
   if (report.key === 'overviewBureauExecutiveScorecard') {
     return isCtrPayrollServicesCompany(args.companyId, args.companyName);
   }
@@ -726,6 +814,9 @@ function grandfatherAssignedReportKeys(args: {
   const keys: string[] = [];
   if (isHuntRealEstateCompany(args.companyId, args.companyName)) {
     keys.push(...Array.from(HUNT_REAL_ESTATE_REPORT_KEYS));
+  }
+  if (isBennsGrantCompany(args.companyId, args.companyName)) {
+    keys.push(...Array.from(BENNS_GRANT_REPORT_KEYS));
   }
   if (isCtrPayrollServicesCompany(args.companyId, args.companyName)) {
     keys.push('overviewBureauExecutiveScorecard');

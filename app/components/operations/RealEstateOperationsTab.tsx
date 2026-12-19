@@ -114,6 +114,7 @@ export default function RealEstateOperationsTab({ selectedCompanyId, mode, opera
     const range = rangeFor(key);
     return (!range.startDate || date >= range.startDate) && (!range.endDate || date <= range.endDate);
   }, [rangeFor]);
+  const hasSavedRange = (key: string) => Boolean(rangeFor(key).startDate || rangeFor(key).endDate);
   const reportRangeControls = (key: string, showFrequency = true) => {
     const draft = reportRangeDrafts[key] || rangeFor(key);
     const update = (change: Partial<ReportRange>) => setReportRangeDrafts((current) => ({ ...current, [key]: { ...draft, ...change } }));
@@ -275,8 +276,8 @@ export default function RealEstateOperationsTab({ selectedCompanyId, mode, opera
   const latestCashMonth = cashMonths[cashMonths.length - 1];
   const latestCashTrend = cashTrendRows.find((row) => row.month === latestCashMonth);
   const latestCashBalance = useMemo(() => data.operationalMetrics
-    .filter((metric) => metric.metric === 'cash_tracker_ending_balance')
-    .sort((a, b) => String(a.periodEnd).localeCompare(String(b.periodEnd))).at(-1), [data.operationalMetrics]);
+    .filter((metric) => metric.metric === 'cash_tracker_ending_balance' && withinRange('cashActivity', metric.periodEnd))
+    .sort((a, b) => String(a.periodEnd).localeCompare(String(b.periodEnd))).at(-1), [data.operationalMetrics, withinRange]);
   const vendorSpendRows = useMemo(() => Object.values(data.cashActivities
     .filter((activity) => Number(activity.amount) < 0 && activity.counterparty && withinRange('vendorSpend', activity.periodEnd))
     .reduce<Record<string, { vendor: string; spend: number; payments: number; latestDate: string }>>((vendors, activity) => {
@@ -439,8 +440,6 @@ export default function RealEstateOperationsTab({ selectedCompanyId, mode, opera
       if (propertyEntity !== 'ALL' && line.sourceEntity !== propertyEntity) return;
       const type = normalizeAccountType(line.accountType);
       if (allowedTypes && !allowedTypes.includes(type)) return;
-      if (type === 'income' && operationalHubSections?.propertyIncomeDetail === false) return;
-      if (type === 'expense' && operationalHubSections?.propertyExpenseAnalysis === false) return;
       const column = propertyColumnFor(month);
       if (String(line.reportType).toUpperCase() === 'BALANCE' && propertyBalanceMonthByColumn[column] !== month) return;
       const accountCode = line.canonicalAccountCode || line.accountCode;
@@ -453,7 +452,7 @@ export default function RealEstateOperationsTab({ selectedCompanyId, mode, opera
     return [...rows.values()]
       .filter((row) => propertyColumns.some((column) => Math.abs(row.values[column] || 0) >= 0.5))
       .sort((a, b) => a.accountCode.localeCompare(b.accountCode, undefined, { numeric: true }) || a.source.localeCompare(b.source));
-  }, [data.lines, propertyMonths, propertyEntity, propertyTypeFilter, operationalHubSections, propertyColumnFor, propertyColumns, propertyBalanceMonthByColumn, canonicalAccountNames]);
+  }, [data.lines, propertyMonths, propertyEntity, propertyTypeFilter, propertyColumnFor, propertyColumns, propertyBalanceMonthByColumn, canonicalAccountNames]);
   const selectedPropertyRow = selectedPropertyRowKey ? propertyAccountRows.find((row) => `${row.source}|${row.accountType}|${row.accountCode}|${row.accountName}` === selectedPropertyRowKey) || null : null;
 
   const publishConsolidated = async () => {
@@ -542,6 +541,7 @@ export default function RealEstateOperationsTab({ selectedCompanyId, mode, opera
         </div>
         {slnUploadResult && <div style={{ fontSize: 12, color: slnUploadResult.ok ? '#166534' : '#b91c1c' }}>{slnUploadResult.message}</div>}
       </div>}
+      {reportEnabled('entityDetailedIncomeStatement') && <>
       <div style={{ ...card, display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'end' }}>
         <label style={{ display: 'grid', gap: 5, fontSize: 12, fontWeight: 700, color: '#475569' }}>Entity<select value={entityScope} onChange={(event) => {
           const scope = event.target.value as 'SLN' | 'BGAH' | 'COMBINED';
@@ -569,6 +569,7 @@ export default function RealEstateOperationsTab({ selectedCompanyId, mode, opera
         fmt={fmt}
         onChanged={() => setReloadKey((key) => key + 1)}
       />}
+      </>}
       {reportEnabled('entityBookToTaxReconciliation') && <div style={card}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
           <div>
@@ -684,8 +685,8 @@ export default function RealEstateOperationsTab({ selectedCompanyId, mode, opera
         </table>
         {!data.investors.length && <div style={{ padding: 18, color: '#64748b' }}>Import or add the member ledger to populate investor balances.</div>}
       </div>}
-      {reportEnabled('investorCapitalRollforward') && <InvestorOwnershipTransfersPanel investors={data.investors} aliases={data.aliases || []} fmt={fmt} />}
-      {reportEnabled('investorCapitalRollforward') && <QbdInvestorActivityPanel companyId={selectedCompanyId} investors={data.investors} fmt={fmt} />}
+      {reportEnabled('investorOwnershipTransfers') && <InvestorOwnershipTransfersPanel investors={data.investors} aliases={data.aliases || []} fmt={fmt} />}
+      {reportEnabled('investorQuickBooksActivity') && <QbdInvestorActivityPanel companyId={selectedCompanyId} investors={data.investors} fmt={fmt} />}
       <RealEstateWaterfallPanel
         key={`${selectedCompanyId}-${waterfallSettings.stabilizationDate || ''}-${waterfallSettings.preferredReturnRate}`}
         companyId={selectedCompanyId}
@@ -745,7 +746,7 @@ export default function RealEstateOperationsTab({ selectedCompanyId, mode, opera
       const occupancy = slnOverview.occupancy;
       const noiMargin = slnOverview.income[month] ? (Number(slnOverview.noi[month] || 0) / Number(slnOverview.income[month])) * 100 : null;
       return <div style={card}>
-        <h3 style={{ margin: 0 }}>Property operations · {formatMonthLabel(month)}</h3>
+        <h3 style={{ margin: 0 }}>Property Operations · {formatMonthLabel(month)}</h3>
         <p style={{ color: '#64748b', margin: '6px 0 14px', fontSize: 13 }}>SL Nusbaum (SLN) manages the property, so these figures come from SLN&apos;s monthly operating statement as mapped in Data Mapping. {formatMonthLabel(month)} is the latest month SLN has reported. Each change compares with the prior month and the same month a year earlier.</p>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: 12 }}>
           {monthCard('Total income', slnOverview.income)}
@@ -773,18 +774,18 @@ export default function RealEstateOperationsTab({ selectedCompanyId, mode, opera
         </div>
       </div>;
     })() : <div style={{ ...card, color: '#64748b' }}>No SLN operating statements have been loaded.</div>)}
-    {reportEnabled('propertyIncomeExpenseTrend') && <div style={card}><h3 style={{ marginTop: 0 }}>Income and expenses by month</h3>{reportRangeControls('incomeExpenseTrend')}{incomeExpenseRows.length ? <div style={{ height: 280 }}><ResponsiveContainer><BarChart data={incomeExpenseRows}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="month" /><YAxis tickFormatter={(value) => `$${Math.round(value / 1000)}k`} /><Tooltip formatter={(value: number) => fmt(value)} /><Legend /><Bar dataKey="Income" fill="#1e3a8a" /><Bar dataKey="Expenses" fill="#0f766e" /></BarChart></ResponsiveContainer></div> : <p style={{ marginBottom: 0, color: '#64748b' }}>No income or expense activity matches this date range.</p>}</div>}
-    {(reportEnabled('propertyIncomeDetail') || reportEnabled('propertyExpenseAnalysis')) && <>
+    {reportEnabled('propertyIncomeExpenseTrend') && <div style={card}><h3 style={{ marginTop: 0 }}>Income and Expenses by Month</h3>{reportRangeControls('incomeExpenseTrend')}{incomeExpenseRows.length ? <div style={{ height: 280 }}><ResponsiveContainer><BarChart data={incomeExpenseRows}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="month" /><YAxis tickFormatter={(value) => `$${Math.round(value / 1000)}k`} /><Tooltip formatter={(value: number) => fmt(value)} /><Legend /><Bar dataKey="Income" fill="#1e3a8a" /><Bar dataKey="Expenses" fill="#0f766e" /></BarChart></ResponsiveContainer></div> : <p style={{ marginBottom: 0, color: '#64748b' }}>No income or expense activity matches this date range.</p>}</div>}
+    {reportEnabled('propertyAccountDetail') && <>
       <div style={{ ...card, display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'end' }}>
         {reportRangeControls('accountDetail', false)}
         <label style={{ display: 'grid', gap: 5, fontSize: 12, fontWeight: 700, color: '#475569' }}>Entity<select value={propertyEntity} onChange={(event) => setPropertyEntity(event.target.value as 'ALL' | 'SLN' | 'BGAH')} style={{ minWidth: 150, padding: '7px 9px', border: '1px solid #cbd5e1', borderRadius: 6 }}><option value="ALL">All</option><option value="SLN">SLN</option><option value="BGAH">BGAH</option></select></label>
-        <label style={{ display: 'grid', gap: 5, fontSize: 12, fontWeight: 700, color: '#475569' }}>Type<select value={propertyTypeFilter} onChange={(event) => setPropertyTypeFilter(event.target.value as PropertyTypeFilter)} style={{ minWidth: 150, padding: '7px 9px', border: '1px solid #cbd5e1', borderRadius: 6 }}><option value="all">All</option>{reportEnabled('propertyIncomeDetail') && <option value="income">Income</option>}{reportEnabled('propertyExpenseAnalysis') && <option value="expenses">Expenses</option>}<option value="assets">Assets</option><option value="liabilities">Liabilities</option></select></label>
+        <label style={{ display: 'grid', gap: 5, fontSize: 12, fontWeight: 700, color: '#475569' }}>Type<select value={propertyTypeFilter} onChange={(event) => setPropertyTypeFilter(event.target.value as PropertyTypeFilter)} style={{ minWidth: 150, padding: '7px 9px', border: '1px solid #cbd5e1', borderRadius: 6 }}><option value="all">All</option><option value="income">Income</option><option value="expenses">Expenses</option><option value="assets">Assets</option><option value="liabilities">Liabilities</option></select></label>
         <label style={{ display: 'grid', gap: 5, fontSize: 12, fontWeight: 700, color: '#475569' }}>Period<select value={propertyPeriod} onChange={(event) => setPropertyPeriod(event.target.value as typeof propertyPeriod)} style={{ minWidth: 150, padding: '7px 9px', border: '1px solid #cbd5e1', borderRadius: 6 }}><option value="current-month">Current Month</option><option value="current-quarter">Current Quarter</option><option value="last-12-months">Last 12 months</option><option value="ytd">YTD</option><option value="last-year">Last Year</option><option value="last-3-years">Last 3 Years</option></select></label>
         <label style={{ display: 'grid', gap: 5, fontSize: 12, fontWeight: 700, color: '#475569' }}>Display As<select value={propertyDisplay} onChange={(event) => setPropertyDisplay(event.target.value as 'monthly' | 'quarterly' | 'annual')} style={{ minWidth: 120, padding: '7px 9px', border: '1px solid #cbd5e1', borderRadius: 6 }}><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="annual">Annual</option></select></label>
       </div>
       <span style={{ fontSize: 12, color: '#64748b' }}>Click any line to see its trend.</span>
       <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
-      <div style={{ padding: '14px 18px 0' }}><h3 style={{ margin: '0 0 12px' }}>{propertyTypeFilter === 'income' ? 'Income Detail' : propertyTypeFilter === 'expenses' ? 'Property Expense Analysis' : 'Account Detail'}</h3></div>
+      <div style={{ padding: '14px 18px 0' }}><h3 style={{ margin: '0 0 12px' }}>Account Detail</h3></div>
       <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 520 + propertyColumns.length * 110 }}><thead><tr>{sortableHeader('financialLines', 'account', 'Account')}{sortableHeader('financialLines', 'type', 'Type')}{sortableHeader('financialLines', 'source', 'Source')}{propertyTableColumns.map((column) => <Fragment key={column}>{sortableHeader('financialLines', column, propertyColumnLabel(column), 'right')}</Fragment>)}</tr></thead><tbody>{sortRows('financialLines', propertyAccountRows, (row, key) => key === 'account' ? `${row.accountCode} ${row.accountName}` : key === 'type' ? row.accountType : key === 'source' ? row.source : Number(row.values[key] || 0)).slice(0, expandedTables.financialLines ? undefined : 12).map((row) => {
         const rowKey = `${row.source}|${row.accountType}|${row.accountCode}|${row.accountName}`;
         const isSelected = selectedPropertyRowKey === rowKey;
@@ -798,16 +799,16 @@ export default function RealEstateOperationsTab({ selectedCompanyId, mode, opera
         onClose={() => setSelectedPropertyRowKey(null)}
       />}
     </>}
-    {reportEnabled('propertyOccupancyTrend') && <div style={card}><h3 style={{ marginTop: 0 }}>Occupancy trends</h3>{reportRangeControls('occupancy')}{occupancyRows.length ? <div style={{ height: 320 }}><ResponsiveContainer><ComposedChart data={occupancyRows.map((row) => ({ month: String(row.periodEnd).slice(0, 7), occupiedUnits: Number(row.occupiedUnits), totalUnits: Number(row.totalUnits), physical: Number(row.physicalOccupancyPct), economic: row.economicOccupancyPct == null ? null : Number(row.economicOccupancyPct) }))}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" /><XAxis dataKey="month" tickFormatter={formatMonthLabel} stroke="#64748b" style={{ fontSize: '11px' }} /><YAxis yAxisId="units" stroke="#64748b" style={{ fontSize: '12px' }} /><YAxis yAxisId="occupancy" orientation="right" domain={[0, 100]} tickFormatter={(value) => `${value}%`} stroke="#64748b" style={{ fontSize: '12px' }} /><Tooltip labelFormatter={(month) => formatMonthLabel(String(month))} formatter={(value: number, name: string, item: any) => name === 'Occupied units' ? [`${Number(value).toLocaleString()} / ${item.payload.totalUnits.toLocaleString()}`, name] : [`${Number(value).toFixed(1)}%`, name]} /><Legend /><Bar yAxisId="units" dataKey="occupiedUnits" name="Occupied units" fill="#1e3a8a" radius={[3, 3, 0, 0]} /><Line yAxisId="occupancy" type="monotone" dataKey="physical" name="Physical occupancy" stroke="#0f766e" strokeWidth={3} dot={{ r: 3 }} /><Line yAxisId="occupancy" type="monotone" dataKey="economic" name="Economic occupancy" stroke="#b45309" strokeWidth={3} dot={{ r: 3 }} connectNulls={false} /></ComposedChart></ResponsiveContainer></div> : <p style={{ marginBottom: 0, color: '#64748b' }}>No occupancy snapshots match this date range.</p>}</div>}
+    {reportEnabled('propertyOccupancyTrend') && <div style={card}><h3 style={{ marginTop: 0 }}>Occupancy Trends</h3>{reportRangeControls('occupancy')}{occupancyRows.length ? <div style={{ height: 320 }}><ResponsiveContainer><ComposedChart data={occupancyRows.map((row) => ({ month: String(row.periodEnd).slice(0, 7), occupiedUnits: Number(row.occupiedUnits), totalUnits: Number(row.totalUnits), physical: Number(row.physicalOccupancyPct), economic: row.economicOccupancyPct == null ? null : Number(row.economicOccupancyPct) }))}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" /><XAxis dataKey="month" tickFormatter={formatMonthLabel} stroke="#64748b" style={{ fontSize: '11px' }} /><YAxis yAxisId="units" stroke="#64748b" style={{ fontSize: '12px' }} /><YAxis yAxisId="occupancy" orientation="right" domain={[0, 100]} tickFormatter={(value) => `${value}%`} stroke="#64748b" style={{ fontSize: '12px' }} /><Tooltip labelFormatter={(month) => formatMonthLabel(String(month))} formatter={(value: number, name: string, item: any) => name === 'Occupied units' ? [`${Number(value).toLocaleString()} / ${item.payload.totalUnits.toLocaleString()}`, name] : [`${Number(value).toFixed(1)}%`, name]} /><Legend /><Bar yAxisId="units" dataKey="occupiedUnits" name="Occupied units" fill="#1e3a8a" radius={[3, 3, 0, 0]} /><Line yAxisId="occupancy" type="monotone" dataKey="physical" name="Physical occupancy" stroke="#0f766e" strokeWidth={3} dot={{ r: 3 }} /><Line yAxisId="occupancy" type="monotone" dataKey="economic" name="Economic occupancy" stroke="#b45309" strokeWidth={3} dot={{ r: 3 }} connectNulls={false} /></ComposedChart></ResponsiveContainer></div> : <p style={{ marginBottom: 0, color: '#64748b' }}>No occupancy snapshots match this date range.</p>}</div>}
     {reportEnabled('propertyCashActivity') && <div style={card}>
-      <h3 style={{ marginTop: 0 }}>Cash activity</h3>
+      <h3 style={{ marginTop: 0 }}>Cash Activity</h3>
       {reportRangeControls('cashActivity')}
       {cashTrendRows.length ? <><div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 12, marginBottom: 16 }}>
         {[['Ending Cash', latestCashBalance ? fmt(latestCashBalance.value) : '-'], ['Receipts', fmt(latestCashTrend?.Receipts)], ['Owner Funding', fmt(latestCashTrend?.OwnerFunding)], ['Disbursements', fmt(latestCashTrend?.Disbursements)]].map(([label, value]) => <div key={label} style={{ border: '1px solid #e2e8f0', borderRadius: 8, padding: 12 }}><div style={{ fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>{label}</div><div style={{ marginTop: 4, fontSize: 20, fontWeight: 800 }}>{value}</div><div style={{ marginTop: 3, fontSize: 11, color: '#64748b' }}>{formatMonthLabel(latestCashMonth)}</div></div>)}
-      </div><div style={{ height: 280 }}><ResponsiveContainer><BarChart data={cashTrendRows.slice(-12)}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="month" /><YAxis tickFormatter={(value) => `$${Math.round(value / 1000)}k`} /><Tooltip formatter={(value: number) => fmt(value)} /><Legend /><Bar dataKey="Receipts" fill="#1e3a8a" /><Bar dataKey="OwnerFunding" fill="#7c3aed" /><Bar dataKey="Disbursements" fill="#0f766e" /></BarChart></ResponsiveContainer></div></> : <p style={{ marginBottom: 0, color: '#64748b' }}>No cash-tracker activity has been loaded.</p>}
+      </div><div style={{ height: 280 }}><ResponsiveContainer><BarChart data={hasSavedRange('cashActivity') ? cashTrendRows : cashTrendRows.slice(-12)}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="month" /><YAxis tickFormatter={(value) => `$${Math.round(value / 1000)}k`} /><Tooltip formatter={(value: number) => fmt(value)} /><Legend /><Bar dataKey="Receipts" fill="#1e3a8a" /><Bar dataKey="OwnerFunding" fill="#7c3aed" /><Bar dataKey="Disbursements" fill="#0f766e" /></BarChart></ResponsiveContainer></div></> : <p style={{ marginBottom: 0, color: '#64748b' }}>No cash-tracker activity has been loaded.</p>}
     </div>}
     {reportEnabled('propertyVendorSpend') && <div style={{ ...card, padding: 0, overflowX: 'auto' }}>
-      <div style={{ padding: '14px 18px 0' }}><h3 style={{ margin: 0 }}>Vendor spend</h3><p style={{ margin: '6px 0 12px', color: '#64748b', fontSize: 13 }}>Cash-tracker disbursements by vendor; tenant and employee-level records are excluded.</p></div>
+      <div style={{ padding: '14px 18px 0' }}><h3 style={{ margin: 0 }}>Vendor Spend</h3><p style={{ margin: '6px 0 12px', color: '#64748b', fontSize: 13 }}>Cash-tracker disbursements by vendor; tenant and employee-level records are excluded.</p></div>
       <div style={{ padding: '0 18px', display: 'flex', alignItems: 'end', gap: 12, flexWrap: 'wrap' }}>{reportRangeControls('vendorSpend')}<label style={{ display: 'grid', gap: 4, fontSize: 12, fontWeight: 700, color: '#475569' }}>Vendor<input type="search" value={vendorSearch} onChange={(event) => setVendorSearch(event.target.value)} placeholder="Search vendor" style={{ minWidth: 220, padding: '6px 8px', border: '1px solid #e2e8f0', borderRadius: 6 }} /></label></div>
       {filteredVendorSpendRows.length ? <><table style={{ width: '100%', borderCollapse: 'collapse' }}><thead><tr>{sortableHeader('vendorSpend', 'vendor', 'Vendor')}{sortableHeader('vendorSpend', 'payments', 'Payments', 'right')}{sortableHeader('vendorSpend', 'latestDate', 'Latest Payment', 'right')}{sortableHeader('vendorSpend', 'spend', 'Total Spend', 'right')}</tr></thead><tbody>{sortRows('vendorSpend', filteredVendorSpendRows, (row, key) => key === 'vendor' || key === 'latestDate' ? (row as any)[key] : Number((row as any)[key])).slice(0, expandedTables.vendorSpend ? undefined : 12).map((row) => {
         const isSelected = selectedVendor === row.vendor;
@@ -816,7 +817,7 @@ export default function RealEstateOperationsTab({ selectedCompanyId, mode, opera
       {selectedVendor && <div style={{ margin: '0 18px 18px', border: '1px solid #bfdbfe', borderRadius: 8, overflowX: 'auto' }}><div style={{ padding: '10px 12px', fontSize: 13, fontWeight: 700, color: '#1e3a8a' }}>{selectedVendor} payments</div><table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 560 }}><thead><tr><th style={th}>Date</th><th style={th}>Description</th><th style={{ ...th, textAlign: 'right' }}>Payment</th></tr></thead><tbody>{selectedVendorPayments.map((activity) => <tr key={activity.id}><td style={td}>{String(activity.activityDate || activity.periodEnd).slice(0, 10)}</td><td style={td}>{activity.description || '-'}</td><td style={{ ...td, textAlign: 'right' }}>{fmt(Math.abs(Number(activity.amount)))}</td></tr>)}</tbody></table>{!selectedVendorPayments.length && <div style={{ padding: 12, color: '#64748b' }}>No payments match the current date range.</div>}</div>}</> : <div style={{ padding: 18, color: '#64748b' }}>{vendorSearch ? 'No vendors match this search and date range.' : 'No vendor disbursements have been loaded.'}</div>}
     </div>}
     {reportEnabled('propertyOperatingMetrics') && <div style={card}>
-      <h3 style={{ marginTop: 0 }}>Apartment operating metrics</h3>
+      <h3 style={{ marginTop: 0 }}>Apartment Operating Metrics</h3>
       {reportRangeControls('operatingMetrics')}
       {latestMetrics.size ? <table style={{ width: '100%', borderCollapse: 'collapse' }}><thead><tr><th style={th}>Metric</th><th style={{ ...th, textAlign: 'right' }}>Latest value</th><th style={{ ...th, textAlign: 'right' }}>As of</th></tr></thead><tbody>{[
         ['Rental income potential', 'rental_income_potential'], ['Vacancy loss', 'vacancy_loss'], ['Concessions', 'concessions'], ['Tenant accounts receivable', 'tenant_accounts_receivable'], ['Trade payables', 'trade_payables'], ['Move-outs', 'move_outs'],
@@ -825,7 +826,7 @@ export default function RealEstateOperationsTab({ selectedCompanyId, mode, opera
         return <tr key={metric}><td style={td}>{label}</td><td style={{ ...td, textAlign: 'right' }}>{value ? value.unit === 'units' ? Number(value.value).toLocaleString() : fmt(value.value) : '-'}</td><td style={{ ...td, textAlign: 'right' }}>{value ? String(value.periodEnd).slice(0, 10) : '-'}</td></tr>;
       })}</tbody></table> : <p style={{ marginBottom: 0, color: '#64748b' }}>No lender operating metrics have been loaded.</p>}
     </div>}
-    {reportEnabled('propertyDebtService') && <div style={card}><h3 style={{ marginTop: 0 }}>Debt service</h3><p style={{ margin: '6px 0 12px', color: '#64748b', fontSize: 13 }}>BGAH is the legal borrower; amounts are sourced from the SLN operating ledger.</p>{reportRangeControls('debtService')}{debtTrendRows.length ? <div style={{ height: 240 }}><ResponsiveContainer><BarChart data={debtTrendRows.slice(-12)}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="month" /><YAxis tickFormatter={(value) => `$${Math.round(value / 1000)}k`} /><Tooltip formatter={(value: number) => fmt(value)} /><Bar dataKey="DebtService" fill="#b45309" /></BarChart></ResponsiveContainer></div> : <p style={{ marginBottom: 0, color: '#64748b' }}>No debt-service activity is available in the imported income statements.</p>}</div>}
-    {reportEnabled('propertySourceReconciliation') && <div style={card}><h3 style={{ marginTop: 0 }}>BGAH / SLN source reconciliation</h3><p style={{ marginBottom: 0, color: '#64748b' }}>{Object.entries(data.lines.reduce<Record<string, number>>((counts, line) => { counts[line.sourceEntity] = (counts[line.sourceEntity] || 0) + 1; return counts; }, {})).map(([source, count]) => `${source}: ${count} source-period lines`).join(' · ') || 'No source lines loaded.'}</p></div>}
+    {reportEnabled('propertyDebtService') && <div style={card}><h3 style={{ marginTop: 0 }}>Debt Service</h3><p style={{ margin: '6px 0 12px', color: '#64748b', fontSize: 13 }}>BGAH is the legal borrower; amounts are sourced from the SLN operating ledger.</p>{reportRangeControls('debtService')}{debtTrendRows.length ? <div style={{ height: 240 }}><ResponsiveContainer><BarChart data={hasSavedRange('debtService') ? debtTrendRows : debtTrendRows.slice(-12)}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="month" /><YAxis tickFormatter={(value) => `$${Math.round(value / 1000)}k`} /><Tooltip formatter={(value: number) => fmt(value)} /><Bar dataKey="DebtService" fill="#b45309" /></BarChart></ResponsiveContainer></div> : <p style={{ marginBottom: 0, color: '#64748b' }}>No debt-service activity is available in the imported income statements.</p>}</div>}
+    {reportEnabled('propertySourceReconciliation') && <div style={card}><h3 style={{ marginTop: 0 }}>BGAH / SLN Source Reconciliation</h3><p style={{ marginBottom: 0, color: '#64748b' }}>{Object.entries(data.lines.reduce<Record<string, number>>((counts, line) => { counts[line.sourceEntity] = (counts[line.sourceEntity] || 0) + 1; return counts; }, {})).map(([source, count]) => `${source}: ${count} source-period lines`).join(' · ') || 'No source lines loaded.'}</p></div>}
   </div>;
 }

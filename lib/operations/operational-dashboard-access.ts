@@ -8,7 +8,7 @@ import {
 } from '@/lib/operations/module-registry';
 import { getOperationalHubDefaultModuleKeys, getOperationalHubModuleLabel } from '@/lib/operations/operational-hub-layout';
 import { getHubTabSource, parseOperationalHubCustomTabs, type HubTabSource } from '@/lib/operations/operational-hub-overlay';
-import { isAtlanticPrecisionCompany } from '@/lib/operations/company-specific-reports';
+import { getCompanyCodeTabs, isAtlanticPrecisionCompany } from '@/lib/operations/company-specific-reports';
 import { getSectorMasterTabKeys, getSectorMasterTabLabel } from '@/lib/operations/sector-master-tabs';
 
 export type OperationalDashboardModuleAccess = {
@@ -87,10 +87,15 @@ export function getOperationalHubTabCategories(
 ): OperationalHubTabCategory[] {
   const sectorCategory = String(company?.industrySectorCategory || '').trim();
   const isAtlanticCompany = isAtlanticPrecisionCompany(company?.id, company?.name);
-  const customTabs = parseOperationalHubCustomTabs(getCompanyOperationalHubSettings(company)).filter((tab) => {
+  const savedCustomTabs = parseOperationalHubCustomTabs(getCompanyOperationalHubSettings(company)).filter((tab) => {
     if (!isAtlanticCompany) return true;
     return !['group', 'cap table'].includes(tab.label.trim().toLowerCase());
   });
+  const codeTabs = getCompanyCodeTabs(company?.id, company?.name);
+  const customTabs: Array<{ key: string; label: string }> = [
+    ...codeTabs,
+    ...savedCustomTabs.filter((tab) => !codeTabs.some((codeTab) => codeTab.key === tab.key)),
+  ];
   const customTabKeys = customTabs.map((tab) => tab.key);
   const liveKeys = (() => {
     const keys = getOperationalHubDefaultModuleKeys(sectorCategory);
