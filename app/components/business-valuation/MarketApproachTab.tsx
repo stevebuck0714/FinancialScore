@@ -17,7 +17,7 @@ type Props = {
   run: (label: string, body: Record<string, unknown>) => Promise<boolean>;
 };
 
-const checkboxLabel = { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#1e293b' } as const;
+const checkboxLabel = { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '14px', color: '#1e293b' } as const;
 const right = marketRight;
 
 export default function MarketApproachTab({ engagement, snapshot, locked, saving, run }: Props) {

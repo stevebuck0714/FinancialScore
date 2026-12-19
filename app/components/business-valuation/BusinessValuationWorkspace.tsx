@@ -408,7 +408,7 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
                 marginBottom: '-1px',
                 background: active ? '#eff6ff' : 'transparent',
                 color: active ? '#1F70C1' : '#475569',
-                fontSize: '13px',
+                fontSize: '15px',
                 textTransform: 'uppercase',
                 fontWeight: '700',
                 cursor: 'pointer',
@@ -422,20 +422,20 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
     </nav>
   );
 
-  if (loading && !data) return <>{nav}<div style={{ ...CARD, fontSize: '13px', color: '#64748b' }}>Loading Business Valuation…</div></>;
+  if (loading && !data) return <>{nav}<div style={{ ...CARD, fontSize: '15px', color: '#64748b' }}>Loading Business Valuation…</div></>;
 
   return (
     <TabActionsSlot.Provider value={actionSlot}>
       <div style={{ position: 'sticky', top: 0, zIndex: 20, background: '#f9fafb', paddingTop: '4px', marginBottom: '8px', boxShadow: '0 4px 6px -6px rgba(15, 23, 42, 0.35)' }}>
         {nav}
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minHeight: '28px', marginTop: '-4px', paddingBottom: '6px' }}>
-          {error && <div style={{ fontSize: '12px', fontWeight: 600, color: '#b91c1c' }}>{error}</div>}
+          {error && <div style={{ fontSize: '14px', fontWeight: 600, color: '#b91c1c' }}>{error}</div>}
           <div ref={setActionSlot} style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '10px' }} />
         </div>
       </div>
 
       <div style={{ ...CARD, display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '8px' }}>
-        <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>{data?.companyName || 'Business Valuation'}</div>
+        <div style={{ fontSize: '17px', fontWeight: 700, color: '#0f172a' }}>{data?.companyName || 'Business Valuation'}</div>
         {(data?.engagements || []).length > 1 && (
           <label style={{ ...fieldLabel, display: 'flex', alignItems: 'center', gap: '6px' }}>
             Engagement
@@ -455,7 +455,7 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
           </label>
         )}
         {engagement && (
-          <span style={{ fontSize: '11px', fontWeight: 700, padding: '3px 8px', borderRadius: '999px', background: locked ? '#dcfce7' : '#eef2ff', color: locked ? '#166534' : '#3730a3' }}>
+          <span style={{ fontSize: '12px', fontWeight: 700, padding: '5px 10px', borderRadius: '999px', background: locked ? '#dcfce7' : '#eef2ff', color: locked ? '#166534' : '#3730a3' }}>
             {ENGAGEMENT_STATUS_LABELS[engagement.status] || engagement.status}
           </span>
         )}
@@ -464,7 +464,7 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
             type="button"
             disabled={Boolean(saving)}
             onClick={() => void deleteDraftEngagement()}
-            style={{ border: '1px solid #fecaca', borderRadius: '4px', padding: '4px 10px', color: '#b91c1c', background: '#fff', cursor: saving ? 'not-allowed' : 'pointer', fontWeight: 600, fontSize: '12px', opacity: saving ? 0.6 : 1 }}
+            style={{ border: '1px solid #fecaca', borderRadius: '4px', padding: '6px 12px', color: '#b91c1c', background: '#fff', cursor: saving ? 'not-allowed' : 'pointer', fontWeight: 600, fontSize: '13px', opacity: saving ? 0.6 : 1 }}
           >
             {saving === 'delete' ? 'Deleting…' : 'Delete draft'}
           </button>
@@ -481,7 +481,7 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
       </div>
 
       {!engagement && (
-        <div style={{ ...CARD, fontSize: '13px', color: '#475569' }}>
+        <div style={{ ...CARD, fontSize: '15px', color: '#475569' }}>
           No business valuation engagements yet. Select <strong>New engagement</strong> to start one.
         </div>
       )}
@@ -495,7 +495,7 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
                 <div style={cardSubtitle}>Purpose, standard and premise of value, and the interest being valued.</div>
               </div>
               <TabActions>
-                {hasPending && <span style={{ fontSize: '11px', fontWeight: 600, color: '#b45309' }}>Unsaved changes</span>}
+                {hasPending && <span style={{ fontSize: '12px', fontWeight: 600, color: '#b45309' }}>Unsaved changes</span>}
                 <button
                   type="button"
                   disabled={!hasPending || Boolean(saving) || locked}
@@ -581,7 +581,7 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
                 {staffSelect('reviewerUserId', 'Reviewer')}
               </div>
             </div>
-            <div style={{ fontSize: '11px', color: '#64748b', marginTop: '6px' }}>
+            <div style={{ fontSize: '12px', color: '#64748b', marginTop: '6px' }}>
               Lenders are managed in the QoE Engagement Tracker. The reviewer must be a different person from the appraiser.
             </div>
           </div>
@@ -592,13 +592,13 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
                 <div style={cardTitle}>Independence</div>
                 <div style={cardSubtitle}>Required before data can be frozen. Changing any statement clears the confirmation.</div>
               </div>
-              <div style={{ marginLeft: 'auto', fontSize: '12px', color: engagement.independenceConfirmedAt ? '#166534' : '#b45309', fontWeight: 600 }}>
+              <div style={{ marginLeft: 'auto', fontSize: '14px', color: engagement.independenceConfirmedAt ? '#166534' : '#b45309', fontWeight: 600 }}>
                 {engagement.independenceConfirmedAt ? `Confirmed ${formatEstDateTime(engagement.independenceConfirmedAt)}` : 'Not confirmed'}
               </div>
             </div>
             <div style={{ display: 'grid', gap: '4px' }}>
               {INDEPENDENCE_FIELDS.map((field) => (
-                <label key={field} style={{ display: 'flex', gap: '8px', alignItems: 'flex-start', fontSize: '12px', color: '#1e293b', cursor: locked ? 'not-allowed' : 'pointer' }}>
+                <label key={field} style={{ display: 'flex', gap: '8px', alignItems: 'flex-start', fontSize: '14px', color: '#1e293b', cursor: locked ? 'not-allowed' : 'pointer' }}>
                   <input type="checkbox" disabled={locked} checked={Boolean(value(field))} onChange={(event) => edit(field, event.target.checked)} />
                   {INDEPENDENCE_STATEMENTS[field]}
                 </label>
@@ -616,7 +616,7 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
               </label>
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '10px', marginTop: '10px' }}>
-              {confirmBlocker && <span style={{ fontSize: '11px', fontWeight: 600, color: '#b45309' }}>{confirmBlocker}</span>}
+              {confirmBlocker && <span style={{ fontSize: '12px', fontWeight: 600, color: '#b45309' }}>{confirmBlocker}</span>}
               <button
                 type="button"
                 disabled={locked || Boolean(confirmBlocker) || Boolean(saving) || Boolean(engagement.independenceConfirmedAt)}
@@ -634,7 +634,7 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
           </div>
 
           <div style={CARD}>
-            <div style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a', marginBottom: '8px' }}>Change history</div>
+            <div style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a', marginBottom: '8px' }}>Change history</div>
             {(engagement.changes || []).length === 0 ? (
               <div style={cardSubtitle}>No changes recorded yet.</div>
             ) : (
@@ -779,7 +779,7 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
               </div>
             </div>
             <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '10px' }}>
-              {snapshotBlocker && <span style={{ fontSize: '11px', fontWeight: 600, color: '#b45309' }}>{snapshotBlocker}</span>}
+              {snapshotBlocker && <span style={{ fontSize: '12px', fontWeight: 600, color: '#b45309' }}>{snapshotBlocker}</span>}
               <button
                 type="button"
                 disabled={Boolean(snapshotBlocker) || Boolean(saving) || locked}
@@ -792,7 +792,7 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
           </div>
 
           {!snapshot && (
-            <div style={{ ...CARD, fontSize: '13px', color: '#475569' }}>No data has been frozen for this engagement yet.</div>
+            <div style={{ ...CARD, fontSize: '15px', color: '#475569' }}>No data has been frozen for this engagement yet.</div>
           )}
 
           {snapshot && (
@@ -806,13 +806,13 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
                 ].map(([label, text]) => (
                   <div key={label}>
                     <div style={fieldLabel}>{label}</div>
-                    <div style={{ fontSize: '13px', fontWeight: 600, color: '#0f172a', marginTop: '2px' }}>{text}</div>
+                    <div style={{ fontSize: '15px', fontWeight: 600, color: '#0f172a', marginTop: '2px' }}>{text}</div>
                   </div>
                 ))}
               </div>
 
               <div style={{ ...CARD, overflowX: 'auto' }}>
-                <div style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a', marginBottom: '8px' }}>Fiscal year summary</div>
+                <div style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a', marginBottom: '8px' }}>Fiscal year summary</div>
                 <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                   <thead>
                     <tr>
@@ -854,7 +854,7 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
                   </tbody>
                 </table>
                 {summaryColumns.some((column: any) => column.period && !column.period.isComplete) && (
-                  <div style={{ fontSize: '11px', color: '#b45309', marginTop: '8px' }}>
+                  <div style={{ fontSize: '12px', color: '#b45309', marginTop: '8px' }}>
                     Periods with missing months show only the months stored in Corelytics. Older months can be added later with a manual backfill for this company, or covered with tax return figures.
                   </div>
                 )}
@@ -862,8 +862,8 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '12px' }}>
                 <div style={CARD}>
-                  <div style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a', marginBottom: '4px' }}>Quality of Earnings</div>
-                  <div style={{ fontSize: '11px', color: '#64748b', marginBottom: '8px' }}>
+                  <div style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a', marginBottom: '4px' }}>Quality of Earnings</div>
+                  <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '8px' }}>
                     {snapshot.qoe?.savedAt ? `Saved QoE totals as of ${formatEstDateTime(snapshot.qoe.savedAt)}` : 'No saved QoE totals'}
                   </div>
                   {snapshot.qoe?.savedTotals ? (
@@ -879,20 +879,20 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
                     </table>
                   ) : null}
                   {snapshot.qoe?.accountAdjustmentsError && (
-                    <div style={{ fontSize: '11px', color: '#b91c1c', marginTop: '6px' }}>Account adjustments could not be read: {snapshot.qoe.accountAdjustmentsError}</div>
+                    <div style={{ fontSize: '12px', color: '#b91c1c', marginTop: '6px' }}>Account adjustments could not be read: {snapshot.qoe.accountAdjustmentsError}</div>
                   )}
                 </div>
 
                 <div style={CARD}>
-                  <div style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a', marginBottom: '8px' }}>Debt and tax returns</div>
-                  <div style={{ fontSize: '12px', color: '#1e293b', marginBottom: '6px' }}>
+                  <div style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a', marginBottom: '8px' }}>Debt and tax returns</div>
+                  <div style={{ fontSize: '14px', color: '#1e293b', marginBottom: '6px' }}>
                     Loan instruments captured: <strong>{snapshot.loans?.instruments?.length || 0}</strong>
                     {snapshot.loans?.error && <span style={{ color: '#b91c1c' }}> (could not read loans: {snapshot.loans.error})</span>}
                   </div>
                   {(snapshot.loans?.instruments || []).slice(0, 8).map((loan: any) => (
-                    <div key={loan.instrumentKey} style={{ fontSize: '12px', color: '#475569' }}>• {loan.displayName || loan.instrumentKey}</div>
+                    <div key={loan.instrumentKey} style={{ fontSize: '14px', color: '#475569' }}>• {loan.displayName || loan.instrumentKey}</div>
                   ))}
-                  <div style={{ fontSize: '12px', color: '#1e293b', marginTop: '10px' }}>
+                  <div style={{ fontSize: '14px', color: '#1e293b', marginTop: '10px' }}>
                     Tax return years on file:{' '}
                     <strong>{snapshot.taxReturns ? Object.keys(snapshot.taxReturns.entries || {}).sort().reverse().join(', ') || 'None' : 'None'}</strong>
                   </div>
@@ -901,16 +901,16 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
 
               {(snapshot.notes || []).length > 0 && (
                 <div style={{ ...CARD, background: '#fffbeb', borderColor: '#fde68a' }}>
-                  <div style={{ fontSize: '13px', fontWeight: 700, color: '#92400e', marginBottom: '4px' }}>Notes</div>
+                  <div style={{ fontSize: '15px', fontWeight: 700, color: '#92400e', marginBottom: '4px' }}>Notes</div>
                   {snapshot.notes.map((note: string) => (
-                    <div key={note} style={{ fontSize: '12px', color: '#78350f' }}>• {note}</div>
+                    <div key={note} style={{ fontSize: '14px', color: '#78350f' }}>• {note}</div>
                   ))}
                 </div>
               )}
 
               {(engagement.snapshots || []).length > 1 && (
                 <div style={CARD}>
-                  <div style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a', marginBottom: '8px' }}>Earlier snapshots</div>
+                  <div style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a', marginBottom: '8px' }}>Earlier snapshots</div>
                   <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <thead>
                       <tr>

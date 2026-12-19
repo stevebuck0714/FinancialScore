@@ -17,12 +17,12 @@ import NumberInput from './NumberInput';
 import { CARD, button, cardSubtitle, cardTitle, fieldLabel, input, money, td, th } from './styles';
 
 const newRowId = () => globalThis.crypto?.randomUUID?.() ?? `c${Date.now()}`;
-const smallButton = { ...button, padding: '3px 8px', fontSize: '11px' };
+const smallButton = { ...button, padding: '5px 10px', fontSize: '13px' };
 export const marketTextarea = { ...input, height: 'auto', resize: 'vertical' as const, fontFamily: 'inherit' };
 const ratio = (value: number | null | undefined) => (value === null || value === undefined || !Number.isFinite(value) ? '—' : value.toFixed(2));
 export const marketRight = { ...td, textAlign: 'right' as const };
 const saleRow = { display: 'grid', gap: '0 8px', alignItems: 'end' } as const;
-const resultValue = { height: '24px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', fontSize: '12px' } as const;
+const resultValue = { height: '28px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', fontSize: '14px' } as const;
 
 type MarketEdit = (field: keyof MarketApproach, next: unknown) => void;
 type MarketValue = (field: keyof MarketApproach) => unknown;
@@ -135,9 +135,9 @@ export function ComparableSalesCard({
           </div>
         )}
       </div>
-      {importNote && <div style={{ fontSize: '12px', color: '#1e3a8a', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '4px', padding: '4px 8px', marginBottom: '6px' }}>{importNote}</div>}
+      {importNote && <div style={{ fontSize: '14px', color: '#1e3a8a', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '4px', padding: '4px 8px', marginBottom: '6px' }}>{importNote}</div>}
       {comparables.length === 0 ? (
-        <div style={{ fontSize: '12px', color: '#64748b' }}>
+        <div style={{ fontSize: '14px', color: '#64748b' }}>
           No sales yet. The CSV needs a header row; recognized columns include Sale date, Description, NAICS, Location, Revenue, SDE, EBITDA, Sale price, Inventory included, Inventory, Real estate included,
           Real estate value, Asset or stock, Down payment, and Seller financing.
         </div>
@@ -236,7 +236,7 @@ export function ComparableSalesCard({
                     </label>
                     <label title="The sale price included real estate">
                       <span style={{ ...fieldLabel, whiteSpace: 'nowrap' }}>Real estate in price</span>
-                      <span style={{ display: 'flex', height: '24px', alignItems: 'center', justifyContent: 'center' }}>
+                      <span style={{ display: 'flex', height: '28px', alignItems: 'center', justifyContent: 'center' }}>
                         <input type="checkbox" disabled={locked} checked={Boolean(row.realEstateInPrice)} onChange={(event) => updateComparable(index, { realEstateInPrice: event.target.checked })} style={{ margin: 0 }} />
                       </span>
                     </label>
@@ -267,7 +267,7 @@ export function ComparableSalesCard({
                         <button
                           type="button"
                           onClick={() => setComparables(comparables.filter((_, i) => i !== index))}
-                          style={{ border: 0, background: 'transparent', color: '#b91c1c', cursor: 'pointer', fontSize: '12px', fontWeight: 600, height: '24px' }}
+                          style={{ border: 0, background: 'transparent', color: '#b91c1c', cursor: 'pointer', fontSize: '14px', fontWeight: 600, height: '28px' }}
                         >
                           Remove
                         </button>
@@ -381,9 +381,9 @@ export function MarketWarnings({ warnings, title = 'Check before relying on the 
   if (warnings.length === 0) return null;
   return (
     <div style={{ ...CARD, background: '#fffbeb', borderColor: '#fde68a' }}>
-      <div style={{ fontSize: '13px', fontWeight: 700, color: '#92400e', marginBottom: '4px' }}>{title}</div>
+      <div style={{ fontSize: '15px', fontWeight: 700, color: '#92400e', marginBottom: '4px' }}>{title}</div>
       {warnings.map((warning) => (
-        <div key={warning} style={{ fontSize: '12px', color: '#78350f' }}>• {warning}</div>
+        <div key={warning} style={{ fontSize: '14px', color: '#78350f' }}>• {warning}</div>
       ))}
     </div>
   );

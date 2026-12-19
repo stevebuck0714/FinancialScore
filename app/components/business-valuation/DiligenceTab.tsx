@@ -132,7 +132,7 @@ export default function DiligenceTab({ engagement, snapshot, companyName, docume
   const textInput = (field: keyof Diligence, placeholder = '') => (
     <input type="text" disabled={locked} placeholder={placeholder} value={String(value(field) ?? '')} onChange={(event) => edit(field, event.target.value)} style={{ ...input, flex: 1, minWidth: 0 }} />
   );
-  const smallButton = { ...button, padding: '3px 8px', fontSize: '11px' };
+  const smallButton = { ...button, padding: '5px 10px', fontSize: '13px' };
 
   return (
     <div style={{ display: 'grid', gap: '8px' }}>
@@ -193,7 +193,7 @@ export default function DiligenceTab({ engagement, snapshot, companyName, docume
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '6px 16px', marginTop: '4px', maxWidth: '1400px' }}>
           {INTERVIEW_TOPICS.map((topic) => (
             <label key={topic.key} style={{ display: 'block' }}>
-              <span style={{ fontSize: '12px', fontWeight: 600, color: '#334155' }}>{topic.label}</span>
+              <span style={{ fontSize: '14px', fontWeight: 600, color: '#334155' }}>{topic.label}</span>
               <textarea
                 rows={3}
                 disabled={locked}
@@ -216,7 +216,7 @@ export default function DiligenceTab({ engagement, snapshot, companyName, docume
           <div>
             <div style={groupTitle}>Corelytics data</div>
             {automatic.length === 0 ? (
-              <div style={{ fontSize: '12px', color: '#64748b', padding: '4px 0' }}>Freeze data on the Data Snapshot tab to list the data relied on.</div>
+              <div style={{ fontSize: '14px', color: '#64748b', padding: '4px 0' }}>Freeze data on the Data Snapshot tab to list the data relied on.</div>
             ) : (
               <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <tbody>
@@ -243,13 +243,13 @@ export default function DiligenceTab({ engagement, snapshot, companyName, docume
             </div>
             <div style={{ maxHeight: '220px', overflowY: 'auto', borderBottom: '1px solid #f1f5f9' }}>
               {filteredDocuments.length === 0 ? (
-                <div style={{ fontSize: '12px', color: '#64748b', padding: '4px 0' }}>{documents.length === 0 ? 'No files in the data room.' : 'No files match.'}</div>
+                <div style={{ fontSize: '14px', color: '#64748b', padding: '4px 0' }}>{documents.length === 0 ? 'No files in the data room.' : 'No files match.'}</div>
               ) : (
                 filteredDocuments.map((doc) => (
-                  <label key={doc.id} style={{ ...formRow, cursor: locked ? 'not-allowed' : 'pointer', fontSize: '12px', color: '#1e293b' }}>
+                  <label key={doc.id} style={{ ...formRow, cursor: locked ? 'not-allowed' : 'pointer', fontSize: '14px', color: '#1e293b' }}>
                     <input type="checkbox" disabled={locked} checked={reliedOn.has(doc.id)} onChange={(event) => toggleRelied(doc.id, event.target.checked)} style={{ margin: 0 }} />
                     <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{doc.originalFileName}</span>
-                    {doc.category && <span style={{ fontSize: '11px', color: '#64748b' }}>{doc.category}</span>}
+                    {doc.category && <span style={{ fontSize: '12px', color: '#64748b' }}>{doc.category}</span>}
                   </label>
                 ))
               )}
@@ -299,15 +299,15 @@ export default function DiligenceTab({ engagement, snapshot, companyName, docume
           </div>
         </div>
         {showLetter && (
-          <pre style={{ margin: '8px 0 0', padding: '8px 10px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '4px', fontSize: '12px', fontFamily: 'inherit', whiteSpace: 'pre-wrap', maxWidth: '900px' }}>{letter}</pre>
+          <pre style={{ margin: '8px 0 0', padding: '8px 10px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '4px', fontSize: '14px', fontFamily: 'inherit', whiteSpace: 'pre-wrap', maxWidth: '900px' }}>{letter}</pre>
         )}
       </div>
 
       {gaps.length > 0 && (
         <div style={{ ...CARD, background: '#fffbeb', borderColor: '#fde68a' }}>
-          <div style={{ fontSize: '13px', fontWeight: 700, color: '#92400e', marginBottom: '4px' }}>Open diligence items</div>
+          <div style={{ fontSize: '15px', fontWeight: 700, color: '#92400e', marginBottom: '4px' }}>Open diligence items</div>
           {gaps.map((gap) => (
-            <div key={gap} style={{ fontSize: '12px', color: '#78350f' }}>• {gap}</div>
+            <div key={gap} style={{ fontSize: '14px', color: '#78350f' }}>• {gap}</div>
           ))}
         </div>
       )}

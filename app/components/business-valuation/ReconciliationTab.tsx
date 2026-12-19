@@ -125,7 +125,7 @@ export default function ReconciliationTab({ engagement, snapshot, companyName, l
             {result.lines.map((line) => (
               <tr key={line.key}>
                 <td style={{ ...td, fontWeight: 600 }}>{line.label}</td>
-                <td style={{ ...td, color: '#64748b', fontSize: '11px' }}>{line.basis}</td>
+                <td style={{ ...td, color: '#64748b', fontSize: '12px' }}>{line.basis}</td>
                 <td style={numCell}>{money(line.value)}</td>
                 <td style={{ ...td, padding: '1px 4px' }}>
                   <NumberInput
@@ -168,7 +168,7 @@ export default function ReconciliationTab({ engagement, snapshot, companyName, l
                 </select>
               </td>
               <td style={td} />
-              <td style={{ ...numCell, fontWeight: 700, fontSize: '13px' }}>{money(result.concludedValue)}</td>
+              <td style={{ ...numCell, fontWeight: 700, fontSize: '15px' }}>{money(result.concludedValue)}</td>
               <td style={td} />
             </tr>
           </tbody>
@@ -192,11 +192,11 @@ export default function ReconciliationTab({ engagement, snapshot, companyName, l
             </div>
           </div>
           {result.stale && (
-            <div style={{ fontSize: '12px', fontWeight: 600, color: '#b91c1c', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '4px', padding: '4px 8px', marginBottom: '6px' }}>
+            <div style={{ fontSize: '14px', fontWeight: 600, color: '#b91c1c', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '4px', padding: '4px 8px', marginBottom: '6px' }}>
               Inputs changed since this value was concluded. Conclude again.
             </div>
           )}
-          <div style={{ fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '8px' }}>{result.conclusionStatement || 'Complete the weights and reasons to state a conclusion.'}</div>
+          <div style={{ fontSize: '15px', fontWeight: 600, color: '#0f172a', marginBottom: '8px' }}>{result.conclusionStatement || 'Complete the weights and reasons to state a conclusion.'}</div>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <tbody>
               <tr><td style={td}>Concluded value</td><td style={numCell}>{money(result.concludedValue)}</td></tr>
@@ -259,14 +259,14 @@ export default function ReconciliationTab({ engagement, snapshot, companyName, l
         <div style={{ ...CARD, background: '#fffbeb', borderColor: '#fde68a' }}>
           {result.blockers.length > 0 && (
             <>
-              <div style={{ fontSize: '13px', fontWeight: 700, color: '#92400e', marginBottom: '4px' }}>Before concluding</div>
-              {result.blockers.map((item) => <div key={item} style={{ fontSize: '12px', color: '#78350f' }}>• {item}</div>)}
+              <div style={{ fontSize: '15px', fontWeight: 700, color: '#92400e', marginBottom: '4px' }}>Before concluding</div>
+              {result.blockers.map((item) => <div key={item} style={{ fontSize: '14px', color: '#78350f' }}>• {item}</div>)}
             </>
           )}
           {result.warnings.length > 0 && (
             <>
-              <div style={{ fontSize: '13px', fontWeight: 700, color: '#92400e', margin: result.blockers.length ? '6px 0 4px' : '0 0 4px' }}>Reconciliation warnings</div>
-              {result.warnings.map((item) => <div key={item} style={{ fontSize: '12px', color: '#78350f' }}>• {item}</div>)}
+              <div style={{ fontSize: '15px', fontWeight: 700, color: '#92400e', margin: result.blockers.length ? '6px 0 4px' : '0 0 4px' }}>Reconciliation warnings</div>
+              {result.warnings.map((item) => <div key={item} style={{ fontSize: '14px', color: '#78350f' }}>• {item}</div>)}
             </>
           )}
         </div>

@@ -34,7 +34,7 @@ type Props = {
 type Pending = Partial<Record<OutlookSectionKey, string>> & { published?: Partial<Record<PublishedOutlookKey, Partial<PublishedOutlookEntry>>> };
 
 const textarea = { ...input, height: 'auto', resize: 'vertical' as const, fontFamily: 'inherit' };
-const smallButton = { ...button, padding: '3px 8px', fontSize: '11px' };
+const smallButton = { ...button, padding: '5px 10px', fontSize: '13px' };
 
 export default function OutlookTab({ engagement, companyName, industryTable, locked, saving, run }: Props) {
   const saved: Outlook = engagement.outlook;
@@ -134,7 +134,7 @@ export default function OutlookTab({ engagement, companyName, industryTable, loc
           </button>
         </div>
         {place && (
-          <div style={{ fontSize: '12px', color: '#334155', marginBottom: '6px' }}>
+          <div style={{ fontSize: '14px', color: '#334155', marginBottom: '6px' }}>
             <span style={{ fontWeight: 600 }}>Location:</span> {place}
             <span style={{ color: '#64748b' }}>{geography?.source === 'CENSUS_GEOCODER' ? ' (matched from the company address)' : ' (state only)'}</span>
             {district && (
@@ -146,7 +146,7 @@ export default function OutlookTab({ engagement, companyName, industryTable, loc
           </div>
         )}
         {saved.indicators.length === 0 ? (
-          <div style={{ fontSize: '12px', color: '#64748b' }}>No indicators pulled yet.</div>
+          <div style={{ fontSize: '14px', color: '#64748b' }}>No indicators pulled yet.</div>
         ) : (
           <table style={{ width: '100%', maxWidth: '1200px', borderCollapse: 'collapse' }}>
             <thead>
@@ -166,7 +166,7 @@ export default function OutlookTab({ engagement, companyName, industryTable, loc
                 if (items.length === 0) return [];
                 return [
                   <tr key={scope.value}>
-                    <td colSpan={7} style={{ ...td, fontSize: '11px', fontWeight: 700, color: '#0f172a', background: '#f8fafc', textTransform: 'uppercase' }}>{scope.label}</td>
+                    <td colSpan={7} style={{ ...td, fontSize: '12px', fontWeight: 700, color: '#0f172a', background: '#f8fafc', textTransform: 'uppercase' }}>{scope.label}</td>
                   </tr>,
                   ...items.map((indicator) => (
                     <tr key={indicator.key}>
@@ -228,7 +228,7 @@ export default function OutlookTab({ engagement, companyName, industryTable, loc
                       {item.title}
                       {item.key === 'BEIGE_BOOK' && district ? `, ${district.name} District` : ''}
                     </div>
-                    <div style={{ fontSize: '11px', color: '#64748b' }}>{item.publisher}</div>
+                    <div style={{ fontSize: '12px', color: '#64748b' }}>{item.publisher}</div>
                   </td>
                   <td style={td}>
                     <input type="date" disabled={locked} value={String(publishedValue(item.key, 'publishedDate'))} onChange={(event) => editPublished(item.key, 'publishedDate', event.target.value)} style={input} />
@@ -236,7 +236,7 @@ export default function OutlookTab({ engagement, companyName, industryTable, loc
                   <td style={td}>
                     <div style={{ display: 'flex', gap: '4px' }}>
                       <input type="text" disabled={locked} placeholder={item.url} value={String(publishedValue(item.key, 'url'))} onChange={(event) => editPublished(item.key, 'url', event.target.value)} style={{ ...input, flex: 1, minWidth: 0 }} />
-                      <a href={link} target="_blank" rel="noreferrer" style={{ fontSize: '11px', color: '#2751d0', alignSelf: 'center', textDecoration: 'none' }}>Open</a>
+                      <a href={link} target="_blank" rel="noreferrer" style={{ fontSize: '12px', color: '#2751d0', alignSelf: 'center', textDecoration: 'none' }}>Open</a>
                     </div>
                   </td>
                   <td style={td}>
@@ -283,14 +283,14 @@ export default function OutlookTab({ engagement, companyName, industryTable, loc
         <div style={{ display: 'grid', gap: '6px', maxWidth: '1200px' }}>
           {OUTLOOK_SECTIONS.map((section) => (
             <label key={section.key} style={{ display: 'block' }}>
-              <span style={{ fontSize: '12px', fontWeight: 600, color: '#334155' }}>{section.label}</span>
+              <span style={{ fontSize: '14px', fontWeight: 600, color: '#334155' }}>{section.label}</span>
               <textarea rows={6} disabled={locked} value={sectionText(section.key)} onChange={(event) => editSection(section.key, event.target.value)} style={{ ...textarea, marginTop: '2px' }} />
             </label>
           ))}
         </div>
         {citations.length > 0 && (
           <>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: '#0f172a', textTransform: 'uppercase', marginTop: '8px' }}>Citations</div>
+            <div style={{ fontSize: '12px', fontWeight: 700, color: '#0f172a', textTransform: 'uppercase', marginTop: '8px' }}>Citations</div>
             <table style={{ width: '100%', maxWidth: '1200px', borderCollapse: 'collapse' }}>
               <tbody>
                 {citations.map((citation) => (
@@ -307,9 +307,9 @@ export default function OutlookTab({ engagement, companyName, industryTable, loc
 
       {gaps.length > 0 && (
         <div style={{ ...CARD, background: '#fffbeb', borderColor: '#fde68a' }}>
-          <div style={{ fontSize: '13px', fontWeight: 700, color: '#92400e', marginBottom: '4px' }}>Open outlook items</div>
+          <div style={{ fontSize: '15px', fontWeight: 700, color: '#92400e', marginBottom: '4px' }}>Open outlook items</div>
           {gaps.map((gap) => (
-            <div key={gap} style={{ fontSize: '12px', color: '#78350f' }}>• {gap}</div>
+            <div key={gap} style={{ fontSize: '14px', color: '#78350f' }}>• {gap}</div>
           ))}
         </div>
       )}

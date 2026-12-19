@@ -27,7 +27,7 @@ type Props = {
 const pct = (value: number | null, digits = 2) => (value === null || !Number.isFinite(value) ? '—' : `${value.toFixed(digits)}%`);
 const multiple = (value: number | null) => (value === null || !Number.isFinite(value) ? '—' : `${value.toFixed(2)}x`);
 const newRowId = () => globalThis.crypto?.randomUUID?.() ?? `r${Date.now()}`;
-const note: CSSProperties = { fontSize: '11px', color: '#64748b', padding: '2px 0' };
+const note: CSSProperties = { fontSize: '12px', color: '#64748b', padding: '2px 0' };
 
 export default function IncomeApproachTab({ engagement, snapshot, locked, saving, run }: Props) {
   const saved: IncomeApproach = engagement.incomeApproach;
@@ -98,7 +98,7 @@ export default function IncomeApproachTab({ engagement, snapshot, locked, saving
       disabled={locked || Boolean(saving) || !engagement.valuationDate}
       title={engagement.valuationDate ? undefined : 'Set the valuation date on the Engagement tab first'}
       onClick={() => void save(action)}
-      style={{ ...button, padding: '3px 8px', fontSize: '11px', opacity: locked || saving || !engagement.valuationDate ? 0.55 : 1 }}
+      style={{ ...button, padding: '5px 10px', fontSize: '13px', opacity: locked || saving || !engagement.valuationDate ? 0.55 : 1 }}
     >
       {saving === action ? 'Looking up…' : label}
     </button>
@@ -189,11 +189,11 @@ export default function IncomeApproachTab({ engagement, snapshot, locked, saving
 
           <div>
             <div style={groupTitle}>Earnings Base (saved)</div>
-            {row('Normalized EBITDA', <span style={{ fontSize: '12px', marginLeft: 'auto' }}>{money(earnings.normalizedEbitda)}</span>)}
-            {row('Normal capital spending', <span style={{ fontSize: '12px', marginLeft: 'auto' }}>{money(earnings.normalCapex)}</span>)}
-            {row('EBITDA less capital spending', <span style={{ fontSize: '12px', marginLeft: 'auto' }}>{money(earnings.ebitdaLessCapex)}</span>)}
-            {row("Seller's discretionary earnings", <span style={{ fontSize: '12px', marginLeft: 'auto' }}>{money(earnings.sde)}</span>)}
-            {row('Excess (deficit) working capital', <span style={{ fontSize: '12px', marginLeft: 'auto' }}>{money(earnings.workingCapital.excess)}</span>)}
+            {row('Normalized EBITDA', <span style={{ fontSize: '14px', marginLeft: 'auto' }}>{money(earnings.normalizedEbitda)}</span>)}
+            {row('Normal capital spending', <span style={{ fontSize: '14px', marginLeft: 'auto' }}>{money(earnings.normalCapex)}</span>)}
+            {row('EBITDA less capital spending', <span style={{ fontSize: '14px', marginLeft: 'auto' }}>{money(earnings.ebitdaLessCapex)}</span>)}
+            {row("Seller's discretionary earnings", <span style={{ fontSize: '14px', marginLeft: 'auto' }}>{money(earnings.sde)}</span>)}
+            {row('Excess (deficit) working capital', <span style={{ fontSize: '14px', marginLeft: 'auto' }}>{money(earnings.workingCapital.excess)}</span>)}
             <div style={note}>{earnings.periodLabel}. Change these on the Earnings Base tab.</div>
           </div>
         </div>
@@ -209,7 +209,7 @@ export default function IncomeApproachTab({ engagement, snapshot, locked, saving
             <button
               type="button"
               onClick={() => setFactors([...factors, { id: newRowId(), label: '', premiumPct: 0, rationale: null, qoeBucket: null }])}
-              style={{ ...button, marginLeft: 'auto', padding: '3px 8px', fontSize: '11px' }}
+              style={{ ...button, marginLeft: 'auto', padding: '5px 10px', fontSize: '13px' }}
             >
               Add risk factor
             </button>
@@ -240,7 +240,7 @@ export default function IncomeApproachTab({ engagement, snapshot, locked, saving
                         <option value="">None</option>
                         {QOE_BUCKETS.map((bucket) => <option key={bucket.value} value={bucket.value}>{bucket.label}</option>)}
                       </select>
-                      {amount !== null && <span style={{ fontSize: '11px', color: '#475569', whiteSpace: 'nowrap' }}>{money(amount)}</span>}
+                      {amount !== null && <span style={{ fontSize: '12px', color: '#475569', whiteSpace: 'nowrap' }}>{money(amount)}</span>}
                     </div>
                   </td>
                   <td style={{ ...td, textAlign: 'right' }}>
@@ -248,7 +248,7 @@ export default function IncomeApproachTab({ engagement, snapshot, locked, saving
                       <button
                         type="button"
                         onClick={() => setFactors(factors.filter((_, i) => i !== index))}
-                        style={{ border: 0, background: 'transparent', color: '#b91c1c', cursor: 'pointer', fontSize: '12px', fontWeight: 600 }}
+                        style={{ border: 0, background: 'transparent', color: '#b91c1c', cursor: 'pointer', fontSize: '14px', fontWeight: 600 }}
                       >
                         Remove
                       </button>
@@ -292,7 +292,7 @@ export default function IncomeApproachTab({ engagement, snapshot, locked, saving
             <div style={cardSubtitle}>{isStock ? 'Equity value (stock sale)' : 'Cash-free, debt-free value of the business assets (asset sale)'}</div>
           </div>
           {result.capRateOutOfRange && (
-            <div style={{ fontSize: '12px', fontWeight: 600, color: '#b91c1c', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '4px', padding: '4px 8px', marginBottom: '6px' }}>
+            <div style={{ fontSize: '14px', fontWeight: 600, color: '#b91c1c', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '4px', padding: '4px 8px', marginBottom: '6px' }}>
               Not reliable: a {pct(result.capRatePct)} capitalization rate is far below the 15%–35% typical for small private companies. Check the build-up and growth rate.
             </div>
           )}
@@ -325,9 +325,9 @@ export default function IncomeApproachTab({ engagement, snapshot, locked, saving
 
       {result.warnings.length > 0 && (
         <div style={{ ...CARD, background: '#fffbeb', borderColor: '#fde68a' }}>
-          <div style={{ fontSize: '13px', fontWeight: 700, color: '#92400e', marginBottom: '4px' }}>Check before relying on the income approach</div>
+          <div style={{ fontSize: '15px', fontWeight: 700, color: '#92400e', marginBottom: '4px' }}>Check before relying on the income approach</div>
           {result.warnings.map((warning) => (
-            <div key={warning} style={{ fontSize: '12px', color: '#78350f' }}>• {warning}</div>
+            <div key={warning} style={{ fontSize: '14px', color: '#78350f' }}>• {warning}</div>
           ))}
         </div>
       )}

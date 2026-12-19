@@ -148,7 +148,7 @@ export default function EarningsBaseTab({ engagement, snapshot, companyState, lo
                 <option value={WEIGHTED_PERIOD} disabled={years.length === 0}>Weighted average of fiscal years</option>
               </select>,
             )}
-            {qoeSelected && <div style={{ fontSize: '11px', color: '#64748b', padding: '2px 0' }}>Quality of Earnings totals cover the trailing 12 months.</div>}
+            {qoeSelected && <div style={{ fontSize: '12px', color: '#64748b', padding: '2px 0' }}>Quality of Earnings totals cover the trailing 12 months.</div>}
             {!qoeSelected && value('period') === WEIGHTED_PERIOD &&
               years.map(({ period }) =>
                 row(
@@ -205,23 +205,23 @@ export default function EarningsBaseTab({ engagement, snapshot, companyState, lo
                   type="button"
                   disabled={locked || Boolean(saving)}
                   onClick={() => void save('lookup-owner-salary')}
-                  style={{ ...button, padding: '3px 8px', fontSize: '11px', opacity: locked || saving ? 0.55 : 1 }}
+                  style={{ ...button, padding: '5px 10px', fontSize: '13px', opacity: locked || saving ? 0.55 : 1 }}
                 >
                   {saving === 'bls' ? 'Looking up…' : 'Look up BLS'}
                 </button>
               </>,
             )}
-            <div style={{ fontSize: '11px', color: '#64748b', padding: '2px 0' }}>{String(value('ownerMarketSource') ?? 'No market salary yet.')}</div>
+            <div style={{ fontSize: '12px', color: '#64748b', padding: '2px 0' }}>{String(value('ownerMarketSource') ?? 'No market salary yet.')}</div>
           </div>
 
           <div>
             <div style={groupTitle}>Capital spending</div>
             {row('Normal annual capex', numberInput('normalCapex', result.capexSuggestion !== null ? money(result.capexSuggestion) : '$'))}
-            <div style={{ fontSize: '11px', color: '#64748b', padding: '2px 0' }}>Blank uses {result.capexBasis.toLowerCase()}.</div>
+            <div style={{ fontSize: '12px', color: '#64748b', padding: '2px 0' }}>Blank uses {result.capexBasis.toLowerCase()}.</div>
             {row('Capex support', textInput('capexNote'))}
             <div style={{ ...groupTitle, marginTop: '8px' }}>Working capital</div>
             {row('Normal (% of revenue)', numberInput('normalWorkingCapitalPct', result.workingCapital.actualPct !== null ? pct(result.workingCapital.actualPct) : '%', undefined, 'percent'))}
-            <div style={{ fontSize: '11px', color: '#64748b', padding: '2px 0' }}>Blank uses the actual level at the as-of date.</div>
+            <div style={{ fontSize: '12px', color: '#64748b', padding: '2px 0' }}>Blank uses the actual level at the as-of date.</div>
             {row('Working capital support', textInput('workingCapitalNote'))}
           </div>
         </div>
@@ -237,14 +237,14 @@ export default function EarningsBaseTab({ engagement, snapshot, companyState, lo
             <button
               type="button"
               onClick={() => setNormalizations([...normalizations, { id: newRowId(), label: '', amount: 0, note: null }])}
-              style={{ ...button, marginLeft: 'auto', padding: '3px 8px', fontSize: '11px' }}
+              style={{ ...button, marginLeft: 'auto', padding: '5px 10px', fontSize: '13px' }}
             >
               Add normalization
             </button>
           )}
         </div>
         {normalizations.length === 0 ? (
-          <div style={{ fontSize: '12px', color: '#64748b' }}>None recorded.</div>
+          <div style={{ fontSize: '14px', color: '#64748b' }}>None recorded.</div>
         ) : (
           <table style={{ width: '100%', maxWidth: '1100px', borderCollapse: 'collapse' }}>
             <thead>
@@ -274,7 +274,7 @@ export default function EarningsBaseTab({ engagement, snapshot, companyState, lo
                         <button
                           type="button"
                           onClick={() => setNormalizations(normalizations.filter((_, i) => i !== index))}
-                          style={{ border: 0, background: 'transparent', color: '#b91c1c', cursor: 'pointer', fontSize: '12px', fontWeight: 600 }}
+                          style={{ border: 0, background: 'transparent', color: '#b91c1c', cursor: 'pointer', fontSize: '14px', fontWeight: 600 }}
                         >
                           Remove
                         </button>
@@ -364,9 +364,9 @@ export default function EarningsBaseTab({ engagement, snapshot, companyState, lo
 
       {result.warnings.length > 0 && (
         <div style={{ ...CARD, background: '#fffbeb', borderColor: '#fde68a' }}>
-          <div style={{ fontSize: '13px', fontWeight: 700, color: '#92400e', marginBottom: '4px' }}>Check before relying on the earnings base</div>
+          <div style={{ fontSize: '15px', fontWeight: 700, color: '#92400e', marginBottom: '4px' }}>Check before relying on the earnings base</div>
           {result.warnings.map((warning) => (
-            <div key={warning} style={{ fontSize: '12px', color: '#78350f' }}>• {warning}</div>
+            <div key={warning} style={{ fontSize: '14px', color: '#78350f' }}>• {warning}</div>
           ))}
         </div>
       )}

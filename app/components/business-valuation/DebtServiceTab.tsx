@@ -68,7 +68,7 @@ export default function DebtServiceTab({ engagement, snapshot, locked, saving, r
   );
   const numberRow = (label: string, field: keyof DebtService, kind: 'money' | 'percent' | 'number', placeholder?: string) =>
     row(label, <NumberInput value={value(field)} onChange={(raw) => edit(field, raw)} kind={kind} disabled={locked} placeholder={placeholder} style={{ flex: 1, minWidth: 0 }} />);
-  const readOnly = (label: string, text: string) => row(label, <span style={{ fontSize: '12px', color: '#1e293b' }}>{text}</span>);
+  const readOnly = (label: string, text: string) => row(label, <span style={{ fontSize: '14px', color: '#1e293b' }}>{text}</span>);
   const tests = result.tests;
   const numCell = { ...td, textAlign: 'right' as const };
   const lineRow = (label: string, values: Array<number | null | undefined>, options: { bold?: boolean; format?: (v: number | null) => string } = {}) => (
@@ -144,7 +144,7 @@ export default function DebtServiceTab({ engagement, snapshot, locked, saving, r
           <div style={cardSubtitle}>Open loans from the debt schedule in the latest snapshot. Loans that stay with the business add to debt service.</div>
         </div>
         {result.existingLoans.length === 0 ? (
-          <div style={{ fontSize: '12px', color: '#64748b' }}>No open loans in the snapshot debt schedule.</div>
+          <div style={{ fontSize: '14px', color: '#64748b' }}>No open loans in the snapshot debt schedule.</div>
         ) : (
           <table style={{ width: '100%', maxWidth: '1000px', borderCollapse: 'collapse' }}>
             <thead>
@@ -198,14 +198,14 @@ export default function DebtServiceTab({ engagement, snapshot, locked, saving, r
               </tr>
             </thead>
             <tbody>
-              <tr><td colSpan={3} style={{ ...td, fontSize: '11px', fontWeight: 700, background: '#f8fafc', textTransform: 'uppercase' }}>Uses</td></tr>
+              <tr><td colSpan={3} style={{ ...td, fontSize: '12px', fontWeight: 700, background: '#f8fafc', textTransform: 'uppercase' }}>Uses</td></tr>
               {lineRow('Business (excluding real estate)', tests.map((test) => test.scenario?.uses.businessPrice))}
               {lineRow('Real estate', tests.map((test) => test.scenario?.uses.realEstate))}
               {lineRow('Working capital', tests.map((test) => test.scenario?.uses.workingCapital))}
               {lineRow('Closing costs', tests.map((test) => test.scenario?.uses.closingCosts))}
               {lineRow('SBA guarantee fee', tests.map((test) => test.scenario?.uses.guaranteeFee))}
               {lineRow('Total uses', tests.map((test) => test.scenario?.uses.total), { bold: true })}
-              <tr><td colSpan={3} style={{ ...td, fontSize: '11px', fontWeight: 700, background: '#f8fafc', textTransform: 'uppercase' }}>Sources</td></tr>
+              <tr><td colSpan={3} style={{ ...td, fontSize: '12px', fontWeight: 700, background: '#f8fafc', textTransform: 'uppercase' }}>Sources</td></tr>
               {lineRow('Buyer equity', tests.map((test) => test.scenario?.sources.buyerEquity))}
               {lineRow('Seller note', tests.map((test) => test.scenario?.sources.sellerNote))}
               {lineRow('SBA 7(a) loan, business', tests.map((test) => test.scenario?.sources.sbaLoan))}
@@ -225,7 +225,7 @@ export default function DebtServiceTab({ engagement, snapshot, locked, saving, r
               </tr>
             </thead>
             <tbody>
-              <tr><td colSpan={3} style={{ ...td, fontSize: '11px', fontWeight: 700, background: '#f8fafc', textTransform: 'uppercase' }}>Annual debt service</td></tr>
+              <tr><td colSpan={3} style={{ ...td, fontSize: '12px', fontWeight: 700, background: '#f8fafc', textTransform: 'uppercase' }}>Annual debt service</td></tr>
               {lineRow('SBA loan, business', tests.map((test) => test.scenario?.debtService.sbaLoan))}
               {lineRow('SBA loan, real estate', tests.map((test) => test.scenario?.debtService.realEstateLoan))}
               {lineRow('Seller note', tests.map((test) => test.scenario?.debtService.sellerNote))}
@@ -234,7 +234,7 @@ export default function DebtServiceTab({ engagement, snapshot, locked, saving, r
               {(['earningsBase', 'latestYear'] as const).map((key) => {
                 const label = tests[0]?.coverage.find((line) => line.key === key)?.label || '';
                 return [
-                  <tr key={`${key}-head`}><td colSpan={3} style={{ ...td, fontSize: '11px', fontWeight: 700, background: '#f8fafc', textTransform: 'uppercase' }}>{label}</td></tr>,
+                  <tr key={`${key}-head`}><td colSpan={3} style={{ ...td, fontSize: '12px', fontWeight: 700, background: '#f8fafc', textTransform: 'uppercase' }}>{label}</td></tr>,
                   <tr key={`${key}-cash`}>
                     <td style={td}>Cash available for debt service</td>
                     {tests.map((test) => <td key={test.key} style={numCell}>{money(test.coverage.find((line) => line.key === key)?.cashAvailable ?? null)}</td>)}
@@ -253,19 +253,19 @@ export default function DebtServiceTab({ engagement, snapshot, locked, saving, r
                   </tr>,
                 ];
               })}
-              <tr><td colSpan={3} style={{ ...td, fontSize: '11px', fontWeight: 700, background: '#f8fafc', textTransform: 'uppercase' }}>Capacity</td></tr>
+              <tr><td colSpan={3} style={{ ...td, fontSize: '12px', fontWeight: 700, background: '#f8fafc', textTransform: 'uppercase' }}>Capacity</td></tr>
               {lineRow(`Highest price at ${times(result.requiredDscr)} on the earnings base`, tests.map((test) => test.maxSupportablePrice))}
             </tbody>
           </table>
-          <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>Pre-tax coverage. The highest price keeps the same down payment, seller note, and loan terms.</div>
+          <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px' }}>Pre-tax coverage. The highest price keeps the same down payment, seller note, and loan terms.</div>
         </div>
       </div>
 
       {result.warnings.length > 0 && (
         <div style={{ ...CARD, background: '#fffbeb', borderColor: '#fde68a' }}>
-          <div style={{ fontSize: '13px', fontWeight: 700, color: '#92400e', marginBottom: '4px' }}>Debt service warnings</div>
+          <div style={{ fontSize: '15px', fontWeight: 700, color: '#92400e', marginBottom: '4px' }}>Debt service warnings</div>
           {result.warnings.map((warning) => (
-            <div key={warning} style={{ fontSize: '12px', color: '#78350f' }}>• {warning}</div>
+            <div key={warning} style={{ fontSize: '14px', color: '#78350f' }}>• {warning}</div>
           ))}
         </div>
       )}

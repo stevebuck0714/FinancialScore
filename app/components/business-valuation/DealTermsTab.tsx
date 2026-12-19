@@ -124,13 +124,13 @@ export default function DealTermsTab({ engagement, snapshot, documents, locked, 
           <div>
             <div style={groupTitle}>Price</div>
             {numberField('purchasePrice', 'Purchase price')}
-            {row('Transaction structure', <span style={{ fontSize: '12px', color: '#1e293b' }}>{TRANSACTION_LABELS[engagement.transactionStructure] || engagement.transactionStructure}</span>)}
+            {row('Transaction structure', <span style={{ fontSize: '14px', color: '#1e293b' }}>{TRANSACTION_LABELS[engagement.transactionStructure] || engagement.transactionStructure}</span>)}
             {numberField('inventoryAmount', 'Inventory in price', 'Book value')}
             {numberField('workingCapitalTarget', 'Working capital target')}
             <div style={{ ...groupTitle, marginTop: '8px' }}>Assets included</div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2px 12px' }}>
               {INCLUDED_ASSET_KEYS.map((key) => (
-                <label key={key} style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '12px', color: '#1e293b', cursor: locked ? 'not-allowed' : 'pointer' }}>
+                <label key={key} style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '14px', color: '#1e293b', cursor: locked ? 'not-allowed' : 'pointer' }}>
                   <input type="checkbox" disabled={locked} checked={Boolean(included[key])} onChange={(event) => toggleIncluded(key, event.target.checked)} style={{ margin: 0 }} />
                   {INCLUDED_ASSET_LABELS[key]}
                 </label>
@@ -216,7 +216,7 @@ export default function DealTermsTab({ engagement, snapshot, documents, locked, 
                             documentId: appraisal.documentId || '',
                             notes: appraisal.notes || '',
                           })}
-                          style={{ border: 0, background: 'transparent', color: '#2751d0', cursor: 'pointer', fontSize: '12px', fontWeight: 600 }}
+                          style={{ border: 0, background: 'transparent', color: '#2751d0', cursor: 'pointer', fontSize: '14px', fontWeight: 600 }}
                         >
                           Edit
                         </button>
@@ -224,7 +224,7 @@ export default function DealTermsTab({ engagement, snapshot, documents, locked, 
                           type="button"
                           disabled={Boolean(saving)}
                           onClick={() => void run('appraisal', { action: 'delete-appraisal', appraisalId: appraisal.id })}
-                          style={{ border: 0, background: 'transparent', color: '#b91c1c', cursor: 'pointer', fontSize: '12px', fontWeight: 600 }}
+                          style={{ border: 0, background: 'transparent', color: '#b91c1c', cursor: 'pointer', fontSize: '14px', fontWeight: 600 }}
                         >
                           Remove
                         </button>
@@ -360,9 +360,9 @@ export default function DealTermsTab({ engagement, snapshot, documents, locked, 
 
       {breakdown.warnings.length > 0 && (
         <div style={{ ...CARD, background: '#fffbeb', borderColor: '#fde68a' }}>
-          <div style={{ fontSize: '13px', fontWeight: 700, color: '#92400e', marginBottom: '4px' }}>Check before relying on the breakdown</div>
+          <div style={{ fontSize: '15px', fontWeight: 700, color: '#92400e', marginBottom: '4px' }}>Check before relying on the breakdown</div>
           {breakdown.warnings.map((warning) => (
-            <div key={warning} style={{ fontSize: '12px', color: '#78350f' }}>• {warning}</div>
+            <div key={warning} style={{ fontSize: '14px', color: '#78350f' }}>• {warning}</div>
           ))}
         </div>
       )}

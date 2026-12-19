@@ -27,7 +27,7 @@ type Props = {
 };
 
 const newRowId = () => globalThis.crypto?.randomUUID?.() ?? `i${Date.now()}`;
-const checkboxLabel = { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#1e293b' } as const;
+const checkboxLabel = { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '14px', color: '#1e293b' } as const;
 
 export default function AssetApproachTab({ engagement, snapshot, locked, saving, run }: Props) {
   const saved: AssetApproach = engagement.assetApproach;
@@ -108,7 +108,7 @@ export default function AssetApproachTab({ engagement, snapshot, locked, saving,
   );
   const sectionRow = (label: string) => (
     <tr key={label}>
-      <td style={{ ...td, fontSize: '11px', fontWeight: 700, color: '#0f172a', textTransform: 'uppercase', letterSpacing: '.03em', background: '#f8fafc' }} colSpan={6}>{label}</td>
+      <td style={{ ...td, fontSize: '12px', fontWeight: 700, color: '#0f172a', textTransform: 'uppercase', letterSpacing: '.03em', background: '#f8fafc' }} colSpan={6}>{label}</td>
     </tr>
   );
 
@@ -179,14 +179,14 @@ export default function AssetApproachTab({ engagement, snapshot, locked, saving,
             <button
               type="button"
               onClick={() => setIntangibles([...intangibles, { id: newRowId(), label: '', amount: 0, note: null }])}
-              style={{ ...button, marginLeft: 'auto', padding: '3px 8px', fontSize: '11px' }}
+              style={{ ...button, marginLeft: 'auto', padding: '5px 10px', fontSize: '13px' }}
             >
               Add intangible
             </button>
           )}
         </div>
         {intangibles.length === 0 ? (
-          <div style={{ fontSize: '12px', color: '#64748b' }}>None recorded.</div>
+          <div style={{ fontSize: '14px', color: '#64748b' }}>None recorded.</div>
         ) : (
           <table style={{ width: '100%', maxWidth: '1100px', borderCollapse: 'collapse' }}>
             <thead>
@@ -210,7 +210,7 @@ export default function AssetApproachTab({ engagement, snapshot, locked, saving,
                         <button
                           type="button"
                           onClick={() => setIntangibles(intangibles.filter((_, i) => i !== index))}
-                          style={{ border: 0, background: 'transparent', color: '#b91c1c', cursor: 'pointer', fontSize: '12px', fontWeight: 600 }}
+                          style={{ border: 0, background: 'transparent', color: '#b91c1c', cursor: 'pointer', fontSize: '14px', fontWeight: 600 }}
                         >
                           Remove
                         </button>
@@ -248,9 +248,9 @@ export default function AssetApproachTab({ engagement, snapshot, locked, saving,
 
       {result.warnings.length > 0 && (
         <div style={{ ...CARD, background: '#fffbeb', borderColor: '#fde68a' }}>
-          <div style={{ fontSize: '13px', fontWeight: 700, color: '#92400e', marginBottom: '4px' }}>Check before relying on the asset approach</div>
+          <div style={{ fontSize: '15px', fontWeight: 700, color: '#92400e', marginBottom: '4px' }}>Check before relying on the asset approach</div>
           {result.warnings.map((warning) => (
-            <div key={warning} style={{ fontSize: '12px', color: '#78350f' }}>• {warning}</div>
+            <div key={warning} style={{ fontSize: '14px', color: '#78350f' }}>• {warning}</div>
           ))}
         </div>
       )}

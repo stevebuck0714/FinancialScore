@@ -277,7 +277,7 @@ export default function ReportTab({ engagement, snapshot, companyName, companyPr
             <div style={cardSubtitle}>Built from the saved inputs on every tab. Export opens in Word with a cover, table of contents, and page numbers.</div>
           </div>
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '10px' }}>
-            {exportError && <span style={{ fontSize: '11px', fontWeight: 600, color: '#b91c1c' }}>{exportError}</span>}
+            {exportError && <span style={{ fontSize: '12px', fontWeight: 600, color: '#b91c1c' }}>{exportError}</span>}
             <button type="button" disabled={exporting} onClick={() => void exportReport()} style={{ ...button, opacity: exporting ? 0.6 : 1 }}>
               {exporting ? 'Exporting…' : 'Export to Word'}
             </button>
@@ -285,8 +285,8 @@ export default function ReportTab({ engagement, snapshot, companyName, companyPr
         </div>
         {readiness.length > 0 && (
           <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '4px', padding: '6px 10px' }}>
-            <div style={{ fontSize: '12px', fontWeight: 700, color: '#92400e', marginBottom: '2px' }}>Before issuing</div>
-            {readiness.map((item) => <div key={item} style={{ fontSize: '12px', color: '#78350f' }}>• {item}</div>)}
+            <div style={{ fontSize: '15px', fontWeight: 700, color: '#92400e', marginBottom: '2px' }}>Before issuing</div>
+            {readiness.map((item) => <div key={item} style={{ fontSize: '14px', color: '#78350f' }}>• {item}</div>)}
           </div>
         )}
       </div>

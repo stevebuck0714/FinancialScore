@@ -125,9 +125,9 @@ export default function ValuationMarketComparison({
             </button>
           </div>
         </div>
-        {error && <div style={{ fontSize: '12px', color: '#b91c1c', marginBottom: '8px' }}>{error}</div>}
+        {error && <div style={{ fontSize: '14px', color: '#b91c1c', marginBottom: '8px' }}>{error}</div>}
         <MarketSourceFields value={value} edit={edit} locked={false} />
-        <div style={{ ...cardSubtitle, marginTop: '8px' }}>
+        <div style={{ ...cardSubtitle, fontSize: '14px', marginTop: '8px' }}>
           Company figures: SDE and EBITDA use the Quality of Earnings from the QoE Adjustments container ({money(qualityOfEarnings)}); revenue is the last twelve months ({money(revenue)}).
         </div>
       </div>

@@ -95,7 +95,7 @@ export default function BenchmarkingTab({ engagement, snapshot, context, locked,
             )}
             {row(
               'Matched',
-              <span style={{ fontSize: '12px', color: table ? '#1e293b' : '#b45309' }}>
+              <span style={{ fontSize: '14px', color: table ? '#1e293b' : '#b45309' }}>
                 {sourceChanged ? 'Save to load the new code or band' : table ? `${table.industryId} ${table.industryName}, ${table.sizeBand}` : 'No match'}
               </span>,
             )}
@@ -132,7 +132,7 @@ export default function BenchmarkingTab({ engagement, snapshot, context, locked,
           <tbody>
             {BENCHMARK_GROUPS.flatMap((group) => [
               <tr key={group.key}>
-                <td colSpan={columnCount} style={{ ...td, fontSize: '11px', fontWeight: 700, color: '#0f172a', background: '#f8fafc', textTransform: 'uppercase' }}>{group.label}</td>
+                <td colSpan={columnCount} style={{ ...td, fontSize: '12px', fontWeight: 700, color: '#0f172a', background: '#f8fafc', textTransform: 'uppercase' }}>{group.label}</td>
               </tr>,
               ...result.rows
                 .filter((item) => item.group === group.key)
@@ -153,16 +153,16 @@ export default function BenchmarkingTab({ engagement, snapshot, context, locked,
             ])}
           </tbody>
         </table>
-        <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>
+        <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px' }}>
           Industry table figures are 5-year values. * All asset sizes, because the size band has no figure. No better or worse direction for: {NEUTRAL_METRICS}.
         </div>
       </div>
 
       {result.warnings.length > 0 && (
         <div style={{ ...CARD, background: '#fffbeb', borderColor: '#fde68a' }}>
-          <div style={{ fontSize: '13px', fontWeight: 700, color: '#92400e', marginBottom: '4px' }}>Benchmarking warnings</div>
+          <div style={{ fontSize: '15px', fontWeight: 700, color: '#92400e', marginBottom: '4px' }}>Benchmarking warnings</div>
           {result.warnings.map((warning) => (
-            <div key={warning} style={{ fontSize: '12px', color: '#78350f' }}>• {warning}</div>
+            <div key={warning} style={{ fontSize: '14px', color: '#78350f' }}>• {warning}</div>
           ))}
         </div>
       )}
