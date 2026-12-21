@@ -120,7 +120,7 @@ export async function buildProductYtdGapDataVersion(companyId: string): Promise<
     loadCsiShipmentFingerprint(companyId),
   ]);
   return hashCacheParts([
-    'product-ytd-gap-v3',
+    'product-ytd-gap-v4',
     companyId,
     estMonthKey(),
     forecast._max.updatedAt?.toISOString() ?? null,

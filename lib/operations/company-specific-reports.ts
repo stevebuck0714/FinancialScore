@@ -674,10 +674,17 @@ export function isAtlanticPrecisionCompany(
   return name.includes('atlantic precision');
 }
 
+/** Tooling and prototype items Atlantic Precision bills without a T- or P- prefix. */
+const ATLANTIC_PRECISION_NON_PRODUCT_ITEMS = new Set([
+  'PPAP SAMPLES', // prototype
+  'TOOL', // tooling
+]);
+
 /** Atlantic Precision does not count tooling (T-) or prototype (P-) items as product revenue. */
 export function isNonProductItem(companyId: string | null | undefined, itemSku: unknown): boolean {
   if (!isAtlanticPrecisionCompany(companyId)) return false;
-  return /^[TP]-/i.test(String(itemSku ?? '').trim());
+  const sku = String(itemSku ?? '').trim();
+  return /^[TP]-/i.test(sku) || ATLANTIC_PRECISION_NON_PRODUCT_ITEMS.has(sku.replace(/\s+/g, ' ').toUpperCase());
 }
 
 /** Overseas customers Atlantic Precision leaves out of product revenue. */
@@ -695,6 +702,36 @@ export function isExcludedProductCustomer(companyId: string | null | undefined, 
   if (!isAtlanticPrecisionCompany(companyId)) return false;
   const id = String(customerId ?? '').trim().replace(/^0+(?=\d)/, '');
   return ATLANTIC_PRECISION_EXCLUDED_CUSTOMER_IDS.has(id);
+}
+
+/**
+ * Atlantic Precision invoices that move product between a customer's locations
+ * rather than sell it. Each pair offsets, and the client reports neither side.
+ */
+const ATLANTIC_PRECISION_EXCLUDED_INVOICE_NOS = new Set([
+  // Jun 2026 Daikin transfer of 42,000 x 4590-51001 from 1319905 to 1319903,
+  // processed as an RMA credit plus a re-invoice instead of through OE.
+  'CR0000001344',
+  '202603161',
+]);
+
+export function isExcludedProductInvoice(companyId: string | null | undefined, invoiceNo: unknown): boolean {
+  if (!isAtlanticPrecisionCompany(companyId)) return false;
+  return ATLANTIC_PRECISION_EXCLUDED_INVOICE_NOS.has(String(invoiceNo ?? '').trim().toUpperCase());
+}
+
+/**
+ * Header-only adjustment memos (debit memos, price corrections) the client has
+ * approved for item actuals. Each one is added only after the client confirms
+ * it belongs on the order's item; every other memo stays out.
+ */
+const ATLANTIC_PRECISION_APPROVED_ADJUSTMENT_MEMOS = new Set([
+  'DR0000000240', // Nov 2026 Modine RI 4502-2501 price correction on invoice 202605808
+]);
+
+export function isApprovedInvoiceAdjustment(companyId: string | null | undefined, invoiceNo: unknown): boolean {
+  if (!isAtlanticPrecisionCompany(companyId)) return false;
+  return ATLANTIC_PRECISION_APPROVED_ADJUSTMENT_MEMOS.has(String(invoiceNo ?? '').trim().toUpperCase());
 }
 
 export function isHuntRealEstateCompany(

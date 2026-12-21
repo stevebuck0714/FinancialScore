@@ -8,6 +8,11 @@ import { computeDailyPnlMovementsFromGL } from '@/lib/financial/daily-bs-from-gl
 import { syncErpDailyFinancialsFromGL } from '@/lib/financial/sync-erp-daily-financials';
 import { captureFilledOrderLines, ensureCustomerOrderLineFilledTables, type FilledOrderLineInput } from '@/lib/operations/product-order-filled';
 import { ensureProductRevenueTables } from '@/lib/operations/product-revenue-actual-db';
+import {
+  isApprovedInvoiceAdjustment,
+  isExcludedProductInvoice,
+  isNonProductItem,
+} from '@/lib/operations/company-specific-reports';
 import { estCalendarDateUtc } from '@/lib/time/eastern';
 import { ensureUnmappedInforAccountMappings } from '@/lib/infor-m3/account-mapping-seed';
 
@@ -846,6 +851,19 @@ function buildSlInvHdrsWindowFilter(window?: SyncWindow, field = 'InvDate'): str
   return `(${field} >= '${start}' and ${field} < '${endExclusive}')`;
 }
 
+/**
+ * Invoices dated in the window, plus any created or changed in it. Clients key
+ * invoices and memos days or weeks after their invoice date (Atlantic's
+ * #202605804 is dated Oct 12 but was entered Nov 2), so an invoice-date window
+ * alone never sees them once that date's pull has run.
+ */
+function buildInvoiceWindowFilter(window: SyncWindow | undefined, dateField: string): string | null {
+  const invoiceDateFilter = buildSlInvHdrsWindowFilter(window, dateField);
+  const recordDateFilter = buildSlInvHdrsWindowFilter(window, 'RecordDate');
+  if (!invoiceDateFilter || !recordDateFilter) return null;
+  return `(${invoiceDateFilter} or ${recordDateFilter})`;
+}
+
 // SLInvItems does not exist in every CSI tenant; SLInvItemAlls carries the
 // same posted invoice lines with the header date and customer joined in.
 function isInvoiceLineProgram(programId: string | null | undefined): boolean {
@@ -1395,7 +1413,7 @@ function applyCsiSourceWindowAndSort(
     return { endpointPath: next ? `${path}?${next}` : path, applied: true, allowRetryWithoutSourceWindow: true };
   }
   if (moduleType === 'sales' && ido === 'SLINVHDRS') {
-    const filter = buildSlInvHdrsWindowFilter(window);
+    const filter = buildInvoiceWindowFilter(window, 'InvDate');
     if (!filter) return { endpointPath, applied: false, allowRetryWithoutSourceWindow: true };
     if (!params.get('filter')) params.set('filter', filter);
     if (!params.get('orderby') && !params.get('orderBy')) params.set('orderby', 'InvDate desc, RecordDate desc');
@@ -1404,7 +1422,7 @@ function applyCsiSourceWindowAndSort(
   }
   if (moduleType === 'sales' && isInvoiceLineProgram(ido)) {
     const dateField = ido === 'SLINVITEMALLS' ? 'InvhdrInvDate' : 'InvDate';
-    const filter = buildSlInvHdrsWindowFilter(window, dateField);
+    const filter = buildInvoiceWindowFilter(window, dateField);
     if (!filter) return { endpointPath, applied: false, allowRetryWithoutSourceWindow: true };
     if (!params.get('filter')) params.set('filter', filter);
     if (!params.get('orderby') && !params.get('orderBy')) params.set('orderby', `${dateField} desc, RecordDate desc`);
@@ -5158,6 +5176,7 @@ async function saveProductInvoiceLines(
     const invoiceDate = parseMaybeDate(pickString(record, ['InvDate', 'InvhdrInvDate', 'invoiceDate', 'IVDT', 'RecordDate']));
     const itemSku = pickString(record, ['Item', 'item', 'ITNO', 'sku', 'itemCode']);
     if (!invoiceNo || !invoiceDate || !itemSku) return [];
+    if (isExcludedProductInvoice(companyId, invoiceNo)) return [];
     const customerName = pickString(record, ['DerCustName', 'CustName', 'CustaddrName', 'customerName']) || '';
     // Invoices the company bills to itself are internal transfers, not sales.
     if (ownName && normalizeLegalEntityName(customerName) === ownName) return [];
@@ -5190,6 +5209,28 @@ async function saveProductInvoiceLines(
       sourceProgram: context.miProgram,
     }];
   });
+  return upsertProductInvoiceLineRows(rows);
+}
+
+type ProductInvoiceLineRow = {
+  id: string;
+  companyId: string;
+  invoiceNo: string;
+  invoiceSequence: string;
+  orderId: string;
+  orderLineId: string;
+  sourceLineKey: string;
+  invoiceDate: Date;
+  customerId: string | null;
+  customerName: string;
+  customerPartNumber: string;
+  itemSku: string;
+  quantity: number;
+  revenue: number;
+  sourceProgram: string;
+};
+
+async function upsertProductInvoiceLineRows(rows: ProductInvoiceLineRow[]): Promise<number> {
   // Postgres rejects an upsert batch that touches the same conflict key twice.
   const uniqueRows = Array.from(
     new Map(
@@ -5220,6 +5261,127 @@ async function saveProductInvoiceLines(
     `);
   }
   return uniqueRows.length;
+}
+
+const INVOICE_ADJUSTMENT_SOURCE_PROGRAM = 'SLInvHdrs';
+
+/**
+ * CSI adjustment memos (BillType A, e.g. debit memos correcting a line's price)
+ * are header-only, so no invoice line carries their amount. Only client-approved
+ * memos count; each goes to its order's invoiced items, split by their invoiced
+ * revenue and dated on the memo. Returns the memo dates touched, for snapshot
+ * rebuilds.
+ */
+async function saveInvoiceAdjustmentLines(
+  companyId: string,
+  headerRecords: Record<string, unknown>[]
+): Promise<{ saved: number; minDay: Date | null; maxDay: Date | null }> {
+  const company = await prisma.company.findUnique({ where: { id: companyId }, select: { name: true } });
+  const ownName = normalizeLegalEntityName(company?.name);
+  const memos = new Map<string, {
+    invoiceNo: string;
+    invoiceDate: Date;
+    orderId: string;
+    customerId: string | null;
+    customerName: string;
+    amount: number;
+  }>();
+  for (const record of headerRecords) {
+    if (String(pickString(record, ['BillType', 'billType']) || '').toUpperCase() !== 'A') continue;
+    const invoiceNo = pickString(record, ['InvNum', 'invoiceNo']);
+    const invoiceDate = parseMaybeDate(pickString(record, ['InvDate', 'invoiceDate']));
+    const orderId = pickString(record, ['CoNum', 'orderId']);
+    const amount = pickNumber(record, ['Price', 'price']);
+    if (!invoiceNo || !invoiceDate || !orderId || amount === 0) continue;
+    if (!isApprovedInvoiceAdjustment(companyId, invoiceNo)) continue;
+    const customerName = pickString(record, ['AddrName', 'CustName', 'customerName']) || '';
+    if (ownName && normalizeLegalEntityName(customerName) === ownName) continue;
+    memos.set(invoiceNo, {
+      invoiceNo,
+      invoiceDate,
+      orderId,
+      customerId: pickString(record, ['CustNum', 'custNum']),
+      customerName,
+      amount,
+    });
+  }
+  if (memos.size === 0) return { saved: 0, minDay: null, maxDay: null };
+  await ensureProductRevenueTables();
+
+  const invoiceNos = Array.from(memos.keys());
+  const itemizedRows = await prisma.$queryRaw<Array<{ invoiceNo: string }>>(Prisma.sql`
+    SELECT DISTINCT "invoiceNo" FROM "ProductInvoiceLineFact"
+    WHERE "companyId" = ${companyId} AND "invoiceNo" = ANY(${invoiceNos})
+      AND "sourceProgram" <> ${INVOICE_ADJUSTMENT_SOURCE_PROGRAM}
+  `);
+  for (const row of itemizedRows) memos.delete(row.invoiceNo);
+  if (memos.size === 0) return { saved: 0, minDay: null, maxDay: null };
+
+  const orderIds = Array.from(new Set(Array.from(memos.values()).map((memo) => memo.orderId)));
+  const orderItems = await prisma.$queryRaw<Array<{
+    orderId: string;
+    itemSku: string;
+    customerPartNumber: string;
+    revenue: number | null;
+  }>>(Prisma.sql`
+    SELECT "orderId", "itemSku", "customerPartNumber", SUM("revenue")::double precision AS revenue
+    FROM "ProductInvoiceLineFact"
+    WHERE "companyId" = ${companyId} AND "orderId" = ANY(${orderIds})
+      AND "sourceProgram" <> ${INVOICE_ADJUSTMENT_SOURCE_PROGRAM}
+    GROUP BY 1, 2, 3
+  `);
+  const itemsByOrder = new Map<string, typeof orderItems>();
+  for (const row of orderItems) {
+    const list = itemsByOrder.get(row.orderId) || [];
+    list.push(row);
+    itemsByOrder.set(row.orderId, list);
+  }
+
+  const rows: ProductInvoiceLineRow[] = [];
+  for (const memo of memos.values()) {
+    const orderLines = itemsByOrder.get(memo.orderId) || [];
+    const productLines = orderLines.filter((item) => !isNonProductItem(companyId, item.itemSku));
+    const items = productLines.length > 0 ? productLines : orderLines;
+    if (items.length === 0) continue;
+    const weights = items.map((item) => Math.max(0, Number(item.revenue || 0)));
+    const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+    const shares = items.map((_, index) =>
+      Math.round(memo.amount * (totalWeight > 0 ? weights[index] / totalWeight : 1 / items.length) * 100) / 100
+    );
+    const largest = shares.reduce((best, share, index) => (Math.abs(share) > Math.abs(shares[best]) ? index : best), 0);
+    shares[largest] = Math.round((shares[largest] + memo.amount - shares.reduce((sum, share) => sum + share, 0)) * 100) / 100;
+    items.forEach((item, index) => {
+      rows.push({
+        id: randomUUID(),
+        companyId,
+        invoiceNo: memo.invoiceNo,
+        invoiceSequence: '',
+        orderId: memo.orderId,
+        orderLineId: '',
+        sourceLineKey: `ADJ|${item.itemSku}|${item.customerPartNumber}`,
+        invoiceDate: memo.invoiceDate,
+        customerId: memo.customerId,
+        customerName: memo.customerName,
+        customerPartNumber: item.customerPartNumber,
+        itemSku: item.itemSku,
+        quantity: 0,
+        revenue: shares[index],
+        sourceProgram: INVOICE_ADJUSTMENT_SOURCE_PROGRAM,
+      });
+    });
+  }
+
+  // A memo's split follows the order's current items, so replace its prior rows.
+  const allocatedInvoiceNos = Array.from(new Set(rows.map((row) => row.invoiceNo)));
+  if (allocatedInvoiceNos.length === 0) return { saved: 0, minDay: null, maxDay: null };
+  await prisma.$executeRaw(Prisma.sql`
+    DELETE FROM "ProductInvoiceLineFact"
+    WHERE "companyId" = ${companyId} AND "invoiceNo" = ANY(${allocatedInvoiceNos})
+      AND "sourceProgram" = ${INVOICE_ADJUSTMENT_SOURCE_PROGRAM}
+  `);
+  const saved = await upsertProductInvoiceLineRows(rows);
+  const days = rows.map((row) => row.invoiceDate.getTime());
+  return { saved, minDay: new Date(Math.min(...days)), maxDay: new Date(Math.max(...days)) };
 }
 
 async function companyHasInvoiceLineFacts(companyId: string): Promise<boolean> {
@@ -5386,7 +5548,11 @@ export async function backfillInvoiceLinesFromCsi(options: {
   mongooseConfig?: string;
   site?: string;
   ido?: 'SLInvItemAlls' | 'SLInvItems';
-}): Promise<{ months: Array<{ month: string; fetched: number; saved: number }>; snapshots: { days: number; customerRows: number; productRows: number } }> {
+}): Promise<{
+  months: Array<{ month: string; fetched: number; saved: number }>;
+  adjustments: { memos: number; saved: number };
+  snapshots: { days: number; customerRows: number; productRows: number };
+}> {
   const { companyId } = options;
   const ido = options.ido || 'SLInvItemAlls';
   const servicePrefix = options.servicePrefix || '/APR_PRD/CSI/IDORequestService';
@@ -5399,41 +5565,73 @@ export async function backfillInvoiceLinesFromCsi(options: {
   if (options.mongooseConfig) headers['X-Infor-MongooseConfig'] = options.mongooseConfig;
   if (options.site) headers['X-Infor-Site'] = options.site;
 
+  const loadPages = async (
+    loadIdo: string,
+    params: Record<string, string>,
+    label: string,
+    onPage: (items: Record<string, unknown>[]) => Promise<void>
+  ) => {
+    let bookmark = '';
+    for (let page = 0; page < 500; page += 1) {
+      const query = new URLSearchParams({ ...params, recordCap: '1000' });
+      if (bookmark) query.set('bookmark', bookmark);
+      const result = await callInforIonApi(credentials, `${servicePrefix}/ido/load/${loadIdo}?${query.toString()}`, {
+        timeoutMs: 90_000,
+        headers,
+        meta: { programId: loadIdo, sourcePath: 'invoice-line-backfill' },
+      });
+      if (!isTransportAndPayloadSuccess(result)) {
+        throw new Error(`${loadIdo} ${label}: ${extractResponseMessage(result.body) || `HTTP ${result.status}`}`);
+      }
+      const body = result.body as Record<string, unknown>;
+      const items = Array.isArray(body.Items) ? (body.Items as Record<string, unknown>[]) : [];
+      await onPage(items);
+      const paging = extractPagingState(result.body);
+      if (!paging.moreRowsExist || !paging.bookmark || items.length === 0) break;
+      bookmark = paging.bookmark;
+    }
+  };
+
   const months: Array<{ month: string; fetched: number; saved: number }> = [];
+  const adjustmentHeaders: Record<string, unknown>[] = [];
   const cursor = new Date(Date.UTC(options.startDay.getUTCFullYear(), options.startDay.getUTCMonth(), 1));
   const lastDay = startOfUtcDay(options.endDay);
   while (cursor <= lastDay) {
     const monthStart = new Date(Math.max(cursor.getTime(), startOfUtcDay(options.startDay).getTime()));
     const nextMonth = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 1));
     const monthEnd = new Date(Math.min(nextMonth.getTime() - 86_400_000, lastDay.getTime()));
-    const filter = buildSlInvHdrsWindowFilter({ startDate: monthStart, endDate: monthEnd, mode: 'backfill' }, dateField);
-    let bookmark = '';
+    const monthWindow = { startDate: monthStart, endDate: monthEnd, mode: 'backfill' as const };
+    const label = monthStart.toISOString().slice(0, 7);
     let fetched = 0;
     let saved = 0;
-    for (let page = 0; page < 500; page += 1) {
-      const params = new URLSearchParams({ properties, filter: filter || '', orderby: `${dateField} asc`, recordCap: '1000' });
-      if (bookmark) params.set('bookmark', bookmark);
-      const result = await callInforIonApi(credentials, `${servicePrefix}/ido/load/${ido}?${params.toString()}`, {
-        timeoutMs: 90_000,
-        headers,
-        meta: { programId: ido, sourcePath: 'invoice-line-backfill' },
-      });
-      if (!isTransportAndPayloadSuccess(result)) {
-        throw new Error(`${ido} ${monthStart.toISOString().slice(0, 7)}: ${extractResponseMessage(result.body) || `HTTP ${result.status}`}`);
+    await loadPages(
+      ido,
+      { properties, filter: buildSlInvHdrsWindowFilter(monthWindow, dateField) || '', orderby: `${dateField} asc` },
+      label,
+      async (items) => {
+        fetched += items.length;
+        saved += await saveProductInvoiceLines(companyId, items, { miProgram: ido });
       }
-      const body = result.body as Record<string, unknown>;
-      const items = Array.isArray(body.Items) ? (body.Items as Record<string, unknown>[]) : [];
-      fetched += items.length;
-      saved += await saveProductInvoiceLines(companyId, items, { miProgram: ido });
-      const paging = extractPagingState(result.body);
-      if (!paging.moreRowsExist || !paging.bookmark || items.length === 0) break;
-      bookmark = paging.bookmark;
-    }
-    months.push({ month: monthStart.toISOString().slice(0, 7), fetched, saved });
+    );
+    await loadPages(
+      'SLInvHdrs',
+      {
+        properties: 'InvNum,InvDate,CustNum,AddrName,CoNum,BillType,Price',
+        filter: `(${buildSlInvHdrsWindowFilter(monthWindow, 'InvDate')} and BillType = 'A')`,
+        orderby: 'InvDate asc',
+      },
+      label,
+      async (items) => {
+        adjustmentHeaders.push(...items);
+      }
+    );
+    months.push({ month: label, fetched, saved });
     cursor.setTime(nextMonth.getTime());
   }
+  // Memos split across their order's items, so they load after every month's lines.
+  const adjustmentResult = await saveInvoiceAdjustmentLines(companyId, adjustmentHeaders);
   const snapshots = await rebuildDailySalesSnapshotsFromInvoiceLines(companyId, options.startDay, options.endDay);
-  return { months, snapshots };
+  return { months, adjustments: { memos: adjustmentHeaders.length, saved: adjustmentResult.saved }, snapshots };
 }
 
 async function rebuildSalesSnapshotsForInvoiceRecords(companyId: string, records: Record<string, unknown>[]): Promise<void> {
@@ -10622,12 +10820,15 @@ export async function syncInforM3OperationalData(
                   );
                 }
                 const salesProgram = salesProgramId;
+                // The CSI filter already scoped invoice lines to the window; the
+                // invoice-date window would drop lines keyed after their date.
+                const invoiceLineRecords = recordsAfterSiteFilter;
                 const invoiceLineRowsCreated = isSlInvItemsProgram
-                  ? await saveProductInvoiceLines(companyId, recordsAfterDateWindow, context)
+                  ? await saveProductInvoiceLines(companyId, invoiceLineRecords, context)
                   : 0;
                 if (invoiceLineRowsCreated > 0 && frequency === 'daily') {
                   try {
-                    await rebuildSalesSnapshotsForInvoiceRecords(companyId, recordsAfterDateWindow);
+                    await rebuildSalesSnapshotsForInvoiceRecords(companyId, invoiceLineRecords);
                   } catch (snapshotError) {
                     const msg = snapshotError instanceof Error ? snapshotError.message : 'invoice-line sales snapshot rebuild failed';
                     errors.push(`Sales/rebuildSalesSnapshotsFromInvoiceLines: ${msg}`);
@@ -10641,6 +10842,17 @@ export async function syncInforM3OperationalData(
                         resetSnapshot: !options?.bookmark,
                       })
                     : 0;
+                if (salesProgram === 'SLINVHDRS') {
+                  try {
+                    const adjustments = await saveInvoiceAdjustmentLines(companyId, recordsAfterSiteFilter);
+                    if (adjustments.minDay && adjustments.maxDay && frequency === 'daily') {
+                      await rebuildDailySalesSnapshotsFromInvoiceLines(companyId, adjustments.minDay, adjustments.maxDay);
+                    }
+                  } catch (adjustmentError) {
+                    const msg = adjustmentError instanceof Error ? adjustmentError.message : 'invoice adjustment save failed';
+                    errors.push(`Sales/saveInvoiceAdjustmentLines: ${msg}`);
+                  }
+                }
                 if (salesProgram === 'SLCOITEMS') {
                   slcosHydrationResult = await hydrateOrderLookupFromSlCos();
                   if (debugSync) {
@@ -11749,6 +11961,18 @@ export async function transformInforM3RawRun(options: {
         } catch (invoiceLineError) {
           const msg = invoiceLineError instanceof Error ? invoiceLineError.message : 'invoice-line replay failed';
           errors.push(`transform/saveProductInvoiceLines: ${msg}`);
+        }
+      }
+      if (salesInvoiceHeaderRecords.length > 0) {
+        try {
+          const adjustments = await saveInvoiceAdjustmentLines(companyId, salesInvoiceHeaderRecords);
+          recordsCreated += adjustments.saved;
+          if (adjustments.minDay && adjustments.maxDay && frequency === 'daily') {
+            await rebuildDailySalesSnapshotsFromInvoiceLines(companyId, adjustments.minDay, adjustments.maxDay);
+          }
+        } catch (adjustmentError) {
+          const msg = adjustmentError instanceof Error ? adjustmentError.message : 'invoice adjustment replay failed';
+          errors.push(`transform/saveInvoiceAdjustmentLines: ${msg}`);
         }
       }
       const slcoitemsRecords = salesProgramItems
