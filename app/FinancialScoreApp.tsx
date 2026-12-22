@@ -14823,7 +14823,7 @@ function FinancialScorePage() {
     if (valuationWordExportingId) return;
     const selected = valuationSectionDefinitions.filter((section) => valuationBuilderSelections[valuationPrintSelectionKey(section.id)]);
     if (selected.length === 0) {
-      alert('Select at least one section to print.');
+      alert('Select at least one section to download.');
       return;
     }
     const queue = selected.map((section) => ({
@@ -14911,7 +14911,7 @@ function FinancialScorePage() {
       } catch (error) {
         if (cancelled) return;
         console.error('Failed to export the selected valuation sections to Word:', error);
-        alert('Unable to print the selected sections to Word. Please try again.');
+        alert('Unable to download the selected sections to Word. Please try again.');
         finish();
       }
     };
@@ -23067,9 +23067,23 @@ function FinancialScorePage() {
             </div>
 
             <div style={{ padding: '18px 22px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc', color: '#334155', fontSize: '13px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-              <span>
-                This page defines the report sections and required content for build-out. Check Include in Print on each section, then use Print to download one Word document of the selected sections.
-              </span>
+              <span>Check the sections to include in Download Selected. Use Expand to choose the reports within a section.</span>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                {[true, false].map((checked) => (
+                  <button
+                    key={String(checked)}
+                    onClick={() =>
+                      setValuationBuilderSelections((prev) => ({
+                        ...prev,
+                        ...Object.fromEntries(valuationSectionDefinitions.map((section) => [valuationPrintSelectionKey(section.id), checked])),
+                      }))
+                    }
+                    style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff', color: '#334155', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    {checked ? 'Select all' : 'Clear all'}
+                  </button>
+                ))}
+              </div>
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
               <button
                 onClick={handleSaveValuationSelections}
@@ -23111,8 +23125,8 @@ function FinancialScorePage() {
                 onClick={startValuationPrintSelected}
                 disabled={!!valuationWordExportingId || valuationPrintSelectedCount === 0}
                 title={valuationPrintSelectedCount === 0
-                  ? 'Check Include in Print on at least one section'
-                  : 'Download the selected sections as one Word document, each section starting on a new page'}
+                  ? 'Check at least one section to download'
+                  : 'Download the checked sections as one Word document, each section starting on a new page'}
                 style={{
                   padding: '8px 12px',
                   borderRadius: '8px',
@@ -23127,8 +23141,8 @@ function FinancialScorePage() {
                 }}
               >
                 {valuationPrintIndex !== null
-                  ? `Preparing ${valuationPrintIndex + 1} of ${valuationPrintQueueRef.current.length}...`
-                  : `Print (${valuationPrintSelectedCount})`}
+                  ? `Downloading ${valuationPrintIndex + 1} of ${valuationPrintQueueRef.current.length}...`
+                  : `Download Selected (${valuationPrintSelectedCount})`}
               </button>
               </div>
             </div>
@@ -23146,17 +23160,16 @@ function FinancialScorePage() {
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                      <div style={{ fontSize: '16px', fontWeight: 800, color: '#1e293b' }}>{section.title}</div>
-                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 700, color: '#1f70c1', cursor: 'pointer' }}>
-                        <input
-                          type="checkbox"
-                          checked={!!valuationBuilderSelections[valuationPrintSelectionKey(section.id)]}
-                          onChange={(e) => setValuationBuilderSelections((prev) => ({ ...prev, [valuationPrintSelectionKey(section.id)]: e.target.checked }))}
-                        />
-                        Include in Print
-                      </label>
-                    </div>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '16px', fontWeight: 800, color: '#1e293b', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={!!valuationBuilderSelections[valuationPrintSelectionKey(section.id)]}
+                        onChange={(e) => setValuationBuilderSelections((prev) => ({ ...prev, [valuationPrintSelectionKey(section.id)]: e.target.checked }))}
+                        title="Include in Download Selected"
+                        style={{ width: '16px', height: '16px' }}
+                      />
+                      {section.title}
+                    </label>
                     <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                       {section.rows.length > 0 && (
                         <button
