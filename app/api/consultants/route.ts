@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { requireAuth } from '@/lib/tenant-security';
 import { auditCompanyOperation } from '@/lib/audit-logger';
 import { deactivateCompany } from '@/lib/company-lifecycle';
+import { CompanyBillingCancellationError, cancelCompanyBilling } from '@/lib/company-billing';
 
 async function hasCompanyColumn(columnName: string): Promise<boolean> {
   const runtimeCompanyModel = ((prisma as any)?._runtimeDataModel?.models?.Company || null) as
@@ -497,13 +498,30 @@ export async function DELETE(request: NextRequest) {
         userId: true,
         fullName: true,
         companies: {
-          select: { id: true }
+          select: { id: true, name: true }
         }
       }
     });
 
     if (!consultant) {
       return NextResponse.json({ success: true, message: 'Consultant was already removed.' });
+    }
+
+    // Billing is cancelled for every company first, so a USAePay failure stops
+    // before any company is deactivated or the consultant is removed.
+    const billingCancelledByCompany = new Map<string, string[]>();
+    for (const company of consultant.companies) {
+      try {
+        const cancelled = await cancelCompanyBilling(company.id, context.email);
+        billingCancelledByCompany.set(company.id, cancelled.map((item) => item.label));
+      } catch (error) {
+        console.error('Consultant delete: billing cancellation failed', error);
+        const reason = error instanceof CompanyBillingCancellationError ? error.message : 'Could not cancel billing in USAePay';
+        return NextResponse.json(
+          { error: `${reason} for company ${company.name}. The consultant was not deleted.` },
+          { status: 502 }
+        );
+      }
     }
 
     // Company data is retained: the consultant's companies become INACTIVE and
@@ -517,6 +535,7 @@ export async function DELETE(request: NextRequest) {
           formerConsultantId: id,
           accessRevoked: result.accessRevoked,
           dataRetainUntil: result.dataRetainUntil.toISOString(),
+          billingCancelled: billingCancelledByCompany.get(company.id) ?? [],
         });
       }
     }

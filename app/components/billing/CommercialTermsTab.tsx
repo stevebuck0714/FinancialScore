@@ -400,7 +400,17 @@ export default function CommercialTermsTab() {
   }, []);
 
   const deleteCompany = async (company: CompanyRow) => {
-    const typedName = window.prompt(`Type "${company.name}" to permanently delete this company and all related data.`);
+    const billingResponse = await fetch(`/api/companies/${company.id}/active-billing`, { cache: 'no-store' }).catch(() => null);
+    const billingData = billingResponse?.ok ? await billingResponse.json().catch(() => null) : null;
+    const billingItems: Array<{ label: string; plan: string | null; amount: number | null }> = Array.isArray(billingData?.items) ? billingData.items : [];
+    const billingNotice = !billingData
+      ? 'Active billing could not be checked; any active billing will be cancelled in USAePay.'
+      : billingItems.length === 0
+        ? 'No active billing for this company.'
+        : `Active billing that will be cancelled in USAePay:\n${billingItems
+            .map((item) => `• ${item.label}${item.amount != null ? ` — $${item.amount.toFixed(2)}` : ''}${item.plan ? ` ${item.plan}` : ''}`)
+            .join('\n')}`;
+    const typedName = window.prompt(`${billingNotice}\n\nType "${company.name}" to permanently delete this company and all related data.`);
     if (typedName !== company.name) {
       if (typedName !== null) window.alert('Company name did not match. Delete cancelled.');
       return;

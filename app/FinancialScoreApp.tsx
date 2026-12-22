@@ -3613,6 +3613,34 @@ function FinancialScorePage() {
   const [companyToDelete, setCompanyToDelete] = useState<{companyId: string, businessId: string, companyName: string} | null>(null);
   const [showDeleteConfirmation, setShowDeleteConfirmation] = useState(false);
   const [deleteCompanyConfirmText, setDeleteCompanyConfirmText] = useState('');
+  const [deleteCompanyBilling, setDeleteCompanyBilling] = useState<{
+    companyId: string;
+    items: Array<{ key: string; label: string; plan: string | null; amount: number | null }>;
+    error: string | null;
+  } | null>(null);
+  const deleteCompanyIdForBilling = showDeleteConfirmation ? companyToDelete?.companyId ?? null : null;
+  useEffect(() => {
+    if (!deleteCompanyIdForBilling) return;
+    let cancelled = false;
+    fetch(`/api/companies/${deleteCompanyIdForBilling}/active-billing`, { cache: 'no-store' })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}));
+        if (cancelled) return;
+        setDeleteCompanyBilling({
+          companyId: deleteCompanyIdForBilling,
+          items: response.ok && Array.isArray(data?.items) ? data.items : [],
+          error: response.ok ? null : data?.error || 'Could not load billing for this company.',
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setDeleteCompanyBilling({ companyId: deleteCompanyIdForBilling, items: [], error: 'Could not load billing for this company.' });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [deleteCompanyIdForBilling]);
   const [showAddConsultantForm, setShowAddConsultantForm] = useState(false);
 
   useEffect(() => {
@@ -32633,6 +32661,26 @@ function FinancialScorePage() {
                   The company will be removed from your portfolio, and you and its users will lose access. Its data is retained for 5 years and only a Site Administrator can delete it.
                 </p>
               )}
+              <div style={{ marginTop: '14px', textAlign: 'left', padding: '10px 12px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', fontSize: '13px', color: '#334155' }}>
+                {deleteCompanyBilling?.companyId !== companyToDelete.companyId ? (
+                  <span>Checking active billing…</span>
+                ) : deleteCompanyBilling.error ? (
+                  <span style={{ color: '#b45309' }}>{deleteCompanyBilling.error} Any active billing will still be cancelled when you delete.</span>
+                ) : deleteCompanyBilling.items.length === 0 ? (
+                  <span>No active billing for this company.</span>
+                ) : (
+                  <>
+                    <div style={{ fontWeight: 700, marginBottom: '4px' }}>Active billing that will be cancelled:</div>
+                    {deleteCompanyBilling.items.map((item) => (
+                      <div key={item.key}>
+                        {item.label}
+                        {item.amount != null ? ` — $${item.amount.toFixed(2)}` : ''}
+                        {item.plan ? ` ${item.plan}` : ''}
+                      </div>
+                    ))}
+                  </>
+                )}
+              </div>
               <div style={{ marginTop: '18px', textAlign: 'left' }}>
                 <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
                   Type the company name to confirm:

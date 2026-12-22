@@ -2,7 +2,27 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, validateCompanyAccess } from '@/lib/tenant-security';
 import { auditCompanyOperation, auditForbiddenAccess } from '@/lib/audit-logger';
 import prisma from '@/lib/prisma';
-import { deactivateCompany } from '@/lib/company-lifecycle';
+import { deactivateCompany, retentionDateFrom } from '@/lib/company-lifecycle';
+import {
+  type ActiveBillingItem,
+  CompanyBillingCancellationError,
+  cancelCompanyBilling,
+  listActiveCompanyBilling,
+} from '@/lib/company-billing';
+
+/** A company is never deleted or deactivated while USAePay can still charge it. */
+async function cancelBillingOrRespond(companyId: string, cancelledBy: string): Promise<ActiveBillingItem[] | NextResponse> {
+  try {
+    return await cancelCompanyBilling(companyId, cancelledBy);
+  } catch (error) {
+    const message =
+      error instanceof CompanyBillingCancellationError
+        ? `${error.message}. The company was not deleted.`
+        : 'Could not cancel billing in USAePay. The company was not deleted.';
+    console.error('Company billing cancellation failed', error);
+    return NextResponse.json({ success: false, billingCancellationFailed: true, error: message }, { status: 502 });
+  }
+}
 
 const COMPANY_SCOPED_TABLE_DELETE_ORDER = [
   'FinancialForecastBudgetArchive',
@@ -202,6 +222,8 @@ export async function DELETE(
     // Consultants never delete company data. Removal marks the company INACTIVE
     // for Site Administration; only a Site Admin can delete the record.
     if (normalizedRole === 'CONSULTANT') {
+      const billing = await cancelBillingOrRespond(companyId, context.email);
+      if (billing instanceof NextResponse) return billing;
       const result = await deactivateCompany({ companyId, deactivatedByEmail: context.email });
       if (!result) {
         return NextResponse.json({ success: false, error: 'Company not found' }, { status: 404 });
@@ -211,6 +233,7 @@ export async function DELETE(
         formerConsultantId: result.formerConsultantId,
         accessRevoked: result.accessRevoked,
         dataRetainUntil: result.dataRetainUntil.toISOString(),
+        billingCancelled: billing.map((item) => item.label),
       });
       return NextResponse.json({
         success: true,
@@ -224,13 +247,24 @@ export async function DELETE(
       select: { id: true, name: true, dataRetainUntil: true },
     });
 
+    // Cancelling an active subscription now starts its 5-year retention window,
+    // so deleting a still-billed company is also inside retention.
     const overrideRetention = request.headers.get('x-confirm-retention-override') === 'true';
-    if (company?.dataRetainUntil && company.dataRetainUntil.getTime() > Date.now() && !overrideRetention) {
+    const hasActiveCoreBilling = company
+      ? (await listActiveCompanyBilling(companyId)).some((item) => item.key === 'core')
+      : false;
+    const retainUntil =
+      company?.dataRetainUntil && company.dataRetainUntil.getTime() > Date.now()
+        ? company.dataRetainUntil
+        : hasActiveCoreBilling
+          ? retentionDateFrom(new Date())
+          : null;
+    if (retainUntil && !overrideRetention) {
       return NextResponse.json(
         {
           success: false,
           retentionHold: true,
-          dataRetainUntil: company.dataRetainUntil.toISOString(),
+          dataRetainUntil: retainUntil.toISOString(),
           error: 'This company is inside its 5-year data retention period.',
         },
         { status: 409 }
@@ -248,6 +282,9 @@ export async function DELETE(
         message: 'Company was already removed.',
       });
     }
+
+    const billingCancelled = await cancelBillingOrRespond(companyId, context.email);
+    if (billingCancelled instanceof NextResponse) return billingCancelled;
 
     // Hard delete all data scoped to this company. Some tables are manual or
     // recently added migrations in prod, so guard each cleanup by table existence.
@@ -270,8 +307,9 @@ export async function DELETE(
       mode: 'hard-delete',
       deletedBy: context.email,
       deletedByRole: normalizedRole,
-      ...(overrideRetention && company.dataRetainUntil
-        ? { retentionOverride: true, dataRetainUntil: company.dataRetainUntil.toISOString() }
+      billingCancelled: billingCancelled.map((item) => item.label),
+      ...(overrideRetention && retainUntil
+        ? { retentionOverride: true, dataRetainUntil: retainUntil.toISOString() }
         : {}),
     });
     return NextResponse.json({
