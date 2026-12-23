@@ -4664,6 +4664,17 @@ function FinancialScorePage() {
           topDepartmentsBySales?: Array<{ department: string; currentSales: number; priorSales: number; grossMarginDollars: number }>;
         };
       } | null;
+      slnMonthly?: {
+        loadedThrough?: string | null;
+        uploads?: Array<{
+          uploadedAt?: string;
+          months?: string[];
+          published?: boolean | null;
+          publishError?: string | null;
+          unmappedSlnAccounts?: number;
+          files?: Array<{ fileName?: string; blobUrl?: string | null; kind?: string; kindLabel?: string; months?: string[]; detail?: string }>;
+        }>;
+      };
     }>
   >([]);
   const [loadingOperationalSources, setLoadingOperationalSources] = useState(false);
@@ -4673,6 +4684,9 @@ function FinancialScorePage() {
   const [uploadingCogentRateCard, setUploadingCogentRateCard] = useState(false);
   const [uploadingBakersCogs, setUploadingBakersCogs] = useState(false);
   const [uploadingAprSgpGmpa, setUploadingAprSgpGmpa] = useState(false);
+  const slnMonthlyFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [slnMonthlyMonth, setSlnMonthlyMonth] = useState('');
+  const [uploadingSlnMonthly, setUploadingSlnMonthly] = useState(false);
   
 
   // State - API Loading & Errors
@@ -7103,9 +7117,15 @@ function FinancialScorePage() {
               void handleLogout('inactivity');
               return;
             }
-            throw new Error('Your account does not have access to the consultant list. Refresh the page or sign in again.');
+            // A request racing a session refresh can be rejected while the session itself is valid.
+            consultantsData = await consultantsApi.getAll().catch(() => null);
+            if (cancelled) return;
+            if (!consultantsData) {
+              throw new Error('Your account does not have access to the consultant list. Refresh the page or sign in again.');
+            }
+          } else {
+            throw lastError || new Error('Failed to load consultants');
           }
-          throw lastError || new Error('Failed to load consultants');
         }
         const loadedConsultants = consultantsData?.consultants;
         // Map the user data to consultant level for easier access in the UI
@@ -8963,6 +8983,83 @@ function FinancialScorePage() {
       alert(`Failed to upload APR SGP GMPA workbook: ${message}`);
     } finally {
       setUploadingAprSgpGmpa(false);
+    }
+  };
+
+  const uploadSlnMonthlyFiles = async () => {
+    if (!selectedCompanyId) {
+      alert('Please select a company first');
+      return;
+    }
+    const input = slnMonthlyFileInputRef.current;
+    const files = Array.from(input?.files || []);
+    if (!files.length) {
+      alert('Choose the SLN monthly files first.');
+      return;
+    }
+
+    setUploadingSlnMonthly(true);
+    setOperationalSourcesError(null);
+    try {
+      const documentIds: string[] = [];
+      for (const file of files) {
+        const blob = await upload(file.name, file, {
+          access: 'public',
+          handleUploadUrl: '/api/company-documents/upload',
+          clientPayload: JSON.stringify({
+            companyId: selectedCompanyId,
+            category: 'OTHER',
+            originalFileName: file.name,
+            sizeBytes: file.size,
+          }),
+        });
+        const docResponse = await fetch('/api/company-documents', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            companyId: selectedCompanyId,
+            category: 'OTHER',
+            originalFileName: file.name,
+            blob,
+          }),
+        });
+        const docData = await docResponse.json();
+        if (!docResponse.ok || !docData?.document?.id) {
+          throw new Error(docData?.error || `Failed to register ${file.name}`);
+        }
+        documentIds.push(docData.document.id);
+      }
+
+      const loadResponse = await fetch('/api/operational-system-integrations/sln-monthly/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ companyId: selectedCompanyId, month: slnMonthlyMonth || null, documentIds }),
+      });
+      const loadData = await loadResponse.json();
+      if (!loadResponse.ok || !loadData?.ok) {
+        throw new Error(loadData?.error || 'SLN monthly files could not be loaded');
+      }
+
+      if (input) input.value = '';
+      setSlnMonthlyMonth('');
+      await loadCompanyOperationalSources(selectedCompanyId);
+      window.dispatchEvent(new CustomEvent('operational-data-updated', {
+        detail: { companyId: selectedCompanyId, types: ['financials'], sourceCode: 'SLN_MONTHLY_FINANCIALS' },
+      }));
+      const months = Array.isArray(loadData.months) && loadData.months.length ? loadData.months.join(', ') : 'no months';
+      const publishNote = loadData.published === false
+        ? ` Financial Reporting was not updated: ${loadData.publishError || 'publish failed'}.`
+        : loadData.unmappedSlnAccounts
+          ? ` ${loadData.unmappedSlnAccounts} SLN account(s) need mapping in Data Mapping.`
+          : '';
+      alert(`SLN monthly files loaded for ${months}.${publishNote}`);
+    } catch (error: any) {
+      console.error('Failed to upload SLN monthly files:', error);
+      const message = error?.message || 'Upload failed';
+      setOperationalSourcesError(message);
+      alert(`Failed to upload SLN monthly files: ${message}`);
+    } finally {
+      setUploadingSlnMonthly(false);
     }
   };
 
@@ -17792,6 +17889,134 @@ function FinancialScorePage() {
 
                     {aprSgpGmpaSource.errorMessage ? (
                       <div style={{ fontSize: '12px', color: '#991b1b', marginTop: '8px' }}>{aprSgpGmpaSource.errorMessage}</div>
+                    ) : null}
+                  </div>
+                );
+              })()}
+
+              {(() => {
+                const slnSource = companyOperationalSources.find((source) => source.sourceCode === 'SLN_MONTHLY_FINANCIALS') || null;
+                if (!slnSource) return null;
+                const loadedThrough = slnSource.slnMonthly?.loadedThrough || null;
+                const formatMonth = (month: string) => {
+                  const [year, monthNumber] = month.split('-').map(Number);
+                  return `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][monthNumber - 1]} ${year}`;
+                };
+                const uploads = slnSource.slnMonthly?.uploads || [];
+                return (
+                  <div style={{ background: '#f8fafc', borderRadius: '12px', padding: '24px', marginBottom: '20px', border: '2px solid #e2e8f0' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', marginBottom: '16px' }}>
+                      <div>
+                        <h3 style={{ fontSize: '18px', fontWeight: '600', color: '#1e293b', marginBottom: '4px' }}>{slnSource.label}</h3>
+                        <p style={{ fontSize: '13px', color: '#64748b', margin: 0 }}>Monthly property management package from SLN</p>
+                      </div>
+                      <div style={{
+                        padding: '4px 8px',
+                        borderRadius: '999px',
+                        fontSize: '11px',
+                        fontWeight: '700',
+                        background: loadedThrough ? '#dcfce7' : '#fef3c7',
+                        color: loadedThrough ? '#166534' : '#92400e'
+                      }}>
+                        {loadedThrough ? `Loaded through ${formatMonth(loadedThrough)}` : 'Awaiting SLN files'}
+                      </div>
+                    </div>
+
+                    <div style={{ marginBottom: '10px', padding: '10px', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '8px', fontSize: '12px', color: '#1d4ed8' }}>
+                      Expected files: <strong>Income Statement with Budget Comparison</strong> and <strong>Balance Sheet</strong> (.xlsx), plus the monthly <strong>packet PDF</strong>, the <strong>VHDA Monthly Operating Summary</strong> and the <strong>cash tracker</strong> when available. Each file loads into the month printed on it; choose a month only to check that every file is for that month. Other files are saved to documents but not read. Financial Reporting is updated after each upload.
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '10px' }}>
+                      <label style={{ fontSize: '12px', color: '#475569', fontWeight: 600 }}>
+                        Month (optional){' '}
+                        <input
+                          type="month"
+                          value={slnMonthlyMonth}
+                          onChange={(event) => setSlnMonthlyMonth(event.target.value)}
+                          disabled={uploadingSlnMonthly}
+                          style={{ marginLeft: '6px', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '6px' }}
+                        />
+                      </label>
+                    </div>
+
+                    <input
+                      ref={slnMonthlyFileInputRef}
+                      type="file"
+                      multiple
+                      accept=".xlsx,.xls,.pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/pdf"
+                      disabled={uploadingSlnMonthly}
+                      style={{ marginBottom: '10px', width: '100%' }}
+                    />
+
+                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '12px' }}>
+                      <button
+                        onClick={uploadSlnMonthlyFiles}
+                        disabled={uploadingSlnMonthly}
+                        style={{
+                          padding: '10px 14px',
+                          borderRadius: '10px',
+                          border: 'none',
+                          background: uploadingSlnMonthly ? '#94a3b8' : '#0f766e',
+                          color: 'white',
+                          fontWeight: 800,
+                          cursor: uploadingSlnMonthly ? 'not-allowed' : 'pointer',
+                        }}
+                      >
+                        {uploadingSlnMonthly ? 'Uploading…' : 'Upload SLN Monthly Files'}
+                      </button>
+                      <button
+                        onClick={() => selectedCompanyId && loadCompanyOperationalSources(selectedCompanyId)}
+                        disabled={loadingOperationalSources || uploadingSlnMonthly}
+                        style={{
+                          padding: '10px 14px',
+                          borderRadius: '10px',
+                          border: '1px solid #e2e8f0',
+                          background: 'white',
+                          color: '#0f172a',
+                          fontWeight: 800,
+                          cursor: loadingOperationalSources || uploadingSlnMonthly ? 'not-allowed' : 'pointer',
+                        }}
+                      >
+                        Refresh
+                      </button>
+                    </div>
+
+                    {uploads.length ? (
+                      <div style={{ marginTop: '12px', padding: '10px', background: 'white', border: '1px solid #e2e8f0', borderRadius: '8px', fontSize: '12px', color: '#334155' }}>
+                        <div style={{ fontWeight: '700', color: '#1e293b', marginBottom: '6px' }}>Upload history</div>
+                        {uploads.map((entry, index) => (
+                          <div key={`${entry.uploadedAt || index}`} style={{ padding: '6px 0', borderTop: index ? '1px solid #f1f5f9' : 'none', lineHeight: 1.6 }}>
+                            <div>
+                              <strong>{entry.uploadedAt ? formatEstDateTime(entry.uploadedAt) : 'Unknown time'}</strong>
+                              {' · '}
+                              {entry.months?.length ? entry.months.map(formatMonth).join(', ') : 'No months loaded'}
+                              {entry.published === false ? (
+                                <span style={{ color: '#991b1b' }}> · Financial Reporting not updated{entry.publishError ? `: ${entry.publishError}` : ''}</span>
+                              ) : entry.unmappedSlnAccounts ? (
+                                <span style={{ color: '#92400e' }}> · {entry.unmappedSlnAccounts} SLN account(s) need mapping</span>
+                              ) : null}
+                            </div>
+                            {(entry.files || []).map((file, fileIndex) => (
+                              <div key={`${file.fileName || fileIndex}`} style={{ paddingLeft: '12px', color: '#475569' }}>
+                                {file.blobUrl ? (
+                                  <a href={file.blobUrl} target="_blank" rel="noreferrer" style={{ color: '#2563eb', fontWeight: 600 }}>{file.fileName}</a>
+                                ) : (
+                                  <span style={{ fontWeight: 600 }}>{file.fileName}</span>
+                                )}
+                                {' · '}{file.kindLabel || file.kind}{file.detail ? ` · ${file.detail}` : ''}
+                              </div>
+                            ))}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: '12px', color: '#64748b' }}>
+                        No SLN files uploaded here yet.
+                      </div>
+                    )}
+
+                    {slnSource.errorMessage ? (
+                      <div style={{ fontSize: '12px', color: '#991b1b', marginTop: '8px' }}>{slnSource.errorMessage}</div>
                     ) : null}
                   </div>
                 );

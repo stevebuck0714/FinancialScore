@@ -4,7 +4,7 @@
  * CRITICAL: These functions prevent cross-database contamination between:
  * - Production: configured via PRODUCTION_DB_PROJECTS (default: aged-snow)
  * - Staging: configured via STAGING_DB_PROJECTS (default: cold-frost)
- * - Dev: configured via DEV_DB_PROJECTS (default: cool-dream)
+ * - Dev: configured via DEV_DB_PROJECTS (default: sparkling-cloud)
  *
  * These safeguards ensure:
  * 1. Production databases NEVER connect to staging databases
@@ -82,7 +82,7 @@ export function validateDatabaseConnection(): DatabaseInfo {
 
   const productionProjects = getProjectList(readEnv('PRODUCTION_DB_PROJECTS') || undefined, ['aged-snow']);
   const stagingProjects = getProjectList(readEnv('STAGING_DB_PROJECTS') || undefined, ['cold-frost']);
-  const developmentProjects = getProjectList(readEnv('DEV_DB_PROJECTS') || undefined, ['cool-dream']);
+  const developmentProjects = getProjectList(readEnv('DEV_DB_PROJECTS') || undefined, ['sparkling-cloud']);
 
   const productionMatch = findProject(databaseUrl, productionProjects);
   const stagingMatch = findProject(databaseUrl, stagingProjects);
@@ -119,7 +119,7 @@ export function validateDatabaseConnection(): DatabaseInfo {
     label = 'SQLITE (local file)';
     isAllowed = true; // SQLite is always allowed for local development
   } else if (databaseUrl.includes('neon.tech')) {
-    // Non-production Neon projects (cool-dream, and any other non-prod host)
+    // Non-production Neon projects (sparkling-cloud, and any other non-prod host)
     // are valid local/dev databases. Production Neon is already classified
     // and blocked above via PRODUCTION_DB_PROJECTS.
     const host = getDatabaseHost(databaseUrl);

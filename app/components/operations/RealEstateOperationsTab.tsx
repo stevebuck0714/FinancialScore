@@ -63,11 +63,6 @@ export default function RealEstateOperationsTab({ selectedCompanyId, mode, opera
   const [reloadKey, setReloadKey] = useState(0);
   const [publishingConsolidated, setPublishingConsolidated] = useState(false);
   const [consolidatedPublishError, setConsolidatedPublishError] = useState('');
-  const [slnUploadMonth, setSlnUploadMonth] = useState('');
-  const [slnUploadFiles, setSlnUploadFiles] = useState<File[]>([]);
-  const [slnUploadInputKey, setSlnUploadInputKey] = useState(0);
-  const [uploadingSln, setUploadingSln] = useState(false);
-  const [slnUploadResult, setSlnUploadResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [entityView, setEntityView] = useState<'statement' | 'balance' | 'cashflow'>('statement');
   const [propertyTypeFilter, setPropertyTypeFilter] = useState<PropertyTypeFilter>('all');
   const [propertyPeriod, setPropertyPeriod] = useState<'current-month' | 'current-quarter' | 'last-12-months' | 'ytd' | 'last-year' | 'last-3-years'>('last-12-months');
@@ -474,36 +469,6 @@ export default function RealEstateOperationsTab({ selectedCompanyId, mode, opera
     }
   };
 
-  const uploadSlnStatements = async () => {
-    setUploadingSln(true);
-    setSlnUploadResult(null);
-    try {
-      const form = new FormData();
-      form.append('companyId', selectedCompanyId);
-      form.append('month', slnUploadMonth);
-      slnUploadFiles.forEach((file) => form.append('files', file));
-      const response = await fetch('/api/operations/real-estate/sln-statements', { method: 'POST', body: form });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok || !payload.ok) throw new Error(payload.error || 'Unable to load the SLN statements.');
-      const loaded = (payload.months || []).map((load: { month: string; incomeStatementLines: number; cashFlowLines: number; balanceSheetLines: number }) => `${formatMonthLabel(load.month)} (${[
-        load.incomeStatementLines ? `${load.incomeStatementLines} income statement lines` : '',
-        load.cashFlowLines ? `${load.cashFlowLines} cash flow lines` : '',
-        load.balanceSheetLines ? `${load.balanceSheetLines} balance sheet lines` : '',
-      ].filter(Boolean).join(', ')})`).join('; ');
-      const publishNote = payload.published === true
-        ? ' Financial Reporting was republished.'
-        : payload.published === false ? ` Financial Reporting was not republished: ${payload.publishError || 'unknown error'}.` : '';
-      setSlnUploadResult({ ok: true, message: `Loaded ${loaded}.${publishNote}` });
-      setSlnUploadFiles([]);
-      setSlnUploadInputKey((key) => key + 1);
-      setReloadKey((key) => key + 1);
-    } catch (err) {
-      setSlnUploadResult({ ok: false, message: err instanceof Error ? err.message : String(err) });
-    } finally {
-      setUploadingSln(false);
-    }
-  };
-
   if (loading) return <div style={{ padding: 24, color: '#64748b' }}>Loading real-estate operations…</div>;
   if (error) return <div style={{ margin: 24, ...card, color: '#b91c1c' }}>{error}</div>;
 
@@ -529,18 +494,6 @@ export default function RealEstateOperationsTab({ selectedCompanyId, mode, opera
           <button type="button" onClick={publishConsolidated} disabled={publishingConsolidated} style={{ padding: '7px 11px', border: '1px solid #1d4ed8', borderRadius: 6, background: '#2563eb', color: '#fff', fontWeight: 700, cursor: publishingConsolidated ? 'wait' : 'pointer', opacity: publishingConsolidated ? 0.7 : 1 }}>{publishingConsolidated ? 'Publishing…' : 'Publish to Financial Reporting'}</button>
         </div>;
       })()}
-      {data.lines.some((line) => line.sourceEntity === 'SLN') && <div style={{ ...card, display: 'grid', gap: 10 }}>
-        <div style={{ display: 'grid', gap: 4 }}>
-          <h3 style={{ margin: 0 }}>SLN monthly statements</h3>
-          <p style={{ color: '#475569', margin: 0, fontSize: 13 }}>Load the property manager&apos;s Income Statement with Budget Comparison and/or Balance Sheet workbooks. Leave Month blank to load each workbook into the month printed on it, so several months can be loaded at once. The income statement also supplies the SLN cash flow. Loading a month replaces that month&apos;s SLN lines and republishes Financial Reporting.</p>
-        </div>
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'end' }}>
-          <label style={{ display: 'grid', gap: 5, fontSize: 12, fontWeight: 700, color: '#475569' }}>Month<input type="month" value={slnUploadMonth} onChange={(event) => setSlnUploadMonth(event.target.value)} style={{ minWidth: 150, padding: '6px 9px', border: '1px solid #cbd5e1', borderRadius: 6 }} /></label>
-          <label style={{ display: 'grid', gap: 5, fontSize: 12, fontWeight: 700, color: '#475569' }}>Workbooks<input key={slnUploadInputKey} type="file" multiple accept=".xlsx,.xlsm,.xls" onChange={(event) => setSlnUploadFiles(Array.from(event.target.files || []))} style={{ fontSize: 12 }} /></label>
-          <button type="button" onClick={uploadSlnStatements} disabled={uploadingSln || !slnUploadFiles.length} style={{ padding: '7px 11px', border: '1px solid #1d4ed8', borderRadius: 6, background: '#2563eb', color: '#fff', fontWeight: 700, cursor: uploadingSln ? 'wait' : !slnUploadFiles.length ? 'not-allowed' : 'pointer', opacity: uploadingSln || !slnUploadFiles.length ? 0.6 : 1 }}>{uploadingSln ? 'Loading…' : 'Load statements'}</button>
-        </div>
-        {slnUploadResult && <div style={{ fontSize: 12, color: slnUploadResult.ok ? '#166534' : '#b91c1c' }}>{slnUploadResult.message}</div>}
-      </div>}
       {reportEnabled('entityDetailedIncomeStatement') && <>
       <div style={{ ...card, display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'end' }}>
         <label style={{ display: 'grid', gap: 5, fontSize: 12, fontWeight: 700, color: '#475569' }}>Entity<select value={entityScope} onChange={(event) => {

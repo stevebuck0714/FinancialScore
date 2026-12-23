@@ -296,8 +296,15 @@ export async function proxy(request: NextRequest) {
   const tokenDemoExpired = tokenDemoExpiredFlag || tokenDemoExpiredByDate
 
   const lastActivityRaw = request.cookies.get(LAST_ACTIVITY_COOKIE)?.value
-  const lastActivityMs = lastActivityRaw ? Number.parseInt(lastActivityRaw, 10) : NaN
-  const hasValidLastActivity = Number.isFinite(lastActivityMs)
+  const lastActivityCookieMs = lastActivityRaw ? Number.parseInt(lastActivityRaw, 10) : NaN
+  // Sign-in and session refresh go through public /api/auth routes, which never
+  // touch the activity cookie, so a session issued after it is newer activity.
+  const tokenIssuedAtMs = token && typeof token.iat === 'number' ? token.iat * 1000 : NaN
+  const lastActivityMs = Math.max(
+    Number.isFinite(lastActivityCookieMs) ? lastActivityCookieMs : -Infinity,
+    Number.isFinite(tokenIssuedAtMs) ? tokenIssuedAtMs : -Infinity,
+  )
+  const hasValidLastActivity = Number.isFinite(lastActivityCookieMs)
   const isIdleExpired =
     !DISABLE_IDLE_TIMEOUT &&
     !isPublicRoute &&

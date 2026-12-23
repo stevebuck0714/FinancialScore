@@ -273,6 +273,25 @@ export const ASK_DATASETS: Record<string, DatasetDef> = {
     measures: ['valueNumber', 'compareNumber', 'sharePct', 'auxNumber'],
     rowColumns: ['monthKey', 'factType', 'metricName', 'dimensionType', 'dimensionLabel', 'valueNumber', 'compareNumber', 'sharePct', 'auxNumber'],
   },
+  property_operating_metrics: {
+    table: 'RealEstateOperationalMetric',
+    description:
+      'Apartment property operating metrics, one value per metric per month (periodEnd = month end): rent potential, vacancy loss, concessions, tenant receivables, payables, cash balances, owner advances, unit counts and move-outs. Balances and unit counts are month-end values; do not sum them across months.',
+    kind: 'flow',
+    dateColumn: 'periodEnd',
+    dimensions: ['metric', 'unit'],
+    measures: ['value'],
+    rowColumns: ['periodEnd', 'metric', 'value', 'unit'],
+  },
+  property_occupancy: {
+    table: 'RealEstateOccupancySnapshot',
+    description: 'Apartment property month-end occupancy (periodEnd = month end): total and occupied units and physical occupancy percent.',
+    kind: 'flow',
+    dateColumn: 'periodEnd',
+    dimensions: [],
+    measures: ['totalUnits', 'occupiedUnits', 'physicalOccupancyPct'],
+    rowColumns: ['periodEnd', 'totalUnits', 'occupiedUnits', 'physicalOccupancyPct'],
+  },
   vendor_forecast: {
     table: 'VendorMonthlyForecastLine',
     description:

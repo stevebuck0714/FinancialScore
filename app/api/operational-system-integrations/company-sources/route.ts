@@ -9,6 +9,7 @@ import { RAMQUEST_TITLE_LABEL, RAMQUEST_TITLE_SOURCE_CODE } from '@/lib/operatio
 import { RSMEANS_PM_LABEL, RSMEANS_PM_SOURCE_CODE } from '@/lib/operational/rsmeans-pm';
 import { BUILDOUT_CRE_LABEL, BUILDOUT_CRE_SOURCE_CODE } from '@/lib/operational/buildout-cre';
 import { ISOLVED_PEOPLE_CLOUD_LABEL, ISOLVED_PEOPLE_CLOUD_SOURCE_CODE } from '@/lib/operational/isolved-people-cloud';
+import { SLN_MONTHLY_FINANCIALS_LABEL, SLN_MONTHLY_FINANCIALS_SOURCE_CODE } from '@/lib/real-estate/sln-monthly-source';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,6 +31,7 @@ const SOURCE_LABELS: Record<string, string> = {
   [RSMEANS_PM_SOURCE_CODE]: RSMEANS_PM_LABEL,
   [BUILDOUT_CRE_SOURCE_CODE]: BUILDOUT_CRE_LABEL,
   [ISOLVED_PEOPLE_CLOUD_SOURCE_CODE]: ISOLVED_PEOPLE_CLOUD_LABEL,
+  [SLN_MONTHLY_FINANCIALS_SOURCE_CODE]: SLN_MONTHLY_FINANCIALS_LABEL,
 };
 
 const ATLANTIC_PRECISION_COMPANY_ID = 'cmmcp278j0002kz0439rlixdj';
@@ -55,6 +57,12 @@ export async function GET(request: NextRequest) {
     }
 
     const selectedSources = await listOperationalSystemConnections(companyId);
+    const slnLoadedThrough = selectedSources.some((source) => source.sourceCode === SLN_MONTHLY_FINANCIALS_SOURCE_CODE)
+      ? (await prisma.$queryRawUnsafe<Array<{ month: string | null }>>(
+          `SELECT to_char(MAX("periodEnd"),'YYYY-MM') AS month FROM "RealEstateFinancialLine" WHERE "companyId"=$1 AND "sourceEntity"='SLN' AND "reportType"='ACTIVITY'`,
+          companyId,
+        ).catch(() => []))[0]?.month || null
+      : null;
     const responseSources = selectedSources.map((source) => {
       const metadata =
         source.connectionMetadata && typeof source.connectionMetadata === 'object' && !Array.isArray(source.connectionMetadata)
@@ -91,6 +99,14 @@ export async function GET(request: NextRequest) {
             : source.sourceCode === APR_SGP_GMPA_SOURCE_CODE
               ? metadata.aprSgpGmpaParsedWorkbook || null
             : null,
+        ...(source.sourceCode === SLN_MONTHLY_FINANCIALS_SOURCE_CODE
+          ? {
+              slnMonthly: {
+                loadedThrough: slnLoadedThrough,
+                uploads: Array.isArray(metadata.slnMonthlyUploads) ? metadata.slnMonthlyUploads.slice(0, 12) : [],
+              },
+            }
+          : {}),
       };
     });
     if (

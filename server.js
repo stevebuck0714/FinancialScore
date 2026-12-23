@@ -54,7 +54,7 @@ const stagingProjects = (process.env.STAGING_DB_PROJECTS || 'cold-frost')
   .split(',')
   .map((value) => value.trim())
   .filter(Boolean);
-const developmentProjects = (process.env.DEV_DB_PROJECTS || 'cool-dream')
+const developmentProjects = (process.env.DEV_DB_PROJECTS || 'sparkling-cloud')
   .split(',')
   .map((value) => value.trim())
   .filter(Boolean);
