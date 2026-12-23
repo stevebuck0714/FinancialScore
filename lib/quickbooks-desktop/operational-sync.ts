@@ -539,7 +539,7 @@ export async function saveQuickBooksDesktopCustomerOrderLineSnapshots(
         data: rows.slice(offset, offset + 1000) as any,
       });
     }
-  });
+  }, { maxWait: 10000, timeout: 120000 });
 
   return rows.length;
 }
