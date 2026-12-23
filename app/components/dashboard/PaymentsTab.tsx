@@ -3,6 +3,7 @@
 import React from 'react';
 import { addMonthsClamped, billingIntervalMonths } from '@/lib/billing/dateMath';
 import { formatEstDateLabel } from '@/lib/time/eastern';
+import ProjectPaymentsCard from '@/app/components/billing/ProjectPaymentsCard';
 
 const COMMERCIAL_PAID_STATUSES = new Set(['paid', 'external_paid', 'waived', 'no_payment_required']);
 const ADMIN_BILLING_METHODS = new Set(['quickbooks_invoice', 'manual_external', 'no_platform_payment']);
@@ -108,11 +109,13 @@ export default function PaymentsTab({
   const statusLabel = PAYMENT_STATUS_LABELS[paymentStatus] || (isCommerciallySettled ? 'Paid' : paymentStatus || 'Unknown');
   const billingMethodLabel = BILLING_METHOD_LABELS[billingMethod] || billingMethod;
   const commercialNotes = String(selectedCompany?.commercialTermsNotes || '').trim();
+  const projectCompanyId = selectedCompany?.id ? String(selectedCompany.id) : selectedCompanyId ? String(selectedCompanyId) : null;
 
   if (hidePlanPicker) {
     return (
       <>
         <h2 style={{ fontSize: '24px', fontWeight: '700', color: '#1e293b', marginBottom: '20px' }}>Payments & Subscription</h2>
+        <ProjectPaymentsCard companyId={projectCompanyId} />
         <div style={{ background: 'white', borderRadius: '12px', padding: '28px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)', maxWidth: '640px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', gap: '12px' }}>
             <h3 style={{ fontSize: '18px', fontWeight: '600', color: '#1e293b', margin: 0 }}>Subscription Status</h3>
@@ -150,6 +153,7 @@ export default function PaymentsTab({
   return (
     <>
       <h2 style={{ fontSize: '24px', fontWeight: '700', color: '#1e293b', marginBottom: '20px' }}>Payments & Subscription</h2>
+      <ProjectPaymentsCard companyId={projectCompanyId} />
       
       {/* Two Column Layout */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px', marginBottom: '20px' }}>

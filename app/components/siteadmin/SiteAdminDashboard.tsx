@@ -12,6 +12,7 @@ import { INDUSTRY_SECTORS as APP_INDUSTRY_SECTORS } from '@/lib/constants/compan
 import { formatPhoneNumber } from '@/app/utils/phone';
 import PasswordInput from '@/app/components/common/PasswordInput';
 import BillingDashboard from '@/app/components/billing/BillingDashboard';
+import ProjectChargesCard from '@/app/components/billing/ProjectChargesCard';
 import TrafficReport from '@/app/components/siteadmin/TrafficReport';
 import { isLoansDefaultEnabledForCompany, mapModuleToDataType } from '@/lib/operations/module-registry';
 import {
@@ -2730,6 +2731,7 @@ export default function SiteAdminDashboard(props: any) {
 
   const renderServicePricingCards = (company: any, headingTag: 'h4' | 'h6' = 'h6') => (
     <>
+      {company?.id && <ProjectChargesCard companyId={String(company.id)} headingTag={headingTag} />}
       {renderServiceAccessCard(company, 'dailyAlerts', 'Daily Alerts', { background: '#fff7ed', border: '#fed7aa', heading: '#c2410c' })}
       {renderServiceAccessCard(company, 'operationalReporting', 'Operational Reporting', { background: '#f0fdfa', border: '#99f6e4', heading: '#0f766e' })}
       {renderServiceAccessCard(company, 'askCorelytics', 'Ask Corelytics', { background: '#eff6ff', border: '#bfdbfe', heading: '#1d4ed8' })}

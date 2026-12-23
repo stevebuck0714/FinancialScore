@@ -1,11 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { processPayment, PaymentDetails, addCustomerToVault, createRecurringBilling } from '@/lib/usaepay';
 import prisma from '@/lib/prisma';
+import { requireAuth, validateCompanyAccess } from '@/lib/tenant-security';
 import { calculateBillingPeriod } from '@/lib/billing/invoiceGenerator';
 import { addMonthsClamped, billingIntervalMonths } from '@/lib/billing/dateMath';
 
 export async function POST(request: NextRequest) {
   try {
+    try {
+      await requireAuth();
+    } catch {
+      return NextResponse.json({ success: false, error: 'Unauthorized: Authentication required' }, { status: 401 });
+    }
+
     // Parse request body
     const body = await request.json();
     const {
@@ -45,6 +52,10 @@ export async function POST(request: NextRequest) {
         { success: false, error: 'Missing required billing address' },
         { status: 400 }
       );
+    }
+
+    if (!(await validateCompanyAccess(companyId))) {
+      return NextResponse.json({ success: false, error: 'Forbidden: Access denied' }, { status: 403 });
     }
 
     // Verify the company exists

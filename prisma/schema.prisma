@@ -163,6 +163,7 @@ model Company {
   assessmentRecords               AssessmentRecord[]
   teamAssessmentGroups            TeamAssessmentGroup[]
   revenueRecords                  RevenueRecord[]
+  projectCharges                  ProjectCharge[]
   subscriptionEvents              SubscriptionEvent[]
   affiliate                       Affiliate?                       @relation(fields: [affiliateId], references: [id])
   consultant                      Consultant?                      @relation(fields: [consultantId], references: [id], onDelete: SetNull)
@@ -2375,6 +2376,28 @@ model RevenueRecord {
   @@index([paymentStatus])
   @@index([paymentDate])
   @@index([billingPeriodStart])
+}
+
+/// One-time charge for a project, created by a site admin and paid by the company by card.
+model ProjectCharge {
+  id                     String    @id @default(cuid())
+  companyId              String
+  projectName            String
+  description            String?
+  amount                 Float
+  dueDate                String? // YYYY-MM-DD calendar date
+  status                 String    @default("UNPAID") // UNPAID | PAID | VOID
+  paidAt                 DateTime?
+  paidByEmail            String?
+  processorTransactionId String?
+  cardLast4              String?
+  cardType               String?
+  createdByEmail         String?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+  company                Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, status])
 }
 
 model SubscriptionEvent {
