@@ -18,7 +18,8 @@ import { formatEstDate, formatEstDateLabel, formatEstDateTime } from '@/lib/time
 import type { TariffChange, TariffChangeSummary, TariffRateComponent } from '@/lib/hts/tariff-change-snapshots';
 import IndustryBriefPanel from '@/app/components/industry-brief/IndustryBriefPanel';
 import { useCompanyMoneyFormatter } from '@/app/hooks/useCompanyMoneyFormatter';
-import { cashAndEquivalents } from '@/lib/financial/cash-equivalents';
+import { usePulseScorecards } from '@/app/components/operations/pulse/usePulseScorecards';
+import { GoalTrackingPanel, KpiAlertsPanel } from '@/app/components/operations/pulse/PulseScorecardPanels';
 
 type AlertItem = {
   id: string;
@@ -103,6 +104,30 @@ interface DailyAlertsViewProps {
   companyId: string;
   companyName: string;
   onNavigate: (view: string) => void;
+  /** Industry benchmarks loaded for the KPI Dashboard. */
+  benchmarks?: any[];
+  /** Monthly financials already loaded by the app shell. */
+  monthly?: any[];
+}
+
+type PulseSection = 'review' | 'goals' | 'kpis';
+
+const PULSE_SECTION_STORAGE_KEY = 'company-pulse-section';
+
+/**
+ * Performance Analytics findings are recommendations (they live in the Opportunity Workspace),
+ * and focus-watch items only echo a configured term without any observed change.
+ */
+function isExcludedFromReview(alert: AlertItem): boolean {
+  const fingerprint = String(alert.fingerprint || '');
+  return (
+    fingerprint.startsWith('finding:') ||
+    fingerprint.startsWith('finding-') ||
+    fingerprint.startsWith('expert-finding-') ||
+    fingerprint.startsWith('focus-watch:') ||
+    fingerprint.startsWith('priority-focus-') ||
+    fingerprint === 'benchmark-variance'
+  );
 }
 
 type TrendPoint = {
@@ -179,7 +204,6 @@ async function fetchWithTimeout(
   }
 }
 
-const RESOLVED_STATUSES = new Set(['resolved', 'realized', 'closed', 'done', 'complete', 'completed']);
 const OPERATIONAL_FOCUS_KEY = '__focusWatchlist';
 const AR_TOP_CUSTOMER_MATERIALITY_LIMIT = 5;
 const AP_TOP_VENDOR_MATERIALITY_LIMIT = 5;
@@ -426,7 +450,7 @@ function buildPolicyExplainer(def: (typeof PULSE_POLICY_DEFINITIONS)[number]): P
   );
 }
 
-export default function DailyAlertsView({ companyId, companyName, onNavigate }: DailyAlertsViewProps) {
+export default function DailyAlertsView({ companyId, companyName, onNavigate, benchmarks = [], monthly }: DailyAlertsViewProps) {
   const money = useCompanyMoneyFormatter(companyId);
   const [activeTab, setActiveTab] = useState<PulseTab>('company-pulse');
   const [loading, setLoading] = useState(true);
@@ -466,6 +490,26 @@ export default function DailyAlertsView({ companyId, companyName, onNavigate }: 
   const [pulseGeneratedAt, setPulseGeneratedAt] = useState<string | null>(null);
   const [pulseCacheCompanyId, setPulseCacheCompanyId] = useState<string | null>(null);
   const [showPolicySettings, setShowPolicySettings] = useState(false);
+  const [pulseSection, setPulseSectionState] = useState<PulseSection>(() => {
+    try {
+      const saved = typeof window !== 'undefined' ? window.localStorage.getItem(PULSE_SECTION_STORAGE_KEY) : null;
+      if (saved === 'review' || saved === 'goals' || saved === 'kpis') return saved;
+    } catch {
+      // Storage can be unavailable in private browsing.
+    }
+    return 'review';
+  });
+  const [expandedAlertId, setExpandedAlertId] = useState<string | null>(null);
+  const [showResolved, setShowResolved] = useState(false);
+
+  const setPulseSection = (section: PulseSection) => {
+    setPulseSectionState(section);
+    try {
+      window.localStorage.setItem(PULSE_SECTION_STORAGE_KEY, section);
+    } catch {
+      // Storage can be unavailable in private browsing.
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -557,6 +601,9 @@ export default function DailyAlertsView({ companyId, companyName, onNavigate }: 
           return response.json();
         };
 
+        // A failed fetch looks like "no data"; never let that overwrite the persisted alerts.
+        let sourceFetchFailed = false;
+
         const fetchOpsForPulse = async (
           type: 'ar-aging' | 'ap-aging' | 'cash' | 'customers' | 'products' | 'inventory' | 'daily-financials',
           emptyShape: any
@@ -565,29 +612,10 @@ export default function DailyAlertsView({ companyId, companyName, onNavigate }: 
           try {
             return await fetchOps(type, cadence);
           } catch (error) {
+            sourceFetchFailed = true;
             console.warn(`Daily alerts: ${type} ${cadence} fetch failed, using fallback.`, error);
             return emptyShape;
           }
-        };
-
-        const fetchFindings = async () => {
-          const params = new URLSearchParams({
-            companyId,
-            limit: '250',
-          });
-          const response = await fetchWithTimeout(`/api/performance-analytics/findings?${params}`);
-          if (!response.ok) throw new Error('Failed to load findings');
-          return response.json();
-        };
-
-        const fetchExpertFindings = async () => {
-          const params = new URLSearchParams({
-            companyId,
-            limit: '250',
-          });
-          const response = await fetchWithTimeout(`/api/performance-analytics/findings?${params}`);
-          if (!response.ok) return { findings: [] };
-          return response.json();
         };
 
         const fetchPerformanceContext = async () => {
@@ -598,7 +626,10 @@ export default function DailyAlertsView({ companyId, companyName, onNavigate }: 
             limit: '120',
           });
           const response = await fetchWithTimeout(`/api/performance-analytics/context?${params}`);
-          if (!response.ok) return {};
+          if (!response.ok) {
+            sourceFetchFailed = true;
+            return {};
+          }
           return response.json();
         };
 
@@ -627,6 +658,7 @@ export default function DailyAlertsView({ companyId, companyName, onNavigate }: 
           try {
             return await promise;
           } catch (error) {
+            sourceFetchFailed = true;
             console.warn(`Daily alerts: ${label} fetch failed, using fallback.`, error);
             return fallback;
           }
@@ -640,8 +672,6 @@ export default function DailyAlertsView({ companyId, companyName, onNavigate }: 
           productData,
           inventoryData,
           dailyFinancialData,
-          findingsData,
-          expertFindingsData,
           performanceContextData,
           covenantAlertsData,
           operationalGoalsData,
@@ -654,8 +684,6 @@ export default function DailyAlertsView({ companyId, companyName, onNavigate }: 
           withFallback('products', fetchOpsForPulse('products', { records: [], summary: {} }), { records: [], summary: {} }),
           withFallback('inventory', fetchOpsForPulse('inventory', { records: [], trend: [], summary: {} }), { records: [], trend: [], summary: {} }),
           withFallback('daily-financials', fetchOpsForPulse('daily-financials', { records: [], summary: {} }), { records: [], summary: {} }),
-          withFallback('critical findings', fetchFindings(), { findings: [] }),
-          withFallback('expert findings', fetchExpertFindings(), { findings: [] }),
           withFallback('performance context', fetchPerformanceContext(), { data: { monthlyFinancials: [] } }),
           withFallback('covenant alerts', fetchCovenantAlerts(), { alerts: [] }),
           withFallback('operational goals', fetchOperationalGoals(), { goals: {} }),
@@ -697,24 +725,28 @@ export default function DailyAlertsView({ companyId, companyName, onNavigate }: 
               lastUpdated: endDate,
             },
           ];
-          await withFallback('clear pulse alerts', fetchWithTimeout('/api/pulse/alerts', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ companyId, alerts: [] }),
-          }), null);
+          if (!sourceFetchFailed) {
+            await withFallback('clear pulse alerts', fetchWithTimeout('/api/pulse/alerts', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ companyId, alerts: [] }),
+            }), null);
+          }
           if (!cancelled) {
             setGoalsSnapshot(goals);
             setPolicyOverrides(pulseOverrides);
             setIndustrySectorCategory(companySectorCategory);
             setReadinessItems(readinessSnapshot);
             setAlerts([]);
-            writeDailyCache<DailyAlertsCache>(alertsCacheKey, {
-              alerts: [],
-              readinessItems: readinessSnapshot,
-              goalsSnapshot: goals,
-              policyOverrides: pulseOverrides,
-              industrySectorCategory: companySectorCategory,
-            });
+            if (!sourceFetchFailed) {
+              writeDailyCache<DailyAlertsCache>(alertsCacheKey, {
+                alerts: [],
+                readinessItems: readinessSnapshot,
+                goalsSnapshot: goals,
+                policyOverrides: pulseOverrides,
+                industrySectorCategory: companySectorCategory,
+              });
+            }
           }
           return;
         }
@@ -1093,23 +1125,6 @@ export default function DailyAlertsView({ companyId, companyName, onNavigate }: 
             lastUpdated: latestDateFrom(Array.isArray(dailyFinancialData?.records) ? dailyFinancialData.records : []),
           },
           {
-            key: 'expert-analysis',
-            label: 'Expert analysis feed',
-            status:
-              Array.isArray(expertFindingsData?.findings) && expertFindingsData.findings.length > 0
-                ? 'ready'
-                : 'missing',
-            reason:
-              Array.isArray(expertFindingsData?.findings) && expertFindingsData.findings.length > 0
-                ? 'Expert findings are available for cross-signal scoring.'
-                : 'No expert findings currently available for this company.',
-            lastUpdated: latestDateFrom(
-              (Array.isArray(expertFindingsData?.findings) ? expertFindingsData.findings : []).map((f: any) => ({
-                snapshotDate: f?.updatedAt,
-              }))
-            ),
-          },
-          {
             key: 'policy',
             label: 'Policy settings',
             status: 'ready',
@@ -1430,71 +1445,6 @@ export default function DailyAlertsView({ companyId, companyName, onNavigate }: 
           });
         }
 
-        const findings = hasCoreLiveFinancialData && Array.isArray(findingsData?.findings) ? findingsData.findings : [];
-        findings
-          .filter((finding: any) => {
-            const status = String(finding?.payload?.status || '').trim().toLowerCase();
-            return !status || !RESOLVED_STATUSES.has(status);
-          })
-          .forEach((finding: any) => {
-            built.push({
-              id: `open-${finding.id}`,
-              fingerprint: `finding-${finding.id}`,
-              source: 'unresolved',
-              title: finding?.payload?.title || finding?.metric || 'Open Critical Finding',
-              detail: finding?.payload?.summary || finding?.payload?.likelyCause || 'Previously flagged critical item remains unresolved.',
-              owner: finding?.payload?.owner || 'Ops/Finance Owner',
-              drillView: finding?.type === 'anomaly' ? 'pa-anomaly-inbox' : 'pa-critical-issues',
-              updatedAt: finding?.updatedAt,
-              itemLabel: finding?.metric || undefined,
-              explainability: {
-                triggerName: 'Unresolved Critical Finding',
-                formula: 'Include unresolved critical findings from performance analytics feed',
-                threshold: 'status not in resolved/realized/closed/done/complete/completed',
-                reasonNow: `Finding remains unresolved (${finding?.type || 'critical'})`,
-                policySource: 'Findings ingestion rule + Pulse priority policy',
-                dataRefs: ['/api/performance-analytics/findings?severity=critical'],
-                sourceTimestamp: finding?.updatedAt,
-              },
-            });
-          });
-
-        const criticalFindingIds = new Set(findings.map((finding: any) => String(finding?.id || '')));
-        const expertFindings = hasCoreLiveFinancialData && Array.isArray(expertFindingsData?.findings) ? expertFindingsData.findings : [];
-        expertFindings
-          .filter((finding: any) => {
-            const id = String(finding?.id || '');
-            if (!id || criticalFindingIds.has(id)) return false;
-            const status = String(finding?.payload?.status || '').trim().toLowerCase();
-            if (status && RESOLVED_STATUSES.has(status)) return false;
-            return true;
-          })
-          .forEach((finding: any) => {
-            built.push({
-              id: `expert-${finding.id}`,
-              fingerprint: `expert-finding-${finding.id}`,
-              source: 'unresolved',
-              title: finding?.payload?.title || finding?.metric || 'Expert Analysis Signal',
-              detail:
-                finding?.payload?.summary ||
-                finding?.payload?.likelyCause ||
-                'Expert analytics identified a notable operating/financial signal.',
-              owner: finding?.payload?.owner || 'Ops/Finance Owner',
-              drillView: 'pa-overview',
-              updatedAt: finding?.updatedAt,
-              itemLabel: finding?.metric || undefined,
-              explainability: {
-                triggerName: 'Expert Analysis Signal',
-                formula: 'Include unresolved expert findings (non-critical tiers) in pulse monitoring',
-                threshold: 'finding unresolved AND severity in {high, medium} (or unspecified)',
-                reasonNow: `Expert finding remains open (${String(finding?.type || 'analysis')})`,
-                policySource: 'Expert findings ingestion rule + Pulse priority policy',
-                dataRefs: ['/api/performance-analytics/findings'],
-                sourceTimestamp: finding?.updatedAt,
-              },
-            });
-          });
-
         const monthlyFinancialCount = Array.isArray(performanceContextData?.data?.monthlyFinancials)
           ? performanceContextData.data.monthlyFinancials.length
           : 0;
@@ -1560,155 +1510,6 @@ export default function DailyAlertsView({ companyId, companyName, onNavigate }: 
           }
         }
 
-        const contextBenchmarks = Array.isArray(performanceContextData?.benchmarks?.items)
-          ? performanceContextData.benchmarks.items
-          : [];
-        const grossMarginRatio =
-          latestMonthlyFinancial && asNumber(latestMonthlyFinancial.revenue) > 0
-            ? asNumber(
-                latestMonthlyFinancial.grossMargin ??
-                  latestMonthlyFinancial.grossMarginPct ??
-                  latestMonthlyFinancial.grossProfit
-              ) > 0
-              ? (
-                  asNumber(
-                    latestMonthlyFinancial.grossMargin ??
-                      latestMonthlyFinancial.grossMarginPct ??
-                      latestMonthlyFinancial.grossProfit
-                  ) /
-                  (String(latestMonthlyFinancial.grossMarginPct || '').includes('%') ? 1 : asNumber(latestMonthlyFinancial.revenue))
-                )
-              : (asNumber(latestMonthlyFinancial.revenue) - asNumber(latestMonthlyFinancial.cogsTotal)) /
-                Math.max(asNumber(latestMonthlyFinancial.revenue), 1)
-            : null;
-        const netMarginRatio =
-          latestMonthlyFinancial && asNumber(latestMonthlyFinancial.revenue) > 0
-            ? asNumber(
-                latestMonthlyFinancial.netMargin ??
-                  latestMonthlyFinancial.netMarginPct ??
-                  latestMonthlyFinancial.netIncome ??
-                  latestMonthlyFinancial.netProfit
-              ) > 0
-              ? (
-                  asNumber(
-                    latestMonthlyFinancial.netMargin ??
-                      latestMonthlyFinancial.netMarginPct ??
-                      latestMonthlyFinancial.netIncome ??
-                      latestMonthlyFinancial.netProfit
-                  ) /
-                  (String(latestMonthlyFinancial.netMarginPct || '').includes('%') ? 1 : asNumber(latestMonthlyFinancial.revenue))
-                )
-              : null
-            : null;
-        const currentLiabilities = asNumber(
-          latestMonthlyFinancial?.currentLiabilities ??
-            latestMonthlyFinancial?.currentLiab
-        );
-        const currentAssets = asNumber(
-          latestMonthlyFinancial?.currentAssets
-        );
-        const currentRatio =
-          currentLiabilities > 0
-            ? (currentAssets > 0
-                ? currentAssets / currentLiabilities
-                : (cashAndEquivalents(latestMonthlyFinancial) + asNumber(latestMonthlyFinancial?.ar)) / currentLiabilities)
-            : null;
-        const quickRatio =
-          currentLiabilities > 0
-            ? (cashAndEquivalents(latestMonthlyFinancial) + asNumber(latestMonthlyFinancial?.ar)) / currentLiabilities
-            : null;
-        const dsoDays =
-          Number.isFinite(asNumber(arSummary?.dso)) && asNumber(arSummary?.dso) > 0
-            ? asNumber(arSummary.dso)
-            : Number.isFinite(asNumber(latestMonthlyFinancial?.dso))
-              ? asNumber(latestMonthlyFinancial?.dso)
-              : null;
-        const dpoDays = Number.isFinite(asNumber(latestMonthlyFinancial?.dpo))
-          ? asNumber(latestMonthlyFinancial?.dpo)
-          : null;
-        const dioDays = Number.isFinite(asNumber(latestMonthlyFinancial?.dio ?? latestMonthlyFinancial?.daysInventory))
-          ? asNumber(latestMonthlyFinancial?.dio ?? latestMonthlyFinancial?.daysInventory)
-          : null;
-        type BenchmarkSignal = {
-          label: string;
-          companyValue: number;
-          benchmarkValue: number;
-          direction: 'higher-better' | 'lower-better';
-          unit: 'ratio' | 'days' | 'percent';
-        };
-        const benchmarkSignals: BenchmarkSignal[] = [];
-        const benchmarkRules: Array<{
-          label: string;
-          matcher: RegExp;
-          direction: 'higher-better' | 'lower-better';
-          unit: 'ratio' | 'days' | 'percent';
-          value: number | null;
-        }> = [
-          { label: 'Debt-to-Equity', matcher: /debt.*equity|equity.*debt|leverage/i, direction: 'lower-better', unit: 'ratio', value: debtToEquityRatio },
-          { label: 'Current Ratio', matcher: /current\s*ratio/i, direction: 'higher-better', unit: 'ratio', value: currentRatio },
-          { label: 'Quick Ratio', matcher: /quick\s*ratio|acid\s*test/i, direction: 'higher-better', unit: 'ratio', value: quickRatio },
-          { label: 'Gross Margin', matcher: /gross\s*margin/i, direction: 'higher-better', unit: 'percent', value: grossMarginRatio },
-          { label: 'Net Margin', matcher: /net\s*margin|profit\s*margin/i, direction: 'higher-better', unit: 'percent', value: netMarginRatio },
-          { label: 'DSO', matcher: /days\s*(sales\s*outstanding|receivables)|\bdso\b/i, direction: 'lower-better', unit: 'days', value: dsoDays },
-          { label: 'DPO', matcher: /days\s*payables|\bdpo\b/i, direction: 'lower-better', unit: 'days', value: dpoDays },
-          { label: 'DIO', matcher: /days\s*inventory|\bdio\b|inventory\s*days/i, direction: 'lower-better', unit: 'days', value: dioDays },
-        ];
-        for (const benchmark of contextBenchmarks) {
-          const metricName = String(benchmark?.metricName || '');
-          const benchmarkValue = Number(benchmark?.fiveYearValue);
-          if (!metricName || !Number.isFinite(benchmarkValue)) continue;
-          const rule = benchmarkRules.find((candidate) => candidate.matcher.test(metricName));
-          if (!rule || rule.value === null || !Number.isFinite(rule.value)) continue;
-          benchmarkSignals.push({
-            label: rule.label,
-            companyValue: Number(rule.value),
-            benchmarkValue,
-            direction: rule.direction,
-            unit: rule.unit,
-          });
-        }
-        const adverseBenchmarkSignals = benchmarkSignals.filter((signal) => {
-          if (signal.direction === 'higher-better') {
-            return signal.companyValue < signal.benchmarkValue * 0.85;
-          }
-          return signal.companyValue > signal.benchmarkValue * 1.15;
-        });
-        if (adverseBenchmarkSignals.length > 0) {
-          const topSignals = adverseBenchmarkSignals.slice(0, 3);
-          const formatBenchmarkValue = (signal: BenchmarkSignal, value: number): string => {
-            if (signal.unit === 'days') return `${value.toFixed(1)}d`;
-            if (signal.unit === 'percent') return `${(value * 100).toFixed(1)}%`;
-            return `${value.toFixed(2)}x`;
-          };
-          built.push({
-            id: `benchmark-variance-${endDate}`,
-            fingerprint: 'benchmark-variance',
-            source: 'unresolved',
-            title: 'Benchmark Variance Watch',
-            detail: `${adverseBenchmarkSignals.length} benchmark gap(s): ${topSignals
-              .map(
-                (signal) =>
-                  `${signal.label} ${formatBenchmarkValue(signal, signal.companyValue)} vs ${formatBenchmarkValue(
-                    signal,
-                    signal.benchmarkValue
-                  )}`
-              )
-              .join(' | ')}`,
-            owner: 'Controller',
-            drillView: 'pa-overview',
-            updatedAt: endDate,
-            explainability: {
-              triggerName: 'Benchmark Variance Watch',
-              formula: 'Compare company ratios against available industry benchmarks and flag materially adverse variance',
-              threshold: 'Adverse variance >15% vs benchmark (direction-aware)',
-              reasonNow: `${adverseBenchmarkSignals.length} ratio(s) are materially away from benchmark.`,
-              policySource: 'Industry benchmark variance rule',
-              dataRefs: ['/api/performance-analytics/context benchmarks + monthlyFinancials'],
-              sourceTimestamp: endDate,
-            },
-          });
-        }
-
         const covenantAlerts = Array.isArray(covenantAlertsData?.alerts) ? covenantAlertsData.alerts : [];
         covenantAlerts
           .filter((alert: any) => String(alert?.status || '').toLowerCase() === 'active')
@@ -1769,29 +1570,6 @@ export default function DailyAlertsView({ companyId, companyName, onNavigate }: 
           });
         }
 
-        priorityFocusTerms.forEach((term) => {
-          built.push({
-            id: `priority-focus-${term}-${endDate}`,
-            fingerprint: `priority-focus-${term}`,
-            source: 'unresolved',
-            title: 'Priority Focus Watch',
-            detail: `${term} is configured as a daily priority focus area.`,
-            owner: 'Ops/Finance Owner',
-            drillView: 'pa-overview',
-            updatedAt: endDate,
-            itemLabel: term,
-            explainability: {
-              triggerName: 'Priority Focus Watch',
-              formula: 'Inject watch item for configured operational focus term',
-              threshold: 'Term exists in __focusWatchlist',
-              reasonNow: `"${term}" configured as priority focus`,
-              policySource: '__focusWatchlist operational goal',
-              dataRefs: ['/api/operational-goals'],
-              sourceTimestamp: endDate,
-            },
-          });
-        });
-
         const sourceRank: Record<AlertItem['source'], number> = {
           'daily-change': 3,
           'open-critical': 2,
@@ -1822,6 +1600,7 @@ export default function DailyAlertsView({ companyId, companyName, onNavigate }: 
 
         let persistedAlerts: AlertItem[] = dedupeAlertItems(visibleScored);
         try {
+          if (sourceFetchFailed) throw new Error('Skipping alert sync: a Pulse source failed to load.');
           const syncResponse = await fetchWithTimeout('/api/pulse/alerts', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -1892,13 +1671,15 @@ export default function DailyAlertsView({ companyId, companyName, onNavigate }: 
           setIndustrySectorCategory(companySectorCategory);
           setReadinessItems(readinessSnapshot);
           setAlerts(persistedAlerts);
-          writeDailyCache<DailyAlertsCache>(alertsCacheKey, {
-            alerts: persistedAlerts,
-            readinessItems: readinessSnapshot,
-            goalsSnapshot: goals,
-            policyOverrides: pulseOverrides,
-            industrySectorCategory: companySectorCategory,
-          });
+          if (!sourceFetchFailed) {
+            writeDailyCache<DailyAlertsCache>(alertsCacheKey, {
+              alerts: persistedAlerts,
+              readinessItems: readinessSnapshot,
+              goalsSnapshot: goals,
+              policyOverrides: pulseOverrides,
+              industrySectorCategory: companySectorCategory,
+            });
+          }
         }
       } catch (err: any) {
         if (!cancelled) {
@@ -2107,25 +1888,24 @@ export default function DailyAlertsView({ companyId, companyName, onNavigate }: 
     return () => window.clearTimeout(timer);
   });
 
+  const reviewAlerts = useMemo(() => alerts.filter((a) => !isExcludedFromReview(a)), [alerts]);
   const activeAlerts = useMemo(
-    () => alerts.filter((a) => a.status !== 'resolved' && a.isActive !== false),
-    [alerts]
+    () =>
+      reviewAlerts
+        .filter((a) => a.status !== 'resolved' && a.isActive !== false)
+        .sort((a, b) => {
+          const bucketRank = (alert: AlertItem) => (alert.bucket === 'monitoring' ? 1 : 0);
+          return bucketRank(a) - bucketRank(b) || (b.priorityScore ?? 0) - (a.priorityScore ?? 0);
+        }),
+    [reviewAlerts]
   );
-  const resolvedAlerts = useMemo(() => alerts.filter((a) => a.status === 'resolved'), [alerts]);
-  const counts = useMemo(() => {
-    const attention = activeAlerts.filter((a) => a.bucket === 'attention').length;
-    const monitoring = activeAlerts.filter((a) => a.bucket === 'monitoring').length;
-    return {
-      total: activeAlerts.length,
-      daily: activeAlerts.filter((a) => a.source === 'daily-change').length,
-      unresolved: activeAlerts.filter((a) => a.source === 'unresolved' || a.source === 'open-critical').length,
-      attention,
-      monitoring,
-    };
-  }, [activeAlerts]);
-
-  const attentionAlerts = useMemo(() => activeAlerts.filter((a) => a.bucket === 'attention'), [activeAlerts]);
-  const monitoringAlerts = useMemo(() => activeAlerts.filter((a) => a.bucket === 'monitoring'), [activeAlerts]);
+  const resolvedAlerts = useMemo(() => reviewAlerts.filter((a) => a.status === 'resolved'), [reviewAlerts]);
+  const scorecards = usePulseScorecards({
+    companyId,
+    operationalGoalsSnapshot: goalsSnapshot,
+    benchmarks,
+    prefetchedMonthly: monthly,
+  });
   const readinessCounts = useMemo(() => {
     return readinessItems.reduce(
       (acc, item) => {
@@ -2137,11 +1917,6 @@ export default function DailyAlertsView({ companyId, companyName, onNavigate }: 
       { ready: 0, partial: 0, missing: 0 }
     );
   }, [readinessItems]);
-  const readinessSummaryTone = useMemo(() => {
-    if (readinessCounts.missing > 0) return readinessColor('missing');
-    if (readinessCounts.partial > 0) return readinessColor('partial');
-    return readinessColor('ready');
-  }, [readinessCounts]);
   const sectorLabel = useMemo(
     () => getSectorLabel(industrySectorCategory),
     [industrySectorCategory]
@@ -2815,32 +2590,10 @@ export default function DailyAlertsView({ companyId, companyName, onNavigate }: 
 
       {COMPANY_PULSE_ALERTS_ENABLED && activeTab === 'company-pulse' && (
         <>
-          <div style={{ marginTop: '12px', display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '12px', color: '#7f1d1d', fontWeight: 700, background: '#fee2e2', border: '1px solid #fecaca', borderRadius: '999px', padding: '4px 10px' }}>
-              Needs Attention: {counts.attention}
-            </span>
-            <span style={{ fontSize: '12px', color: '#92400e', fontWeight: 700, background: '#fef3c7', border: '1px solid #fde68a', borderRadius: '999px', padding: '4px 10px' }}>
-              Monitoring: {counts.monitoring}
-            </span>
-            {readinessItems.length > 0 && (
-              <span
-                title={readinessItems.map((item) => `${item.label}: ${item.status.toUpperCase()} - ${item.reason}`).join('\n')}
-                style={{
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  borderRadius: '999px',
-                  padding: '4px 10px',
-                  background: readinessSummaryTone.bg,
-                  color: readinessSummaryTone.fg,
-                  border: `1px solid ${readinessSummaryTone.border}`,
-                }}
-              >
-                Data readiness: {readinessCounts.ready} ready / {readinessCounts.partial} partial / {readinessCounts.missing} missing
-              </span>
-            )}
+          <div style={{ marginTop: '12px', display: 'flex', gap: '10px', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
             {pulseGeneratedAt && (
-              <span style={{ fontSize: '12px', color: '#475569', fontWeight: 700, background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '999px', padding: '4px 10px' }}>
-                Cached: {formatDateTime(pulseGeneratedAt)}
+              <span style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>
+                Updated {formatDateTime(pulseGeneratedAt)}
               </span>
             )}
             <button
@@ -2877,163 +2630,188 @@ export default function DailyAlertsView({ companyId, companyName, onNavigate }: 
           </div>
 
           {!showPolicySettings && (
-            <div style={{ marginTop: '16px', display: 'grid', gridTemplateColumns: 'repeat(2, minmax(320px, 1fr))', gap: '12px' }}>
-              {attentionAlerts.length === 0 && monitoringAlerts.length === 0 && (
-                <div style={{ border: '1px solid #e2e8f0', borderRadius: '10px', padding: '14px', background: 'white', color: '#475569', gridColumn: '1 / -1' }}>
-                  No critical day-over-day deteriorations or unresolved critical findings right now.
-                </div>
-              )}
-              {attentionAlerts.map((alert) => (
-                <div key={alert.id} style={{ border: '1px solid #fecaca', borderRadius: '10px', padding: '12px', background: '#fff7f7' }}>
-                  <div style={{ display: 'grid', gap: '8px' }}>
-                    <div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-                        <div style={{ fontSize: '17px', fontWeight: 700, color: '#7f1d1d', minWidth: 0, overflowWrap: 'anywhere' }}>{alert.title}</div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                          <span
-                            style={{
-                              fontSize: '11px',
-                              fontWeight: 700,
-                              borderRadius: '999px',
-                              padding: '3px 8px',
-                              background: statusColor(alert.status).bg,
-                              color: statusColor(alert.status).fg,
-                              border: `1px solid ${statusColor(alert.status).border}`,
-                            }}
-                          >
-                            {(alert.status || 'new').toUpperCase()}
-                          </span>
-                          <button
-                            onClick={() => onNavigate(alert.drillView)}
-                            style={{ fontSize: '13px', fontWeight: 700, color: '#1f70c1', background: 'transparent', border: 'none', cursor: 'pointer', whiteSpace: 'nowrap' }}
-                          >
-                            Open
-                          </button>
-                        </div>
-                      </div>
-                      <div style={{ fontSize: '14px', color: '#334155', marginTop: '2px' }}>{alert.detail}</div>
-                      {renderTariffChangePreview(alert)}
-                      <div style={{ fontSize: '13px', color: '#64748b', marginTop: '4px' }}>
-                        <strong>Owner:</strong> {alert.owner}
-                        {alert.itemLabel ? ` | ${alert.itemLabel}` : ''}
-                        {alert.deltaText ? ` | ${alert.deltaText}` : ''}
-                        {typeof alert.priorityScore === 'number' ? ` | Priority ${alert.priorityScore}` : ''}
-                        {alert.dueAt ? ` | Due ${formatDateTime(alert.dueAt)}` : ''}
-                        {alert.snoozedUntil ? ` | Snoozed until ${formatDateTime(alert.snoozedUntil)}` : ''}
-                      </div>
-                      <div style={{ marginTop: '6px', display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                        {getPreviewSpecs(alert).map((spec) => (
-                          <button
-                            key={spec.key}
-                            onClick={() => openPreview(alert, spec)}
-                            style={{ fontSize: '12px', fontWeight: 700, color: spec.color, background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', textDecoration: 'underline' }}
-                          >
-                            {spec.label} Trend
-                          </button>
-                        ))}
-                        {renderFocusScoreHelp(alert)}
-                      </div>
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '8px', alignItems: 'center' }}>
-                      <div style={{ minWidth: 0 }}>
-                        {renderLifecycleActions(alert)}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ))}
+            <>
+              <div role="tablist" aria-label="Company Pulse sections" style={{ marginTop: '12px', display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '12px' }}>
+                {([
+                  {
+                    id: 'review' as PulseSection,
+                    label: 'Needs Review',
+                    count: activeAlerts.length,
+                    caption: 'changes in your numbers',
+                  },
+                  {
+                    id: 'goals' as PulseSection,
+                    label: 'Goal Tracking',
+                    count: scorecards.goalMisses.length,
+                    caption: scorecards.goalCount === 0 ? 'no goals set' : `of ${scorecards.goalCount} goals missed`,
+                  },
+                  {
+                    id: 'kpis' as PulseSection,
+                    label: 'KPI Alerts',
+                    count: scorecards.kpiAlerts.length,
+                    caption: 'below industry benchmark',
+                  },
+                ]).map((tile) => {
+                  const selected = pulseSection === tile.id;
+                  const loadingCount =
+                    (tile.id === 'goals' && scorecards.goalsLoading && scorecards.goalMisses.length === 0) ||
+                    (tile.id === 'kpis' && scorecards.kpisLoading);
+                  return (
+                    <button
+                      key={tile.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={() => setPulseSection(tile.id)}
+                      style={{
+                        textAlign: 'left',
+                        padding: '12px 14px',
+                        borderRadius: '10px',
+                        border: selected ? '2px solid #1f70c1' : '1px solid #e2e8f0',
+                        background: selected ? '#eff6ff' : 'white',
+                        cursor: 'pointer',
+                        display: 'grid',
+                        gap: '2px',
+                      }}
+                    >
+                      <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '8px' }}>
+                        <span style={{ fontSize: '13px', fontWeight: 800, textTransform: 'uppercase', color: selected ? '#1f70c1' : '#334155' }}>
+                          {tile.label}
+                        </span>
+                        <span style={{ fontSize: '22px', fontWeight: 800, color: tile.count > 0 ? '#b91c1c' : '#16a34a' }}>
+                          {loadingCount ? '…' : tile.count}
+                        </span>
+                      </span>
+                      <span style={{ fontSize: '12px', color: '#64748b' }}>{tile.caption}</span>
+                    </button>
+                  );
+                })}
+              </div>
 
-              {monitoringAlerts.length > 0 && (
-                <div style={{ gridColumn: '1 / -1', marginTop: '4px', fontSize: '13px', fontWeight: 700, color: '#92400e' }}>
-                  Monitoring
-                </div>
-              )}
-              {monitoringAlerts.map((alert) => (
-                <div key={alert.id} style={{ border: '1px solid #fde68a', borderRadius: '10px', padding: '12px', background: '#fffbeb' }}>
-                  <div style={{ display: 'grid', gap: '8px' }}>
-                    <div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-                        <div style={{ fontSize: '16px', fontWeight: 700, color: '#92400e', minWidth: 0, overflowWrap: 'anywhere' }}>{alert.title}</div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                          <span
-                            style={{
-                              fontSize: '11px',
-                              fontWeight: 700,
-                              borderRadius: '999px',
-                              padding: '3px 8px',
-                              background: statusColor(alert.status).bg,
-                              color: statusColor(alert.status).fg,
-                              border: `1px solid ${statusColor(alert.status).border}`,
-                            }}
-                          >
-                            {(alert.status || 'new').toUpperCase()}
-                          </span>
-                          <button
-                            onClick={() => onNavigate(alert.drillView)}
-                            style={{ fontSize: '13px', fontWeight: 700, color: '#1f70c1', background: 'transparent', border: 'none', cursor: 'pointer', whiteSpace: 'nowrap' }}
-                          >
-                            Open
-                          </button>
-                        </div>
+              <div style={{ marginTop: '14px' }}>
+                {pulseSection === 'review' && (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '8px' }}>
+                    {activeAlerts.length === 0 && (
+                      <div style={{ border: '1px solid #e2e8f0', borderRadius: '10px', padding: '14px', background: 'white', color: '#475569' }}>
+                        Nothing has changed enough to review right now.
                       </div>
-                      <div style={{ fontSize: '14px', color: '#334155', marginTop: '2px' }}>{alert.detail}</div>
-                      {renderTariffChangePreview(alert)}
-                      <div style={{ fontSize: '13px', color: '#64748b', marginTop: '4px' }}>
-                        <strong>Owner:</strong> {alert.owner}
-                        {alert.itemLabel ? ` | ${alert.itemLabel}` : ''}
-                        {alert.deltaText ? ` | ${alert.deltaText}` : ''}
-                        {typeof alert.priorityScore === 'number' ? ` | Priority ${alert.priorityScore}` : ''}
-                        {alert.dueAt ? ` | Due ${formatDateTime(alert.dueAt)}` : ''}
-                        {alert.snoozedUntil ? ` | Snoozed until ${formatDateTime(alert.snoozedUntil)}` : ''}
-                      </div>
-                      <div style={{ marginTop: '6px', display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                        {getPreviewSpecs(alert).map((spec) => (
-                          <button
-                            key={spec.key}
-                            onClick={() => openPreview(alert, spec)}
-                            style={{ fontSize: '12px', fontWeight: 700, color: spec.color, background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', textDecoration: 'underline' }}
-                          >
-                            {spec.label} Trend
-                          </button>
-                        ))}
-                        {renderFocusScoreHelp(alert)}
-                      </div>
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '8px', alignItems: 'center' }}>
-                      <div style={{ minWidth: 0 }}>
-                        {renderLifecycleActions(alert)}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ))}
-              {resolvedAlerts.length > 0 && (
-                <>
-                  <div style={{ gridColumn: '1 / -1', marginTop: '6px', fontSize: '13px', fontWeight: 700, color: '#166534' }}>
-                    Resolved
-                  </div>
-                  {resolvedAlerts.slice(0, 10).map((alert) => (
-                    <div key={alert.id} style={{ border: '1px solid #bbf7d0', borderRadius: '10px', padding: '12px', background: '#f0fdf4' }}>
-                      <div style={{ display: 'grid', gap: '8px' }}>
-                        <div>
-                          <div style={{ fontSize: '15px', fontWeight: 700, color: '#166534' }}>{alert.title}</div>
-                          <div style={{ fontSize: '13px', color: '#334155', marginTop: '2px' }}>{alert.detail}</div>
-                          <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px' }}>
-                            <strong>Owner:</strong> {alert.owner}
-                            {alert.modifiedAt ? ` | Updated ${formatDateTime(alert.modifiedAt)}` : ''}
+                    )}
+                    {activeAlerts.map((alert) => {
+                      const expanded = expandedAlertId === alert.id;
+                      const isAttention = alert.bucket !== 'monitoring';
+                      const meta = [
+                        alert.itemLabel,
+                        alert.deltaText,
+                        alert.status === 'acknowledged' ? 'Acknowledged' : null,
+                        alert.snoozedUntil ? `Snoozed until ${formatDateTime(alert.snoozedUntil)}` : null,
+                        alert.dueAt ? `Due ${formatDateTime(alert.dueAt)}` : null,
+                      ].filter(Boolean);
+                      return (
+                        <div key={alert.id} style={{ border: '1px solid #e2e8f0', borderRadius: '10px', background: 'white', minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', padding: '10px 12px' }}>
+                            <span
+                              aria-label={isAttention ? 'High severity' : 'Lower severity'}
+                              style={{ width: '10px', height: '10px', borderRadius: '999px', marginTop: '6px', flexShrink: 0, background: isAttention ? '#dc2626' : '#f59e0b' }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setExpandedAlertId(expanded ? null : alert.id)}
+                              aria-expanded={expanded}
+                              style={{ flex: 1, minWidth: 0, textAlign: 'left', background: 'transparent', border: 'none', padding: 0, cursor: 'pointer' }}
+                            >
+                              <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a', overflowWrap: 'anywhere' }}>{alert.title}</div>
+                              <div
+                                style={{
+                                  fontSize: '13px',
+                                  color: '#475569',
+                                  marginTop: '2px',
+                                  ...(expanded ? {} : { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }),
+                                }}
+                              >
+                                {alert.detail}
+                              </div>
+                            </button>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
+                              <button
+                                type="button"
+                                onClick={() => setExpandedAlertId(expanded ? null : alert.id)}
+                                style={{ fontSize: '12px', fontWeight: 700, color: '#475569', background: 'transparent', border: 'none', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                              >
+                                {expanded ? 'Less' : 'Details'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onNavigate(alert.drillView)}
+                                style={{ fontSize: '13px', fontWeight: 700, color: '#1f70c1', background: 'transparent', border: 'none', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                              >
+                                Open ›
+                              </button>
+                            </div>
                           </div>
+                          {expanded && (
+                            <div style={{ borderTop: '1px solid #f1f5f9', padding: '10px 12px 12px 32px', display: 'grid', gap: '8px' }}>
+                              {meta.length > 0 && <div style={{ fontSize: '12px', color: '#64748b' }}>{meta.join(' · ')}</div>}
+                              {renderTariffChangePreview(alert)}
+                              {(getPreviewSpecs(alert).length > 0 || isFocusScoreAlert(alert)) && (
+                                <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                                  {getPreviewSpecs(alert).map((spec) => (
+                                    <button
+                                      key={spec.key}
+                                      onClick={() => openPreview(alert, spec)}
+                                      style={{ fontSize: '12px', fontWeight: 700, color: spec.color, background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', textDecoration: 'underline' }}
+                                    >
+                                      {spec.label} Trend
+                                    </button>
+                                  ))}
+                                  {renderFocusScoreHelp(alert)}
+                                </div>
+                              )}
+                              <div style={{ minWidth: 0 }}>{renderLifecycleActions(alert)}</div>
+                            </div>
+                          )}
                         </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '8px', alignItems: 'center' }}>
-                          <div style={{ minWidth: 0 }}>
-                            {renderLifecycleActions(alert)}
-                          </div>
-                        </div>
-                      </div>
+                      );
+                    })}
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginTop: '2px' }}>
+                      {readinessItems.length > 0 ? (
+                        <span
+                          title={readinessItems.map((item) => `${item.label}: ${item.status.toUpperCase()} - ${item.reason}`).join('\n')}
+                          style={{ fontSize: '12px', color: '#64748b' }}
+                        >
+                          Data sources: {readinessCounts.ready} current
+                          {readinessCounts.partial > 0 ? `, ${readinessCounts.partial} stale` : ''}
+                          {readinessCounts.missing > 0 ? `, ${readinessCounts.missing} missing` : ''}
+                        </span>
+                      ) : (
+                        <span />
+                      )}
+                      {resolvedAlerts.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowResolved((prev) => !prev)}
+                          style={{ fontSize: '12px', fontWeight: 700, color: '#166534', background: 'transparent', border: 'none', cursor: 'pointer' }}
+                        >
+                          {showResolved ? 'Hide resolved' : `Show resolved (${Math.min(resolvedAlerts.length, 10)})`}
+                        </button>
+                      )}
                     </div>
-                  ))}
-                </>
-              )}
-            </div>
+
+                    {showResolved &&
+                      resolvedAlerts.slice(0, 10).map((alert) => (
+                        <div key={alert.id} style={{ border: '1px solid #bbf7d0', borderRadius: '10px', padding: '10px 12px', background: '#f0fdf4', display: 'grid', gap: '6px' }}>
+                          <div style={{ fontSize: '14px', fontWeight: 700, color: '#166534' }}>{alert.title}</div>
+                          <div style={{ fontSize: '13px', color: '#334155' }}>{alert.detail}</div>
+                          {alert.modifiedAt && <div style={{ fontSize: '12px', color: '#64748b' }}>Resolved {formatDateTime(alert.modifiedAt)}</div>}
+                          <div style={{ minWidth: 0 }}>{renderLifecycleActions(alert)}</div>
+                        </div>
+                      ))}
+                  </div>
+                )}
+                {pulseSection === 'goals' && <GoalTrackingPanel scorecards={scorecards} onNavigate={onNavigate} />}
+                {pulseSection === 'kpis' && <KpiAlertsPanel scorecards={scorecards} onNavigate={onNavigate} />}
+              </div>
+            </>
           )}
         </>
       )}

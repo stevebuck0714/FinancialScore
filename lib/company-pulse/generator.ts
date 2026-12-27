@@ -93,17 +93,6 @@ type SalesSnapshot = {
   quantitySold?: number | null;
 };
 
-type FindingRow = {
-  id: string;
-  type: string | null;
-  metric: string | null;
-  severity: string | null;
-  confidence: number | null;
-  payload: any;
-  updatedAt: Date;
-};
-
-const OPERATIONAL_FOCUS_KEY = '__focusWatchlist';
 const EXECUTIVE_LOOKBACK_DAYS = 120;
 const SALES_LOOKBACK_DAYS = 90;
 const MATERIAL_REVENUE_DROP_PCT = -20;
@@ -289,36 +278,6 @@ function aggregateRecentSales(
     .sort((a, b) => b.revenue - a.revenue);
 }
 
-function extractPriorityFocusTerms(goals: Record<string, any>): string[] {
-  const raw = goals?.[OPERATIONAL_FOCUS_KEY];
-  const values = Array.isArray(raw)
-    ? raw
-    : raw && typeof raw === 'object'
-      ? Object.values(raw)
-      : [];
-  return values
-    .map((item) => {
-      if (typeof item === 'string') return item;
-      if (item && typeof item === 'object') return String(item.term || item.label || item.name || '');
-      return '';
-    })
-    .map((term) => term.trim())
-    .filter(Boolean)
-    .slice(0, 12);
-}
-
-function isResolvedFinding(payload: any): boolean {
-  const candidates = [
-    payload?.status,
-    payload?.state,
-    payload?.resolutionStatus,
-    payload?.workflowStatus,
-  ].map((value) => String(value || '').trim().toLowerCase());
-  return candidates.some((value) =>
-    ['resolved', 'realized', 'closed', 'done', 'complete', 'completed'].includes(value)
-  );
-}
-
 function buildAlertCounts(alerts: PulseAlertRow[]): Record<string, number> {
   const active = alerts.filter((alert) => alert.status !== 'resolved' && alert.isActive !== false);
   return {
@@ -358,22 +317,6 @@ export async function getCompanyPulseContext(companyId: string): Promise<{
     policyOverrides: sanitizePulsePolicyOverrides(goalsSnapshot[PULSE_POLICY_OVERRIDE_KEY]),
     industrySectorCategory: company ? resolveCompanyIndustrySectorCategory(company) : null,
   };
-}
-
-async function loadHighAndCriticalFindings(companyId: string): Promise<FindingRow[]> {
-  try {
-    return await prisma.$queryRawUnsafe<FindingRow[]>(
-      `SELECT "id", "type", "metric", "severity", "confidence", "payload", "updatedAt"
-       FROM "PerformanceFinding"
-       WHERE "companyId" = $1
-         AND LOWER(COALESCE("severity", '')) IN ('high', 'critical')
-       ORDER BY "updatedAt" DESC
-       LIMIT 50`,
-      companyId
-    );
-  } catch {
-    return [];
-  }
 }
 
 async function loadLatestCashDates(companyId: string): Promise<Array<{ snapshotDate: Date; totalCash: number }>> {
@@ -548,7 +491,7 @@ export async function generateCompanyPulse(companyId: string, options: GenerateO
   const lookbackStart = addUtcDays(startOfUtcDay(new Date()), -EXECUTIVE_LOOKBACK_DAYS);
   const salesLookbackStart = addUtcDays(startOfUtcDay(new Date()), -SALES_LOOKBACK_DAYS);
 
-  const [arRows, apRows, cashDates, dailyFinancialRows, customerRows, productRows, sectorMetricRows, findings] = await Promise.all([
+  const [arRows, apRows, cashDates, dailyFinancialRows, customerRows, productRows, sectorMetricRows] = await Promise.all([
     prisma.aRAgingSnapshot.findMany({
       where: { companyId, frequency: 'daily' },
       orderBy: { snapshotDate: 'desc' },
@@ -576,7 +519,6 @@ export async function generateCompanyPulse(companyId: string, options: GenerateO
       take: 500,
     }),
     loadSectorMetricRows(companyId, salesLookbackStart),
-    loadHighAndCriticalFindings(companyId),
   ]);
 
   const latestAr = arRows[0];
@@ -643,13 +585,6 @@ export async function generateCompanyPulse(companyId: string, options: GenerateO
         : 'No sector operating metric snapshots found.',
       lastUpdated: sectorMetricCoverage.latestDate || undefined,
     },
-    {
-      key: 'findings',
-      label: 'Critical findings feed',
-      status: findings.length > 0 ? 'ready' : 'partial',
-      reason: findings.length > 0 ? `${findings.length} critical finding(s) available.` : 'No current critical findings returned.',
-      lastUpdated: iso(findings[0]?.updatedAt),
-    },
   ];
 
   const alerts: PulseAlertInput[] = [];
@@ -675,8 +610,8 @@ export async function generateCompanyPulse(companyId: string, options: GenerateO
       alerts.push({
         fingerprint: `ar-daily-change:${latestAr.snapshotDate.toISOString().slice(0, 10)}`,
         source: 'daily-change',
-        title: 'AR aging deteriorated',
-        detail: `AR over 30 days increased to ${latestOver30.toFixed(1)}%, up ${deltaPts.toFixed(1)} pts from the prior snapshot.`,
+        title: `AR over 30 days rose to ${latestOver30.toFixed(1)}%`,
+        detail: `Up ${deltaPts.toFixed(1)} pts from ${priorOver30.toFixed(1)}% at the prior snapshot.`,
         owner: 'Finance Owner',
         drillView: 'working-capital',
         deltaText: `+${deltaPts.toFixed(1)} pts`,
@@ -699,8 +634,8 @@ export async function generateCompanyPulse(companyId: string, options: GenerateO
       alerts.push({
         fingerprint: `ar-open-critical:${latestAr.snapshotDate.toISOString().slice(0, 10)}`,
         source: 'open-critical',
-        title: 'AR remains in critical aging range',
-        detail: `AR over 30 days is ${latestOver30.toFixed(1)}%, above the ${policy['ar_open_critical.min_over30_pct']}% critical threshold.`,
+        title: `AR over 30 days is ${latestOver30.toFixed(1)}%`,
+        detail: `Above the ${policy['ar_open_critical.min_over30_pct']}% Pulse threshold.`,
         owner: 'Finance Owner',
         drillView: 'working-capital',
         updatedAt: latestAr.snapshotDate.toISOString(),
@@ -731,8 +666,8 @@ export async function generateCompanyPulse(companyId: string, options: GenerateO
       alerts.push({
         fingerprint: `ap-daily-change:${latestAp.snapshotDate.toISOString().slice(0, 10)}`,
         source: 'daily-change',
-        title: 'AP aging pressure increased',
-        detail: `AP over 30 days increased to ${latestOver30.toFixed(1)}%, up ${deltaPts.toFixed(1)} pts from the prior snapshot.`,
+        title: `AP over 30 days rose to ${latestOver30.toFixed(1)}%`,
+        detail: `Up ${deltaPts.toFixed(1)} pts from ${priorOver30.toFixed(1)}% at the prior snapshot.`,
         owner: 'Finance Owner',
         drillView: 'working-capital',
         deltaText: `+${deltaPts.toFixed(1)} pts`,
@@ -755,8 +690,8 @@ export async function generateCompanyPulse(companyId: string, options: GenerateO
       alerts.push({
         fingerprint: `ap-open-critical:${latestAp.snapshotDate.toISOString().slice(0, 10)}`,
         source: 'open-critical',
-        title: 'AP remains in critical aging range',
-        detail: `AP over 30 days is ${latestOver30.toFixed(1)}%, above the ${policy['ap_open_critical.min_over30_pct']}% critical threshold.`,
+        title: `AP over 30 days is ${latestOver30.toFixed(1)}%`,
+        detail: `Above the ${policy['ap_open_critical.min_over30_pct']}% Pulse threshold.`,
         owner: 'Finance Owner',
         drillView: 'working-capital',
         updatedAt: latestAp.snapshotDate.toISOString(),
@@ -797,8 +732,8 @@ export async function generateCompanyPulse(companyId: string, options: GenerateO
       alerts.push({
         fingerprint: `cash-daily-change:${latestCash.snapshotDate.toISOString().slice(0, 10)}`,
         source: 'daily-change',
-        title: 'Cash balance dropped materially',
-        detail: `Total cash decreased ${money(Math.abs(cashDelta))} (${cashDeltaPct.toFixed(1)}%) from the prior snapshot.`,
+        title: `Cash fell ${money(Math.abs(cashDelta))} (${cashDeltaPct.toFixed(1)}%)`,
+        detail: `Total cash is ${money(latestCash.totalCash)}, down from ${money(priorCash.totalCash)} at the prior snapshot.`,
         owner: 'Finance Owner',
         drillView: 'cash-flow',
         deltaText: `${cashDeltaPct.toFixed(1)}%`,
@@ -849,7 +784,7 @@ export async function generateCompanyPulse(companyId: string, options: GenerateO
       alerts.push({
         fingerprint: `monthly-financial-deterioration:${latestCompletedMonthKey}`,
         source: 'open-critical',
-        title: 'Monthly revenue and gross profit deteriorated',
+        title: `${monthLabel(latestCompletedMonthKey)} revenue ${revenueDeltaPct < 0 ? 'down' : 'up'} ${formatPct(Math.abs(revenueDeltaPct))} vs ${monthLabel(priorCompletedMonthKey)}`,
         detail: `${monthLabel(latestCompletedMonthKey)} revenue was ${money(latestMonth.revenue)}, ${formatPct(revenueDeltaPct)} vs ${monthLabel(priorCompletedMonthKey)}; gross profit changed ${money(grossProfitDelta)} (${formatPct(grossProfitDeltaPct)}).`,
         owner: 'Finance Owner',
         drillView: 'pa-overview',
@@ -886,7 +821,10 @@ export async function generateCompanyPulse(companyId: string, options: GenerateO
       alerts.push({
         fingerprint: `balance-sheet-liquidity:${latestDaily.snapshotDate.toISOString().slice(0, 10)}`,
         source: 'open-critical',
-        title: 'Balance sheet liquidity is thin',
+        title:
+          loc > 0 && cashToLocPct < LIQUIDITY_MIN_CASH_TO_LOC_PCT
+            ? `Cash is ${formatPct(cashToLocPct)} of the line of credit`
+            : `Cash is ${formatPct(cashToArPct)} of AR`,
         detail: `Cash is ${money(balanceSheetCash)} vs AR ${money(balanceSheetAr)}, AP ${money(balanceSheetAp)}, and line of credit ${money(loc)}.`,
         owner: 'Finance Owner',
         drillView: 'cash-flow',
@@ -924,8 +862,8 @@ export async function generateCompanyPulse(companyId: string, options: GenerateO
     alerts.push({
       fingerprint: 'customer-concentration-risk',
       source: 'open-critical',
-      title: 'Customer concentration risk is elevated',
-      detail: `${topCustomer.name} is ${formatPct(topCustomerShare)} of recent customer revenue; top 3 customers are ${formatPct(top3CustomerShare)}.`,
+      title: `Top customer is ${formatPct(topCustomerShare)} of recent revenue`,
+      detail: `${topCustomer.name} is the top customer; the top 3 customers are ${formatPct(top3CustomerShare)} of recent customer revenue.`,
       owner: 'Sales Lead',
       drillView: 'pa-overview',
       deltaText: `Top customer ${formatPct(topCustomerShare)}`,
@@ -962,8 +900,8 @@ export async function generateCompanyPulse(companyId: string, options: GenerateO
     alerts.push({
       fingerprint: 'sku-concentration-risk',
       source: 'open-critical',
-      title: 'SKU concentration risk is elevated',
-      detail: `${topProductLabel} is ${formatPct(topProductShare)} of recent product revenue; top 5 SKUs are ${formatPct(top5ProductShare)}.`,
+      title: `Top 5 SKUs are ${formatPct(top5ProductShare)} of recent product revenue`,
+      detail: `${topProductLabel} alone is ${formatPct(topProductShare)} of recent product revenue.`,
       owner: 'Operations Lead',
       drillView: 'pa-overview',
       deltaText: `Top 5 ${formatPct(top5ProductShare)}`,
@@ -983,61 +921,6 @@ export async function generateCompanyPulse(companyId: string, options: GenerateO
     });
   }
 
-  findings
-    .filter((finding) => !isResolvedFinding(finding.payload))
-    .slice(0, 12)
-    .forEach((finding) => {
-      const payload = finding.payload || {};
-      const title = String(payload.title || payload.headline || finding.metric || 'High-priority performance finding').trim();
-      const detail = String(payload.detail || payload.summary || payload.description || 'Unresolved high-priority finding requires review.').trim();
-      alerts.push({
-        fingerprint: `finding:${finding.id}`,
-        source: 'unresolved',
-        title,
-        detail,
-        owner: String(payload.owner || payload.assignee || 'Ops/Finance Owner'),
-        drillView: 'pa-critical-issues',
-        updatedAt: finding.updatedAt.toISOString(),
-        itemLabel: finding.metric || finding.type || 'Performance Analytics',
-        priorityScore: Math.round(Math.min(100, 75 + asNumber(finding.confidence) * 10)),
-        bucket: 'attention',
-        explainability: {
-          triggerName: 'Unresolved High or Critical Finding',
-          formula: 'High or Critical PerformanceFinding with unresolved status',
-          threshold: 'severity in {high, critical} and status not resolved',
-          reasonNow: detail,
-          policySource: 'Performance Analytics findings feed',
-          dataRefs: ['PerformanceFinding'],
-          sourceTimestamp: finding.updatedAt.toISOString(),
-        },
-      });
-    });
-
-  extractPriorityFocusTerms(goals).forEach((term) => {
-    alerts.push({
-      fingerprint: `focus-watch:${term.toLowerCase()}`,
-      source: 'open-critical',
-      title: `Priority Focus Watch: ${term}`,
-      detail: `"${term}" is configured as a Company Pulse focus area for daily review.`,
-      owner: 'Ops/Finance Owner',
-      drillView: 'goals',
-      updatedAt: nowIso,
-      itemLabel: 'Priority Focus',
-      priorityScore: 55,
-      bucket: 'monitoring',
-      priorityFocusTerm: term,
-      explainability: {
-        triggerName: 'Priority Focus Watch',
-        formula: 'Configured operational focus term creates a monitoring item',
-        threshold: 'Term exists in __focusWatchlist',
-        reasonNow: `"${term}" configured as priority focus`,
-        policySource: '__focusWatchlist operational goal',
-        dataRefs: ['OperationalGoal'],
-        sourceTimestamp: nowIso,
-      },
-    });
-  });
-
   const dataVersion = createHash('sha256')
     .update(
       JSON.stringify({
@@ -1052,7 +935,6 @@ export async function generateCompanyPulse(companyId: string, options: GenerateO
         sectorMetricCoverage,
         latestCompletedMonthKey,
         priorCompletedMonthKey,
-        findings: findings.map((finding) => `${finding.id}:${iso(finding.updatedAt)}`),
         policyOverrides,
       })
     )

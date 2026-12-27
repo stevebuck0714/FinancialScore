@@ -405,14 +405,14 @@ export function buildSectorExceptionAlerts(params: {
       const prior = formatMetricValue(comparison.priorValue, unit, currency);
       const deltaPct = formatDeltaPct(comparison.deltaPct);
       const directionWord = ruleDef.badDirection === 'higher_is_bad' ? 'increased' : 'fell';
-      const whereText = worstEntity ? ` The largest issue is ${worstEntity.name}.` : '';
+      const whereText = worstEntity ? ` Largest contributor: ${worstEntity.name}.` : '';
       const priorityScore = scoreComparison(ruleDef, comparison);
 
       return {
         fingerprint: `sector:${sectorCategory}:${ruleDef.moduleKey}:${ruleDef.metricKey}:${comparison.currentDate}`,
         source: 'sector-exception',
-        title: `${ruleDef.label} deteriorated`,
-        detail: `${ruleDef.label} ${directionWord} to ${current} from ${prior} (${deltaPct}) versus the prior snapshot.${whereText}`,
+        title: `${ruleDef.label} ${directionWord} to ${current}`,
+        detail: `From ${prior} (${deltaPct}) at the prior snapshot.${whereText}`,
         owner: ruleDef.owner,
         drillView: ruleDef.drillView,
         deltaText: deltaPct,

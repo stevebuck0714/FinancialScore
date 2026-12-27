@@ -385,6 +385,8 @@ type AccountReviewApiValueCacheEntry = {
 
 const ACCOUNT_REVIEW_VALUES_CACHE_TTL_MS = 2 * 60 * 1000;
 const accountReviewValuesCache = new Map<string, AccountReviewApiValueCacheEntry>();
+// Recomputing latest values can take minutes; parallel duplicates exhaust the browser's per-host connections.
+const accountReviewValuesInflight = new Map<string, Promise<any>>();
 const ACCOUNT_REVIEW_VALUES_STORAGE_PREFIX = 'account-review:last-values:';
 
 function readPersistedAccountReviewValues(cacheKey: string): Record<string, number> | null {
@@ -6918,11 +6920,17 @@ function FinancialScorePage() {
     let cancelled = false;
     const load = async () => {
       try {
-        const response = await fetch(
-          `/api/account-review/latest-values?companyId=${encodeURIComponent(selectedCompanyId)}&targetMonth=${encodeURIComponent(targetMonth)}&forceRefresh=1`,
-          { cache: 'no-store' },
-        );
-        const data = await response.json();
+        let request = accountReviewValuesInflight.get(cacheKey);
+        if (!request) {
+          request = fetch(
+            `/api/account-review/latest-values?companyId=${encodeURIComponent(selectedCompanyId)}&targetMonth=${encodeURIComponent(targetMonth)}&forceRefresh=1`,
+            { cache: 'no-store' },
+          )
+            .then((response) => response.json())
+            .finally(() => accountReviewValuesInflight.delete(cacheKey));
+          accountReviewValuesInflight.set(cacheKey, request);
+        }
+        const data = await request;
         if (cancelled) return;
         const values = data?.values && typeof data.values === 'object' && !Array.isArray(data.values)
           ? (data.values as Record<string, unknown>)
@@ -7173,6 +7181,7 @@ function FinancialScorePage() {
 
   // Load financial data when company is selected
   useEffect(() => {
+    const controller = new AbortController();
     const loadFinancialData = async () => {
       if (!selectedCompanyId) {
         setLoadedMonthlyData([]);
@@ -7187,8 +7196,9 @@ function FinancialScorePage() {
         // (MDA, Valuation, ratios, etc.) will only see closed-month data.
         const response = await fetch(
           `/api/master-data?companyId=${selectedCompanyId}&scope=published`,
-          { cache: 'no-store' },
+          { cache: 'no-store', signal: controller.signal },
         );
+        if (controller.signal.aborted) return;
 
         if (!response.ok) {
           console.log('No financial data found for company');
@@ -7197,6 +7207,7 @@ function FinancialScorePage() {
         }
 
         const data = await response.json();
+        if (controller.signal.aborted) return;
         if (Array.isArray(data?.monthlyData) && data.monthlyData.length > 0) {
           const monthlyData = data.monthlyData;
           
@@ -7311,12 +7322,19 @@ function FinancialScorePage() {
           setLoadedMonthlyData([]);
         }
       } catch (error) {
+        if (controller.signal.aborted) return;
+        // Network interruptions (reload, dev recompile) keep the last good data.
+        if (error instanceof TypeError && /failed to fetch|networkerror|load failed/i.test(error.message)) {
+          console.warn('Financial data request interrupted:', error.message);
+          return;
+        }
         console.error('Error loading financial data:', error);
         setLoadedMonthlyData([]);
       }
     };
     
     loadFinancialData();
+    return () => controller.abort();
   }, [selectedCompanyId, qbLastSync, currentView]);
 
   useEffect(() => {
@@ -19054,6 +19072,8 @@ function FinancialScorePage() {
           companyId={selectedCompanyId}
           companyName={companyName || ''}
           onNavigate={handleNavigation}
+          benchmarks={benchmarks}
+          monthly={monthly}
         />
       )}
       {currentView === 'daily-alerts' && !selectedCompanyId && isDailyAlertsEnabledByAdmin && (

@@ -12,6 +12,13 @@ import {
   OPERATIONAL_GOAL_BENCHMARK_METRICS,
   OPEX_TOTAL_BENCHMARK_METRICS,
 } from '@/app/constants';
+import {
+  buildOperationalGoalRows,
+  fetchOperationalGoalSourceData,
+  lastCompletedMonthDates,
+  monthDateLabel,
+  sanitizeOperationalGoals,
+} from '@/lib/goals/operational-goal-metrics';
 
 interface GoalsViewProps {
   selectedCompanyId: string;
@@ -89,50 +96,6 @@ function renderBenchmarkCell(value: number | null, opts?: { bold?: boolean; form
   );
 }
 
-function utcMonthKey(date: Date): string {
-  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
-}
-
-function computeDaysOutstanding(sortedMonthly: any[], index: number): { daysAR: number; daysInv: number; daysAP: number } {
-  const cur = sortedMonthly[index];
-  if (!cur) return { daysAR: 0, daysInv: 0, daysAP: 0 };
-
-  const window = sortedMonthly.slice(Math.max(0, index - 11), index + 1);
-  const ltmCogs = window.reduce((sum, row) => sum + (Number(row.cogsTotal) || 0), 0);
-  const ltmSales = window.reduce((sum, row) => sum + (Number(row.revenue) || 0), 0);
-  const yearAgo = index >= 12 ? sortedMonthly[index - 12] : cur;
-  const avgInventory = ((Number(cur.inventory) || 0) + (Number(yearAgo.inventory) || 0)) / 2;
-  const avgAr = ((Number(cur.ar) || 0) + (Number(yearAgo.ar) || 0)) / 2;
-  const avgAp = ((Number(cur.ap) || 0) + (Number(yearAgo.ap) || 0)) / 2;
-  const invTurnover = avgInventory > 0 ? ltmCogs / avgInventory : 0;
-  const arTurnover = avgAr > 0 ? ltmSales / avgAr : 0;
-  const apTurnover = avgAp > 0 ? ltmCogs / avgAp : 0;
-
-  return {
-    daysInv: invTurnover > 0 ? 365 / invTurnover : 0,
-    daysAR: arTurnover > 0 ? 365 / arTurnover : 0,
-    daysAP: apTurnover > 0 ? 365 / apTurnover : 0,
-  };
-}
-
-const PERCENT_OF_ASSETS_GOAL_KEYS = ['total_cash', 'inventory_value'];
-
-function percentOfAssets(amount: number, totalAssets: number): number {
-  return totalAssets > 0 ? (amount / totalAssets) * 100 : 0;
-}
-
-function sanitizeOperationalGoals(goals: { [key: string]: number } | null | undefined): { [key: string]: number } {
-  if (!goals || typeof goals !== 'object') return {};
-  const next = { ...goals };
-  for (const key of PERCENT_OF_ASSETS_GOAL_KEYS) {
-    const value = Number(next[key]);
-    if (!Number.isFinite(value) || value <= 0 || value > 100) {
-      delete next[key];
-    }
-  }
-  return next;
-}
-
 export default function GoalsView({
   selectedCompanyId,
   companyName,
@@ -170,17 +133,10 @@ export default function GoalsView({
 
   // Last 6 completed calendar months (oldest -> newest). Skip the current
   // month because a full month of data has not been loaded yet.
-  const operationalMonthDates = React.useMemo(() => {
-    const now = new Date();
-    const months: Date[] = [];
-    for (let i = 6; i >= 1; i--) {
-      months.push(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1)));
-    }
-    return months;
-  }, []);
+  const operationalMonthDates = React.useMemo(() => lastCompletedMonthDates(6), []);
 
   const operationalMonthLabels = React.useMemo(
-    () => operationalMonthDates.map(d => d.toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' })),
+    () => operationalMonthDates.map(monthDateLabel),
     [operationalMonthDates]
   );
 
@@ -207,53 +163,14 @@ export default function GoalsView({
     setLoadingOperational(true);
     setOperationalLoadError(null);
     try {
-      // Last 6 completed months (exclude the current incomplete month).
-      const now = new Date();
-      const startDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 6, 1));
-      const endDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0, 23, 59, 59, 999));
-
-      const params = new URLSearchParams({
-        companyId: selectedCompanyId,
-        frequency: 'monthly',
-        startDate: startDate.toISOString().split('T')[0],
-        endDate: endDate.toISOString().split('T')[0],
-      });
-
-      const fetchOperationalType = async (type: string) => {
-        const controller = new AbortController();
-        const timeoutId = window.setTimeout(() => controller.abort(), 15000);
-        try {
-          const response = await fetch(`/api/operational-data?${params}&type=${type}`, {
-            signal: controller.signal,
-            cache: 'no-store',
-          });
-          if (!response.ok) throw new Error(`${type} request failed (${response.status})`);
-          return await response.json();
-        } finally {
-          window.clearTimeout(timeoutId);
-        }
-      };
-
       // Metrics are optional context for the goals form. Do not let one slow
       // production endpoint block the other metrics or the goals themselves.
-      const results = await Promise.allSettled([
-        fetchOperationalType('ar-aging'),
-        fetchOperationalType('ap-aging'),
-        fetchOperationalType('cash'),
-        fetchOperationalType('inventory'),
-      ]);
-      const [arResult, apResult, cashResult, inventoryResult] = results;
-      const failedCount = results.filter(result => result.status === 'rejected').length;
+      const { data, failedCount, totalCount } = await fetchOperationalGoalSourceData(selectedCompanyId, operationalMonthDates);
 
-      setOperationalData({
-        arAging: arResult.status === 'fulfilled' ? arResult.value.records || [] : [],
-        apAging: apResult.status === 'fulfilled' ? apResult.value.records || [] : [],
-        cash: cashResult.status === 'fulfilled' ? cashResult.value.records || [] : [],
-        inventory: inventoryResult.status === 'fulfilled' ? inventoryResult.value.records || [] : [],
-      });
+      setOperationalData(data);
       if (failedCount > 0) {
         setOperationalLoadError(
-          failedCount === results.length
+          failedCount === totalCount
             ? 'Operational metrics could not be loaded. Your goals are still available.'
             : `${failedCount} operational metric${failedCount === 1 ? '' : 's'} could not be loaded.`
         );
@@ -731,123 +648,12 @@ export default function GoalsView({
     );
   }
 
-  const arMetrics = [
-    { key: 'ar_current_pct', label: 'AR Current %', getValue: (r: any) => r.totalAR > 0 ? (r.current / r.totalAR) * 100 : 0, format: (v: number) => v.toFixed(1) + '%', goalType: 'percentage' },
-    { key: 'ar_over30_pct', label: 'AR Over 30 Days %', getValue: (r: any) => r.totalAR > 0 ? ((r.days1to30 + r.days31to60 + r.days61to90 + r.days90plus) / r.totalAR) * 100 : 0, format: (v: number) => v.toFixed(1) + '%', goalType: 'percentage' },
-    { key: 'ar_over90_pct', label: 'AR Over 90 Days %', getValue: (r: any) => r.totalAR > 0 ? (r.days90plus / r.totalAR) * 100 : 0, format: (v: number) => v.toFixed(1) + '%', goalType: 'percentage' },
-  ];
-
-  const apMetrics = [
-    { key: 'ap_current_pct', label: 'AP Current %', getValue: (r: any) => r.totalAP > 0 ? (r.current / r.totalAP) * 100 : 0, format: (v: number) => v.toFixed(1) + '%', goalType: 'percentage' },
-    { key: 'ap_over30_pct', label: 'AP Over 30 Days %', getValue: (r: any) => r.totalAP > 0 ? ((r.days1to30 + r.days31to60 + r.days61to90 + r.days90plus) / r.totalAP) * 100 : 0, format: (v: number) => v.toFixed(1) + '%', goalType: 'percentage' },
-    { key: 'ap_over90_pct', label: 'AP Over 90 Days %', getValue: (r: any) => r.totalAP > 0 ? (r.days90plus / r.totalAP) * 100 : 0, format: (v: number) => v.toFixed(1) + '%', goalType: 'percentage' },
-  ];
-
-  // Process data for each metric
-  const processMetrics = (metrics: any[], records: any[]) => {
-    // Keep one record per month (latest snapshot), then project onto fixed 6-month timeline.
-    // UTC bucketing — see lib/date-utils.ts
-    const monthlyRecordMap = records.reduce((acc: any, r: any) => {
-      const snapshot = new Date(r.snapshotDate);
-      const monthKey = `${snapshot.getUTCFullYear()}-${String(snapshot.getUTCMonth() + 1).padStart(2, '0')}`;
-      if (!acc[monthKey] || new Date(r.snapshotDate) > new Date(acc[monthKey].snapshotDate)) {
-        acc[monthKey] = r;
-      }
-      return acc;
-    }, {});
-
-    return metrics.map(metric => {
-      const values = operationalMonthDates.map(monthDate => {
-        const monthKey = `${monthDate.getUTCFullYear()}-${String(monthDate.getUTCMonth() + 1).padStart(2, '0')}`;
-        const record = monthlyRecordMap[monthKey];
-        return record ? metric.getValue(record) : 0;
-      });
-      const avg = values.length > 0 ? values.reduce((sum, v) => sum + v, 0) / values.length : 0;
-      return { ...metric, values, avg, months: operationalMonthLabels };
-    });
-  };
-
-  const arProcessed = processMetrics(arMetrics, operationalData.arAging || []);
-  const apProcessed = processMetrics(apMetrics, operationalData.apAging || []);
-
-  const operationalAmountByMonth = (records: any[], amountKey: string) => {
-    return (records || []).reduce((acc: Record<string, number>, record: any) => {
-      const snapshot = new Date(record.snapshotDate);
-      if (Number.isNaN(snapshot.getTime())) return acc;
-      const monthKey = utcMonthKey(snapshot);
-      acc[monthKey] = (acc[monthKey] || 0) + (Number(record[amountKey]) || 0);
-      return acc;
-    }, {});
-  };
-  const opCashByMonth = operationalAmountByMonth(operationalData.cash, 'cashBalance');
-  const opInventoryByMonth = operationalAmountByMonth(operationalData.inventory, 'assetValue');
-
-  const sortedMonthly = [...(monthly || [])]
-    .map((row) => ({ row, date: new Date(row.date || row.monthDate || row.month) }))
-    .filter((item) => !Number.isNaN(item.date.getTime()))
-    .sort((a, b) => a.date.getTime() - b.date.getTime());
-  const sortedMonthlyRows = sortedMonthly.map((item) => item.row);
-  const monthlyIndexByKey = sortedMonthly.reduce((acc: Record<string, number>, item, index) => {
-    acc[utcMonthKey(item.date)] = index;
-    return acc;
-  }, {});
-  const financialByMonthKey = sortedMonthly.reduce((acc: Record<string, any>, item) => {
-    acc[utcMonthKey(item.date)] = item.row;
-    return acc;
-  }, {});
-
-  const buildPercentOfAssetsMetric = (
-    key: string,
-    label: string,
-    field: 'cash' | 'inventory',
-    operationalByMonth: Record<string, number>
-  ) => {
-    const values = operationalMonthDates.map((monthDate) => {
-      const monthKey = utcMonthKey(monthDate);
-      const financial = financialByMonthKey[monthKey];
-      const totalAssets = Number(financial?.totalAssets) || 0;
-      const statementAmount = Number(financial?.[field]) || 0;
-      const amount = statementAmount || operationalByMonth[monthKey] || 0;
-      return percentOfAssets(amount, totalAssets);
-    });
-    const avg = values.length > 0 ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
-    return {
-      key,
-      label,
-      goalType: 'percentage',
-      format: (v: number) => `${(isNaN(v) ? 0 : v).toFixed(1)}%`,
-      values,
-      avg,
-      months: operationalMonthLabels,
-    };
-  };
-
-  const daysByMonth = operationalMonthDates.map((monthDate) => {
-    const index = monthlyIndexByKey[utcMonthKey(monthDate)];
-    if (index == null) return { daysAR: 0, daysInv: 0, daysAP: 0 };
-    return computeDaysOutstanding(sortedMonthlyRows, index);
-  });
-  const buildDaysMetric = (key: string, label: string, field: 'daysAR' | 'daysInv' | 'daysAP') => {
-    const values = daysByMonth.map((row) => row[field]);
-    const avg = values.length > 0 ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
-    return {
-      key,
-      label,
-      goalType: 'days',
-      format: (v: number) => `${Math.round(v)}d`,
-      values,
-      avg,
-      months: operationalMonthLabels,
-    };
-  };
-
-  const cashProcessed = [buildPercentOfAssetsMetric('total_cash', 'Cash % of Assets', 'cash', opCashByMonth)];
-  const arRows = [...arProcessed, buildDaysMetric('days_receivables', "Days' Receivables", 'daysAR')];
-  const apRows = [...apProcessed, buildDaysMetric('days_payables', "Days' Payables", 'daysAP')];
-  const inventoryRows = [
-    buildPercentOfAssetsMetric('inventory_value', 'Inventory % of Assets', 'inventory', opInventoryByMonth),
-    buildDaysMetric('days_inventory', "Days' Inventory", 'daysInv'),
-  ];
+  const {
+    arRows,
+    apRows,
+    cashRows: cashProcessed,
+    inventoryRows,
+  } = buildOperationalGoalRows({ monthDates: operationalMonthDates, source: operationalData, monthly });
 
   const months = operationalMonthLabels;
   const operationalStatusMessage = loadingOperational
