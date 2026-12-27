@@ -2731,22 +2731,13 @@ export default function DailyAlertsView({ companyId, companyName, onNavigate, be
                                 {alert.detail}
                               </div>
                             </button>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
-                              <button
-                                type="button"
-                                onClick={() => setExpandedAlertId(expanded ? null : alert.id)}
-                                style={{ fontSize: '12px', fontWeight: 700, color: '#475569', background: 'transparent', border: 'none', cursor: 'pointer', whiteSpace: 'nowrap' }}
-                              >
-                                {expanded ? 'Less' : 'Details'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onNavigate(alert.drillView)}
-                                style={{ fontSize: '13px', fontWeight: 700, color: '#1f70c1', background: 'transparent', border: 'none', cursor: 'pointer', whiteSpace: 'nowrap' }}
-                              >
-                                Open ›
-                              </button>
-                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setExpandedAlertId(expanded ? null : alert.id)}
+                              style={{ flexShrink: 0, fontSize: '12px', fontWeight: 700, color: '#475569', background: 'transparent', border: 'none', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                            >
+                              {expanded ? 'Less' : 'Details'}
+                            </button>
                           </div>
                           {expanded && (
                             <div style={{ borderTop: '1px solid #f1f5f9', padding: '10px 12px 12px 32px', display: 'grid', gap: '8px' }}>
