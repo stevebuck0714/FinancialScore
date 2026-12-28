@@ -45,7 +45,7 @@ export default function StatementTrendPopup({ label, subtitle, columns, values, 
     >
       <div
         onClick={(event) => event.stopPropagation()}
-        style={{ width: 'min(960px, 100%)', maxHeight: '90vh', overflowY: 'auto', background: 'white', borderRadius: '16px', padding: '20px', boxShadow: '0 24px 60px rgba(15, 23, 42, 0.25)' }}
+        style={{ width: 'min(960px, 100%)', maxHeight: 'calc(90vh / var(--app-scale, 1))', overflowY: 'auto', background: 'white', borderRadius: '16px', padding: '20px', boxShadow: '0 24px 60px rgba(15, 23, 42, 0.25)' }}
       >
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '16px', marginBottom: '16px' }}>
           <div>

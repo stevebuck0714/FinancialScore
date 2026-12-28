@@ -3,7 +3,7 @@
 export default function LicenseAgreementPage() {
   return (
     <div style={{ 
-      minHeight: '100vh', 
+      minHeight: 'calc(100vh / var(--app-scale, 1))', 
       background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
       padding: '40px 20px'
     }}>

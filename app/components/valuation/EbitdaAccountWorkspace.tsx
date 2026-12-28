@@ -44,7 +44,7 @@ const stickyColumn: React.CSSProperties = {
   position: 'sticky',
   top: '12px',
   alignSelf: 'start',
-  height: 'calc(100vh - 24px)',
+  height: 'calc(100vh / var(--app-scale, 1) - 24px)',
   minWidth: 0,
 };
 
@@ -135,7 +135,7 @@ export const EbitdaWorkspace: React.FC<{ children: React.ReactNode }> = ({ child
             top: 0,
             right: 0,
             bottom: 0,
-            width: 'min(560px, 94vw)',
+            width: 'min(560px, 94vw / var(--app-scale, 1))',
             zIndex: 1000,
             padding: '12px',
             boxSizing: 'border-box',

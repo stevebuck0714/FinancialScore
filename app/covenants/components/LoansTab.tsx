@@ -281,7 +281,7 @@ export default function LoansTab({ selectedCompanyId, companyName }: LoansTabPro
             padding: '24px',
             width: '90%',
             maxWidth: '600px',
-            maxHeight: '90vh',
+            maxHeight: 'calc(90vh / var(--app-scale, 1))',
             overflow: 'auto'
           }}>
             <h3 style={{ fontSize: '20px', fontWeight: 'bold', color: '#1e293b', marginBottom: '20px' }}>

@@ -501,7 +501,7 @@ export default function ValuationSdeSection5Preview(props: Props) {
         /* Screen: each category (a–g) is its own “page” in the preview — scroll one viewport per block */
         @media screen {
           .valuation-sde-print-root .valuation-print-category {
-            min-height: min(88vh, 960px);
+            min-height: min(88vh / var(--app-scale, 1), 960px);
             box-sizing: border-box;
             padding-bottom: 32px;
             margin-bottom: 0;

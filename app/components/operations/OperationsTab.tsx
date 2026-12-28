@@ -6803,7 +6803,7 @@ export default function OperationsTab({
                     onClick={(e) => e.stopPropagation()}
                     style={{
                       width: 'min(680px, 100%)',
-                      maxHeight: '80vh',
+                      maxHeight: 'calc(80vh / var(--app-scale, 1))',
                       overflow: 'hidden',
                       background: 'white',
                       borderRadius: '12px',
@@ -6823,7 +6823,7 @@ export default function OperationsTab({
                         Close
                       </button>
                     </div>
-                    <div style={{ maxHeight: 'calc(80vh - 74px)', overflowY: 'auto', padding: '8px 0' }}>
+                    <div style={{ maxHeight: 'calc(80vh / var(--app-scale, 1) - 74px)', overflowY: 'auto', padding: '8px 0' }}>
                       {customerMetricModalNames.length === 0 ? (
                         <div style={{ padding: '12px 16px', fontSize: '12px', color: '#64748b' }}>{retailizeCustomerText('No customers found for this metric in the selected period.')}</div>
                       ) : (
@@ -7400,7 +7400,7 @@ export default function OperationsTab({
               onClick={(event) => event.stopPropagation()}
               style={{
                 width: 'min(640px, 100%)',
-                maxHeight: '80vh',
+                maxHeight: 'calc(80vh / var(--app-scale, 1))',
                 overflow: 'auto',
                 background: '#fff',
                 border: '1px solid #e2e8f0',
@@ -12746,7 +12746,7 @@ export default function OperationsTab({
             >
               <div
                 onClick={(event) => event.stopPropagation()}
-                style={{ width: 'min(820px, 100%)', maxHeight: '82vh', background: 'white', borderRadius: '14px', border: '1px solid #e2e8f0', boxShadow: '0 24px 60px rgba(15, 23, 42, 0.25)', overflow: 'hidden' }}
+                style={{ width: 'min(820px, 100%)', maxHeight: 'calc(82vh / var(--app-scale, 1))', background: 'white', borderRadius: '14px', border: '1px solid #e2e8f0', boxShadow: '0 24px 60px rgba(15, 23, 42, 0.25)', overflow: 'hidden' }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '14px 16px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc' }}>
                   <div style={{ fontSize: '15px', fontWeight: 800, color: '#0f172a' }}>{productMarginNoteModal.title}</div>
@@ -12758,7 +12758,7 @@ export default function OperationsTab({
                     Close
                   </button>
                 </div>
-                <div style={{ padding: '16px', maxHeight: 'calc(82vh - 56px)', overflowY: 'auto', whiteSpace: 'pre-wrap', fontSize: '13px', lineHeight: 1.55, color: '#334155' }}>
+                <div style={{ padding: '16px', maxHeight: 'calc(82vh / var(--app-scale, 1) - 56px)', overflowY: 'auto', whiteSpace: 'pre-wrap', fontSize: '13px', lineHeight: 1.55, color: '#334155' }}>
                   {productMarginNoteModal.note}
                 </div>
               </div>
@@ -14452,7 +14452,7 @@ export default function OperationsTab({
             onClick={(event) => event.stopPropagation()}
             style={{
               width: 'min(640px, 100%)',
-              maxHeight: '80vh',
+              maxHeight: 'calc(80vh / var(--app-scale, 1))',
               overflow: 'auto',
               background: '#fff',
               border: '1px solid #e2e8f0',
@@ -15467,7 +15467,7 @@ export default function OperationsTab({
               onClick={(event) => event.stopPropagation()}
               style={{
                 width: 'min(640px, 100%)',
-                maxHeight: '80vh',
+                maxHeight: 'calc(80vh / var(--app-scale, 1))',
                 overflow: 'auto',
                 background: '#fff',
                 border: '1px solid #e2e8f0',
@@ -16685,7 +16685,7 @@ export default function OperationsTab({
               onClick={(event) => event.stopPropagation()}
               style={{
                 width: 'min(560px, 100%)',
-                maxHeight: '80vh',
+                maxHeight: 'calc(80vh / var(--app-scale, 1))',
                 overflow: 'auto',
                 background: '#fff',
                 border: '1px solid #e2e8f0',
@@ -17075,7 +17075,7 @@ export default function OperationsTab({
               onClick={(event) => event.stopPropagation()}
               style={{
                 width: 'min(980px, 100%)',
-                maxHeight: '85vh',
+                maxHeight: 'calc(85vh / var(--app-scale, 1))',
                 overflow: 'auto',
                 background: '#fff',
                 border: '1px solid #e2e8f0',
@@ -19653,7 +19653,7 @@ export default function OperationsTab({
                 onClick={(e) => e.stopPropagation()}
                 style={{
                   width: 'min(900px, 100%)',
-                  maxHeight: '85vh',
+                  maxHeight: 'calc(85vh / var(--app-scale, 1))',
                   overflowY: 'auto',
                   background: 'white',
                   borderRadius: '12px',
@@ -29022,7 +29022,7 @@ Strategies to Improve the CCC
       >
         <div
           onClick={(event) => event.stopPropagation()}
-          style={{ width: 'min(860px, 96vw)', background: 'white', borderRadius: '14px', border: '1px solid #e2e8f0', boxShadow: '0 24px 80px rgba(15, 23, 42, 0.28)', padding: '18px' }}
+          style={{ width: 'min(860px, 96vw / var(--app-scale, 1))', background: 'white', borderRadius: '14px', border: '1px solid #e2e8f0', boxShadow: '0 24px 80px rgba(15, 23, 42, 0.28)', padding: '18px' }}
         >
           <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '16px', marginBottom: '12px' }}>
             <div>
@@ -33104,7 +33104,7 @@ Strategies to Improve the CCC
       <div style={{
         maxWidth: '1600px',
         margin: '0 auto',
-        minHeight: '100vh',
+        minHeight: 'calc(100vh / var(--app-scale, 1))',
         background: '#f8fafc'
       }}>
         <div style={{ height: '20px' }}></div>
@@ -33125,7 +33125,7 @@ Strategies to Improve the CCC
       <div style={{
         maxWidth: '1600px',
         margin: '0 auto',
-        minHeight: '100vh',
+        minHeight: 'calc(100vh / var(--app-scale, 1))',
         background: '#f8fafc',
         padding: '64px 32px',
         textAlign: 'center',
@@ -33144,7 +33144,7 @@ Strategies to Improve the CCC
     <div style={{ 
       maxWidth: isFullWidthOpsViewActive ? '100%' : '1600px', 
       margin: isFullWidthOpsViewActive ? '0' : '0 auto', 
-      minHeight: '100vh',
+      minHeight: 'calc(100vh / var(--app-scale, 1))',
       background: '#f8fafc'
     }}>
       <style>{`

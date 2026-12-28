@@ -1,6 +1,8 @@
 import type { Metadata } from 'next'
 // import './fonts.css' // CSS loader issues - disabled for stability
 import { Providers } from './providers'
+import { APP_SCALE_PRINT_CSS, APP_SCALE_SCRIPT } from '@/lib/ui/app-scale'
+import AppScaleReadout from './components/AppScaleReadout'
 
 export const metadata: Metadata = {
   title: 'Corelytics - Financial Score Calculator',
@@ -17,8 +19,10 @@ export default function RootLayout({
   children: React.ReactNode
 }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: APP_SCALE_SCRIPT }} />
+        <style dangerouslySetInnerHTML={{ __html: APP_SCALE_PRINT_CSS }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
@@ -36,6 +40,7 @@ export default function RootLayout({
         <Providers>
           {children}
         </Providers>
+        {process.env.NODE_ENV !== 'production' && <AppScaleReadout />}
       </body>
     </html>
   )

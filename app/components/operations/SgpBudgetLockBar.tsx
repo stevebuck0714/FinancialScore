@@ -88,7 +88,7 @@ function Modal({ title, children, onClose }: { title: string; children: React.Re
     >
       <div
         onClick={(event) => event.stopPropagation()}
-        style={{ background: '#ffffff', borderRadius: 12, padding: 20, width: 'min(640px, 92vw)', boxShadow: '0 20px 40px rgba(15,23,42,0.25)' }}
+        style={{ background: '#ffffff', borderRadius: 12, padding: 20, width: 'min(640px, 92vw / var(--app-scale, 1))', boxShadow: '0 20px 40px rgba(15,23,42,0.25)' }}
       >
         <h4 style={{ margin: '0 0 12px', fontSize: 16, color: '#1e293b' }}>{title}</h4>
         {children}

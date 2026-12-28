@@ -15657,7 +15657,7 @@ function FinancialScorePage() {
     return (
       <div
         style={{
-          minHeight: '100vh',
+          minHeight: 'calc(100vh / var(--app-scale, 1))',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -16047,7 +16047,7 @@ function FinancialScorePage() {
   };
 
   return (
-    <div className="app-shell" style={{ height: '100vh', background: '#f8fafc', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+    <div className="app-shell" style={{ height: 'calc(100vh / var(--app-scale, 1))', background: '#f8fafc', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
       <Toaster />
       <InactivityLogout 
         isLoggedIn={isLoggedIn}
@@ -16179,7 +16179,7 @@ function FinancialScorePage() {
           display: 'flex',
           overflow: 'hidden',
           marginTop: `${contentTopOffset}px`,
-          height: `calc(100vh - ${contentHeightOffset}px)`,
+          height: `calc(100vh / var(--app-scale, 1) - ${contentHeightOffset}px)`,
         }}
       >
         {/* Left Navigation Sidebar - hidden for Site Admin except when in a company workspace */}
@@ -19192,7 +19192,7 @@ function FinancialScorePage() {
 
         return (
           <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}>
-            <div style={{ background: 'white', borderRadius: '12px', padding: '28px', maxWidth: '640px', width: '92%', maxHeight: '90vh', overflow: 'auto', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1), 0 10px 10px -5px rgba(0,0,0,0.04)' }}>
+            <div style={{ background: 'white', borderRadius: '12px', padding: '28px', maxWidth: '640px', width: '92%', maxHeight: 'calc(90vh / var(--app-scale, 1))', overflow: 'auto', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1), 0 10px 10px -5px rgba(0,0,0,0.04)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
                 <h2 style={{ fontSize: '24px', fontWeight: '700', color: '#1e293b', margin: 0 }}>Enable Corelytics DataRoom</h2>
                 <button
@@ -19347,7 +19347,7 @@ function FinancialScorePage() {
 
         return (
           <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}>
-            <div style={{ background: 'white', borderRadius: '12px', padding: '28px', maxWidth: '640px', width: '92%', maxHeight: '90vh', overflow: 'auto', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1), 0 10px 10px -5px rgba(0,0,0,0.04)' }}>
+            <div style={{ background: 'white', borderRadius: '12px', padding: '28px', maxWidth: '640px', width: '92%', maxHeight: 'calc(90vh / var(--app-scale, 1))', overflow: 'auto', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1), 0 10px 10px -5px rgba(0,0,0,0.04)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
                 <h2 style={{ fontSize: '24px', fontWeight: '700', color: '#1e293b', margin: 0 }}>Enable Digital Presence</h2>
                 <button
@@ -19510,7 +19510,7 @@ function FinancialScorePage() {
 
             return (
               <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}>
-                <div style={{ background: 'white', borderRadius: '12px', padding: '32px', maxWidth: '600px', width: '90%', maxHeight: '90vh', overflow: 'auto', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1), 0 10px 10px -5px rgba(0,0,0,0.04)' }}>
+                <div style={{ background: 'white', borderRadius: '12px', padding: '32px', maxWidth: '600px', width: '90%', maxHeight: 'calc(90vh / var(--app-scale, 1))', overflow: 'auto', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1), 0 10px 10px -5px rgba(0,0,0,0.04)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
                     <h2 style={{ fontSize: '24px', fontWeight: '700', color: '#1e293b', margin: 0 }}>Complete Your Purchase</h2>
                     <button
@@ -19818,7 +19818,7 @@ function FinancialScorePage() {
           {/* Update Payment Method Modal */}
           {showUpdatePaymentModal && (
             <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}>
-              <div style={{ background: 'white', borderRadius: '12px', padding: '32px', maxWidth: '600px', width: '90%', maxHeight: '90vh', overflow: 'auto', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1), 0 10px 10px -5px rgba(0,0,0,0.04)' }}>
+              <div style={{ background: 'white', borderRadius: '12px', padding: '32px', maxWidth: '600px', width: '90%', maxHeight: 'calc(90vh / var(--app-scale, 1))', overflow: 'auto', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1), 0 10px 10px -5px rgba(0,0,0,0.04)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
                   <h2 style={{ fontSize: '24px', fontWeight: '700', color: '#1e293b', margin: 0 }}>Update Payment Method</h2>
                   <button
@@ -22686,7 +22686,7 @@ function FinancialScorePage() {
               maxWidth: '600px', 
               width: '100%',
               boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
-              maxHeight: '90vh',
+              maxHeight: 'calc(90vh / var(--app-scale, 1))',
               overflowY: 'auto'
             }}
             onClick={(e) => e.stopPropagation()}
@@ -22797,7 +22797,7 @@ function FinancialScorePage() {
               maxWidth: '640px',
               width: '100%',
               boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
-              maxHeight: '90vh',
+              maxHeight: 'calc(90vh / var(--app-scale, 1))',
               overflowY: 'auto'
             }}
             onClick={(e) => e.stopPropagation()}
@@ -23717,8 +23717,8 @@ function FinancialScorePage() {
             className="valuation-rich-print-card"
             onClick={(e) => e.stopPropagation()}
             style={{
-              width: 'min(1200px, 96vw)',
-              maxHeight: '90vh',
+              width: 'min(1200px, 96vw / var(--app-scale, 1))',
+              maxHeight: 'calc(90vh / var(--app-scale, 1))',
               overflowY: 'auto',
               background: '#ffffff',
               borderRadius: '12px',
@@ -27166,7 +27166,7 @@ function FinancialScorePage() {
                           ×
                         </button>
                       </div>
-                      <div style={{ fontSize: '13px', color: '#475569', lineHeight: 1.7, maxHeight: '62vh', overflowY: 'auto', paddingRight: '6px' }}>
+                      <div style={{ fontSize: '13px', color: '#475569', lineHeight: 1.7, maxHeight: 'calc(62vh / var(--app-scale, 1))', overflowY: 'auto', paddingRight: '6px' }}>
                         <div><strong>Formula:</strong> CCC = DSO + DIO - DPO</div>
                         <div style={{ marginTop: '8px' }}><strong>Why negative CCC is powerful:</strong></div>
                         <div>- The business can grow without adding working capital.</div>
@@ -27941,7 +27941,7 @@ function FinancialScorePage() {
                         step="0.1"
                         value={sdeMultiplier}
                         onChange={(e) => setSdeMultiplier(parseFloat(e.target.value))}
-                        style={{ width: '300px', maxWidth: '45vw' }}
+                        style={{ width: '300px', maxWidth: 'calc(45vw / var(--app-scale, 1))' }}
                       />
                       <span style={{ fontSize: '12px', color: '#64748b', whiteSpace: 'nowrap' }}>Typical Range: 1.5x - 4.0x</span>
                       <span style={{ fontSize: '12px', color: '#64748b', whiteSpace: 'nowrap' }}>Industry Average: 2.5x</span>

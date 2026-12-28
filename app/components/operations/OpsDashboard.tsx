@@ -1265,7 +1265,7 @@ export default function OpsDashboard({
       >
         <div
           onClick={(event) => event.stopPropagation()}
-          style={{ width: 'min(960px, 100%)', maxHeight: '90vh', overflowY: 'auto', background: 'white', borderRadius: '16px', padding: '20px', boxShadow: '0 24px 60px rgba(15, 23, 42, 0.25)' }}
+          style={{ width: 'min(960px, 100%)', maxHeight: 'calc(90vh / var(--app-scale, 1))', overflowY: 'auto', background: 'white', borderRadius: '16px', padding: '20px', boxShadow: '0 24px 60px rgba(15, 23, 42, 0.25)' }}
         >
           <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '16px', marginBottom: '16px' }}>
             <div>
@@ -1322,7 +1322,7 @@ export default function OpsDashboard({
       >
         <div
           onClick={(event) => event.stopPropagation()}
-          style={{ width: 'min(960px, 100%)', maxHeight: '90vh', overflowY: 'auto', background: 'white', borderRadius: '16px', padding: '20px', boxShadow: '0 24px 60px rgba(15, 23, 42, 0.25)' }}
+          style={{ width: 'min(960px, 100%)', maxHeight: 'calc(90vh / var(--app-scale, 1))', overflowY: 'auto', background: 'white', borderRadius: '16px', padding: '20px', boxShadow: '0 24px 60px rgba(15, 23, 42, 0.25)' }}
         >
           <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '16px', marginBottom: '16px' }}>
             <div>
@@ -2193,7 +2193,7 @@ export default function OpsDashboard({
       isSaving={Boolean(reportLayout?.isSaving)}
       onReorder={reportLayout?.onReorder || (() => {})}
     >
-    <div style={{ padding: '24px', background: '#f8fafc', minHeight: realEstateExecutiveTab ? undefined : '100vh' }}>
+    <div style={{ padding: '24px', background: '#f8fafc', minHeight: realEstateExecutiveTab ? undefined : 'calc(100vh / var(--app-scale, 1))' }}>
       <div style={{ maxWidth: '1600px', margin: '0 auto' }}>
         {!isRealEstateSector && !printSectionKey && (
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }} className="ops-print-hide">

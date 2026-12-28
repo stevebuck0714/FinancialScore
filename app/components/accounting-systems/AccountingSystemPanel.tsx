@@ -128,7 +128,7 @@ function HelpBadge({
             top: 'calc(100% + 8px)',
             right: 0,
             width: '320px',
-            maxWidth: '90vw',
+            maxWidth: 'calc(90vw / var(--app-scale, 1))',
             background: '#fff',
             border: '1px solid #e2e8f0',
             borderRadius: '8px',
@@ -761,7 +761,7 @@ export default function AccountingSystemPanel({ companyId, system }: Props) {
               borderRadius: '10px',
               padding: '20px',
               width: '420px',
-              maxWidth: '92vw',
+              maxWidth: 'calc(92vw / var(--app-scale, 1))',
               boxShadow: '0 20px 60px rgba(15, 23, 42, 0.25)',
             }}
           >

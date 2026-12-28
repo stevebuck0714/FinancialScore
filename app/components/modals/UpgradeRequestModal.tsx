@@ -171,7 +171,7 @@ export default function UpgradeRequestModal({
         onClick={(event) => event.stopPropagation()}
         style={{
           width: 'min(1100px, 100%)',
-          maxHeight: '90vh',
+          maxHeight: 'calc(90vh / var(--app-scale, 1))',
           overflowY: 'auto',
           background: '#ffffff',
           borderRadius: '14px',

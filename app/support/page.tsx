@@ -14,7 +14,7 @@ export default function SupportPage() {
   const activeTopic = tabs.find((tab) => tab.id === activeTab) || tabs[0];
 
   return (
-    <div style={{ minHeight: '100vh', background: '#f6f8fb', color: '#0f172a' }}>
+    <div style={{ minHeight: 'calc(100vh / var(--app-scale, 1))', background: '#f6f8fb', color: '#0f172a' }}>
       <header style={{ background: 'white', borderBottom: '1px solid #dbe3ee', boxShadow: '0 2px 10px rgba(15, 23, 42, 0.04)', padding: '18px 32px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '20px' }}>
         <div>
           <div style={{ fontSize: '26px', fontWeight: 800, color: '#1F70C1', letterSpacing: '-0.4px' }}>

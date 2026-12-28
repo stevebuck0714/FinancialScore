@@ -3128,8 +3128,8 @@ export default function DailyAlertsView({ companyId, companyName, onNavigate, be
           <div
             onClick={(e) => e.stopPropagation()}
             style={{
-              width: 'min(760px, 95vw)',
-              maxHeight: '85vh',
+              width: 'min(760px, 95vw / var(--app-scale, 1))',
+              maxHeight: 'calc(85vh / var(--app-scale, 1))',
               overflowY: 'auto',
               background: 'white',
               borderRadius: '12px',
@@ -3238,7 +3238,7 @@ export default function DailyAlertsView({ companyId, companyName, onNavigate, be
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              style={{ width: 'min(1100px, 96vw)', maxHeight: '88vh', display: 'flex', flexDirection: 'column', background: 'white', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 16px 40px rgba(15, 23, 42, 0.25)', padding: '16px' }}
+              style={{ width: 'min(1100px, 96vw / var(--app-scale, 1))', maxHeight: 'calc(88vh / var(--app-scale, 1))', display: 'flex', flexDirection: 'column', background: 'white', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 16px 40px rgba(15, 23, 42, 0.25)', padding: '16px' }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
                 <div>
@@ -3345,8 +3345,8 @@ export default function DailyAlertsView({ companyId, companyName, onNavigate, be
           <div
             onClick={(e) => e.stopPropagation()}
             style={{
-              width: 'min(820px, 96vw)',
-              maxHeight: '88vh',
+              width: 'min(820px, 96vw / var(--app-scale, 1))',
+              maxHeight: 'calc(88vh / var(--app-scale, 1))',
               overflowY: 'auto',
               background: 'white',
               borderRadius: '12px',
@@ -3446,8 +3446,8 @@ export default function DailyAlertsView({ companyId, companyName, onNavigate, be
           <div
             onClick={(e) => e.stopPropagation()}
             style={{
-              width: 'min(860px, 96vw)',
-              maxHeight: '88vh',
+              width: 'min(860px, 96vw / var(--app-scale, 1))',
+              maxHeight: 'calc(88vh / var(--app-scale, 1))',
               overflowY: 'auto',
               background: 'white',
               borderRadius: '12px',
@@ -3525,8 +3525,8 @@ export default function DailyAlertsView({ companyId, companyName, onNavigate, be
           <div
             onClick={(e) => e.stopPropagation()}
             style={{
-              width: 'min(760px, 95vw)',
-              maxHeight: '90vh',
+              width: 'min(760px, 95vw / var(--app-scale, 1))',
+              maxHeight: 'calc(90vh / var(--app-scale, 1))',
               overflowY: 'auto',
               background: 'white',
               borderRadius: '12px',

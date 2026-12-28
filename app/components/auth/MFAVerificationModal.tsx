@@ -203,7 +203,7 @@ export default function MFAVerificationModal({ userId, userEmail, onSuccess, onC
         width: '100%',
         boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
         padding: '32px',
-        maxHeight: '90vh',
+        maxHeight: 'calc(90vh / var(--app-scale, 1))',
         overflowY: 'auto',
         margin: 'auto'
       }}>

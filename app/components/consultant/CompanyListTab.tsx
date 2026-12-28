@@ -39,7 +39,7 @@ export default function CompanyListTab({
   teamMembers
 }: CompanyListTabProps) {
   return (
-    <div style={{ background: 'white', borderRadius: '12px', padding: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)', maxHeight: 'calc(100vh - 200px)', overflowY: 'auto' }}>
+    <div style={{ background: 'white', borderRadius: '12px', padding: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)', maxHeight: 'calc(100vh / var(--app-scale, 1) - 200px)', overflowY: 'auto' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
         <h2 style={{ fontSize: '18px', fontWeight: '600', color: '#1e293b', margin: 0 }}>
           Your Companies ({companies.length}) - <span style={{ fontWeight: '400', color: '#64748b' }}>Select a Company to Get Started</span>

@@ -129,7 +129,7 @@ export default function DocumentationTab() {
               borderRadius: '12px',
               maxWidth: '900px',
               width: '100%',
-              maxHeight: '90vh',
+              maxHeight: 'calc(90vh / var(--app-scale, 1))',
               overflow: 'hidden',
               display: 'flex',
               flexDirection: 'column',

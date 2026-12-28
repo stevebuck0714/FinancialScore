@@ -74,7 +74,7 @@ export default function LoginView(props: LoginViewProps) {
   const autofillNonce = React.useId();
 
   return (
-    <div style={{ minHeight: '100vh', background: '#e8edf3', padding: '48px 20px' }}>
+    <div style={{ minHeight: 'calc(100vh / var(--app-scale, 1))', background: '#e8edf3', padding: '48px 20px' }}>
       <div style={{ maxWidth: '560px', margin: '0 auto', background: 'white', borderRadius: '0', border: '1px solid #dbe3ee', boxShadow: '0 6px 20px rgba(15, 23, 42, 0.08)', padding: '40px', boxSizing: 'border-box' }}>
         <div style={{ textAlign: 'center', marginBottom: '32px' }}>
           <div style={{ fontSize: '42px', fontWeight: '700', color: '#1F70C1', marginBottom: '16px', letterSpacing: '-0.5px' }}>

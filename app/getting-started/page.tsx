@@ -5,7 +5,7 @@ import React from 'react';
 export default function GettingStartedPage() {
   return (
     <div style={{ 
-      minHeight: '100vh', 
+      minHeight: 'calc(100vh / var(--app-scale, 1))', 
       background: 'linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%)',
       padding: '40px 20px'
     }}>

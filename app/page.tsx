@@ -7,7 +7,7 @@ const FinancialScoreApp = dynamic(() => import('./FinancialScoreApp'), {
   loading: () => (
     <div
       style={{
-        minHeight: '100vh',
+        minHeight: 'calc(100vh / var(--app-scale, 1))',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',

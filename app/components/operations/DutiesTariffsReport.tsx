@@ -1005,7 +1005,7 @@ export default function DutiesTariffsReport({ selectedCompanyId, onOpenInfo }: D
             onClick={(event) => event.stopPropagation()}
             style={{
               width: 'min(1100px, 100%)',
-              maxHeight: '80vh',
+              maxHeight: 'calc(80vh / var(--app-scale, 1))',
               overflow: 'auto',
               background: '#fff',
               border: '1px solid #e2e8f0',

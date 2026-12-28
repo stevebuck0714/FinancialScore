@@ -366,7 +366,7 @@ export default function FinancialScorePage() {
   // LOGIN VIEW
   if (!isLoggedIn) {
     return (
-      <div style={{ minHeight: '100vh', background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)', padding: '40px 20px' }}>
+      <div style={{ minHeight: 'calc(100vh / var(--app-scale, 1))', background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)', padding: '40px 20px' }}>
         <div style={{ maxWidth: '480px', margin: '0 auto', background: 'white', borderRadius: '16px', boxShadow: '0 20px 60px rgba(0,0,0,0.3)', padding: '40px' }}>
           <div style={{ textAlign: 'center', marginBottom: '32px' }}>
             <div style={{ fontSize: '48px', fontWeight: '700', color: '#1F70C1', marginBottom: '16px', letterSpacing: '-1px' }}>
@@ -641,7 +641,7 @@ export default function FinancialScorePage() {
 
   // LOGGED-IN VIEW
   return (
-    <div style={{ height: '100vh', background: '#f8fafc', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+    <div style={{ height: 'calc(100vh / var(--app-scale, 1))', background: '#f8fafc', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
       <InactivityLogout 
         isLoggedIn={isLoggedIn}
         userEmail={currentUser?.email}

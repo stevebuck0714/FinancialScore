@@ -802,7 +802,7 @@ export default function SbaQoeReport({ companyId, companyName, currencyLabel }: 
             ref={cardRef}
             className="valuation-rich-print-card"
             onClick={(e) => e.stopPropagation()}
-            style={{ width: 'min(1400px, 96vw)', maxHeight: '90vh', overflowY: 'auto', background: '#ffffff', borderRadius: '12px', border: '1px solid #cbd5e1', boxShadow: '0 20px 40px rgba(15,23,42,0.25)', padding: '16px' }}
+            style={{ width: 'min(1400px, 96vw / var(--app-scale, 1))', maxHeight: 'calc(90vh / var(--app-scale, 1))', overflowY: 'auto', background: '#ffffff', borderRadius: '12px', border: '1px solid #cbd5e1', boxShadow: '0 20px 40px rgba(15,23,42,0.25)', padding: '16px' }}
           >
             <style>{`
               @media print {

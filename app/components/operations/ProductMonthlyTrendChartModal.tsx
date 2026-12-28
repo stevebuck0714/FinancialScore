@@ -108,7 +108,7 @@ export default function ProductMonthlyTrendChartModal({
       <div
         onClick={(event) => event.stopPropagation()}
         style={{
-          width: 'min(920px, 96vw)',
+          width: 'min(920px, 96vw / var(--app-scale, 1))',
           background: '#ffffff',
           borderRadius: 14,
           border: '1px solid #e2e8f0',

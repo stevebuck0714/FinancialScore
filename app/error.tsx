@@ -16,7 +16,7 @@ export default function Error({
 
   return (
     <div style={{
-      minHeight: '100vh',
+      minHeight: 'calc(100vh / var(--app-scale, 1))',
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',

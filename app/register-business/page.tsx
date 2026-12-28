@@ -106,7 +106,7 @@ function RegisterBusinessWelcomeContent() {
 
   return (
     <div style={{
-      minHeight: '100vh',
+      minHeight: 'calc(100vh / var(--app-scale, 1))',
       background: '#e8edf3',
       display: 'flex',
       alignItems: 'center',

@@ -432,7 +432,7 @@ export default function VendorPricingReport({ selectedCompanyId, onOpenInfo }: V
       {loading && rows.length === 0 ? (
         <div style={{ padding: '24px 0', color: '#64748b', fontSize: 13 }}>Loading vendor pricing…</div>
       ) : (
-        <div style={{ overflow: 'auto', maxHeight: '70vh', border: '1px solid #e2e8f0', borderRadius: 10, background: '#ffffff' }}>
+        <div style={{ overflow: 'auto', maxHeight: 'calc(70vh / var(--app-scale, 1))', border: '1px solid #e2e8f0', borderRadius: 10, background: '#ffffff' }}>
           {selectedVendor && (
             <div
               style={{

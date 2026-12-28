@@ -197,7 +197,7 @@ export default function FinancialScoreView({
           padding: '28px 32px',
           maxWidth: '720px',
           width: '100%',
-          maxHeight: '90vh',
+          maxHeight: 'calc(90vh / var(--app-scale, 1))',
           overflowY: 'auto',
           boxShadow: '0 20px 60px rgba(0,0,0,0.28)',
         }}

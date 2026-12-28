@@ -297,7 +297,7 @@ export default function MFAEnrollmentModal({ userId, userEmail, onComplete, onCa
         borderRadius: '16px',
         maxWidth: '500px',
         width: '100%',
-        maxHeight: '90vh',
+        maxHeight: 'calc(90vh / var(--app-scale, 1))',
         overflow: 'auto',
         boxShadow: '0 20px 60px rgba(0,0,0,0.3)'
       }}>

@@ -524,7 +524,7 @@ export default function IndustryBriefPanel({ companyId }: Props) {
         >
           <div
             onClick={(event) => event.stopPropagation()}
-            style={{ width: 'min(880px, 96vw)', maxHeight: '88vh', overflow: 'auto', borderRadius: '16px', background: 'white', boxShadow: '0 24px 80px rgba(15,23,42,0.35)', padding: '18px' }}
+            style={{ width: 'min(880px, 96vw / var(--app-scale, 1))', maxHeight: 'calc(88vh / var(--app-scale, 1))', overflow: 'auto', borderRadius: '16px', background: 'white', boxShadow: '0 24px 80px rgba(15,23,42,0.35)', padding: '18px' }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', alignItems: 'flex-start' }}>
               <div>

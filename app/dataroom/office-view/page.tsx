@@ -37,7 +37,7 @@ export default function OfficeViewPage(props: OfficeViewPageProps) {
 
   if (!valid) {
     return (
-      <main style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: '#f8fafc', padding: '24px' }}>
+      <main style={{ minHeight: 'calc(100vh / var(--app-scale, 1))', display: 'grid', placeItems: 'center', background: '#f8fafc', padding: '24px' }}>
         <div style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '20px', maxWidth: '560px' }}>
           <h1 style={{ fontSize: '18px', fontWeight: 700, color: '#1e293b', margin: '0 0 8px 0' }}>Unable to open document</h1>
           <p style={{ fontSize: '14px', color: '#475569', margin: 0 }}>
@@ -51,7 +51,7 @@ export default function OfficeViewPage(props: OfficeViewPageProps) {
   const gviewUrl = `https://docs.google.com/gview?embedded=1&url=${encodeURIComponent(src)}`;
 
   return (
-    <main style={{ minHeight: '100vh', background: '#0f172a' }}>
+    <main style={{ minHeight: 'calc(100vh / var(--app-scale, 1))', background: '#0f172a' }}>
       <div
         style={{
           height: '56px',
@@ -103,7 +103,7 @@ export default function OfficeViewPage(props: OfficeViewPageProps) {
       <iframe
         src={gviewUrl}
         title={name}
-        style={{ width: '100%', height: 'calc(100vh - 56px)', border: 'none', background: '#0f172a' }}
+        style={{ width: '100%', height: 'calc(100vh / var(--app-scale, 1) - 56px)', border: 'none', background: '#0f172a' }}
       />
     </main>
   );

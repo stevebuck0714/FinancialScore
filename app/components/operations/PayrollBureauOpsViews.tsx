@@ -262,7 +262,7 @@ function FieldDefinitionsModal({
         onClick={(event) => event.stopPropagation()}
         style={{
           width: 'min(760px, 100%)',
-          maxHeight: '85vh',
+          maxHeight: 'calc(85vh / var(--app-scale, 1))',
           overflowY: 'auto',
           background: '#fff',
           borderRadius: '12px',

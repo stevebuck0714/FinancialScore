@@ -382,7 +382,7 @@ export function ShareThreadDialog(props: { threadId: string; onClose: () => void
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        style={{ ...cardStyle, width: '100%', maxWidth: '540px', maxHeight: '85vh', display: 'grid', gridTemplateRows: 'auto auto 1fr auto auto', gap: '12px' }}
+        style={{ ...cardStyle, width: '100%', maxWidth: '540px', maxHeight: 'calc(85vh / var(--app-scale, 1))', display: 'grid', gridTemplateRows: 'auto auto 1fr auto auto', gap: '12px' }}
       >
         <div>
           <div style={{ fontSize: '16px', fontWeight: 900, color: '#0f172a' }}>Share thread</div>
@@ -549,7 +549,7 @@ export function EmailThreadDialog(props: { threadId: string; turnCount: number; 
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        style={{ ...cardStyle, width: '100%', maxWidth: '540px', maxHeight: '85vh', display: 'grid', gap: '12px' }}
+        style={{ ...cardStyle, width: '100%', maxWidth: '540px', maxHeight: 'calc(85vh / var(--app-scale, 1))', display: 'grid', gap: '12px' }}
       >
         <div>
           <div style={{ fontSize: '16px', fontWeight: 900, color: '#0f172a' }}>Email thread</div>

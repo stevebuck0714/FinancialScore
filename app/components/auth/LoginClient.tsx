@@ -360,7 +360,7 @@ export default function LoginClient() {
   return (
     <Suspense
       fallback={
-        <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#475569' }}>
+        <div style={{ minHeight: 'calc(100vh / var(--app-scale, 1))', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#475569' }}>
           Loading…
         </div>
       }
