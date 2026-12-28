@@ -2631,7 +2631,7 @@ export default function DailyAlertsView({ companyId, companyName, onNavigate, be
 
           {!showPolicySettings && (
             <>
-              <div role="tablist" aria-label="Company Pulse sections" style={{ marginTop: '12px', display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '12px' }}>
+              <div role="tablist" aria-label="Company Pulse sections" style={{ marginTop: '10px', display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '10px' }}>
                 {([
                   {
                     id: 'review' as PulseSection,
@@ -2665,24 +2665,26 @@ export default function DailyAlertsView({ companyId, companyName, onNavigate, be
                       onClick={() => setPulseSection(tile.id)}
                       style={{
                         textAlign: 'left',
-                        padding: '12px 14px',
+                        padding: '6px 12px',
                         borderRadius: '10px',
                         border: selected ? '2px solid #1f70c1' : '1px solid #e2e8f0',
                         background: selected ? '#eff6ff' : 'white',
                         cursor: 'pointer',
-                        display: 'grid',
-                        gap: '2px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        minWidth: 0,
                       }}
                     >
-                      <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '8px' }}>
-                        <span style={{ fontSize: '13px', fontWeight: 800, textTransform: 'uppercase', color: selected ? '#1f70c1' : '#334155' }}>
-                          {tile.label}
-                        </span>
-                        <span style={{ fontSize: '22px', fontWeight: 800, color: tile.count > 0 ? '#b91c1c' : '#16a34a' }}>
-                          {loadingCount ? '…' : tile.count}
-                        </span>
+                      <span style={{ fontSize: '13px', fontWeight: 800, textTransform: 'uppercase', whiteSpace: 'nowrap', color: selected ? '#1f70c1' : '#334155' }}>
+                        {tile.label}
                       </span>
-                      <span style={{ fontSize: '12px', color: '#64748b' }}>{tile.caption}</span>
+                      <span style={{ flex: 1, minWidth: 0, fontSize: '12px', color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {tile.caption}
+                      </span>
+                      <span style={{ fontSize: '18px', fontWeight: 800, color: tile.count > 0 ? '#b91c1c' : '#16a34a' }}>
+                        {loadingCount ? '…' : tile.count}
+                      </span>
                     </button>
                   );
                 })}
