@@ -11,6 +11,10 @@ const DEFAULT_GRACE_MINUTES = 15;
 const DEFAULT_DEDUPE_HOURS = 12;
 const FAILED_SYNC_RUN_LOOKBACK_HOURS = 24;
 const FAILED_SYNC_RUN_DEDUPE_HOURS = 24;
+// A scheduled load still in flight is not overdue, but one that never finishes must still alert.
+const IN_FLIGHT_LOAD_MAX_HOURS = 4;
+// Runs flip to done before post-processing finishes and bumps lastSyncAt.
+const POST_PROCESSING_ALLOWANCE_MINUTES = 60;
 
 type WatchdogAlertReason = 'error_state' | 'overdue' | 'run_failed';
 
@@ -58,6 +62,14 @@ type AccountingWatchRow = {
     name: string | null;
     accountingSystem: string | null;
   };
+};
+
+type InFlightSyncRunRow = {
+  companyId: string;
+  platform: string | null;
+  status: string;
+  createdAt: Date;
+  finishedAt: Date | null;
 };
 
 type OperationalWatchRow = {
@@ -289,6 +301,25 @@ function shouldAlertOverdue(params: {
   return params.lastSuccessAt.getTime() < params.expectedAt.getTime();
 }
 
+function hasInFlightScheduledLoad(params: {
+  row: AccountingWatchRow;
+  runs: InFlightSyncRunRow[];
+  expectedAt: Date | null;
+  now: Date;
+}): boolean {
+  const { row, runs, expectedAt, now } = params;
+  if (!expectedAt) return false;
+  if (now.getTime() - expectedAt.getTime() > IN_FLIGHT_LOAD_MAX_HOURS * 60 * 60 * 1000) return false;
+  const postProcessingCutoff = now.getTime() - POST_PROCESSING_ALLOWANCE_MINUTES * 60 * 1000;
+  return runs.some((run) => {
+    if (run.companyId !== row.companyId) return false;
+    if ((run.platform || 'INFOR_M3') !== String(row.platform)) return false;
+    if (run.createdAt.getTime() < expectedAt.getTime()) return false;
+    if (run.status === 'queued' || run.status === 'running') return true;
+    return run.status === 'done' && Boolean(run.finishedAt && run.finishedAt.getTime() >= postProcessingCutoff);
+  });
+}
+
 function formatIso(value: Date | null): string {
   return value ? value.toISOString() : 'never';
 }
@@ -357,6 +388,7 @@ async function evaluateAccountingConnection(
   now: Date,
   graceMinutes: number,
   dedupeHours: number,
+  inFlightRuns: InFlightSyncRunRow[],
 ): Promise<WatchdogAlertResult | null> {
   const frequency = normalizeFrequency(row.syncFrequency);
   if (!row.autoSync || frequency === 'manual') return null;
@@ -370,13 +402,14 @@ async function evaluateAccountingConnection(
   const status = String(row.status || '').toUpperCase();
   const errorMessage = asString(row.errorMessage);
   const isError = status === 'ERROR' || Boolean(errorMessage);
-  const isOverdue = shouldAlertOverdue({
-    now,
-    lastSuccessAt,
-    createdAt: row.createdAt,
-    expectedAt,
-    graceMinutes,
-  });
+  const isOverdue =
+    shouldAlertOverdue({
+      now,
+      lastSuccessAt,
+      createdAt: row.createdAt,
+      expectedAt,
+      graceMinutes,
+    }) && !hasInFlightScheduledLoad({ row, runs: inFlightRuns, expectedAt, now });
 
   if (!isError && !isOverdue) return null;
 
@@ -612,9 +645,21 @@ export async function runDataLoadWatchdog(options: {
     }),
   ]);
 
+  const inFlightRuns: InFlightSyncRunRow[] =
+    accountingRows.length > 0
+      ? await prisma.inforSyncRun.findMany({
+          where: {
+            companyId: { in: Array.from(new Set(accountingRows.map((row) => row.companyId))) },
+            status: { in: ['queued', 'running', 'done'] },
+            createdAt: { gte: new Date(now.getTime() - IN_FLIGHT_LOAD_MAX_HOURS * 60 * 60 * 1000) },
+          },
+          select: { companyId: true, platform: true, status: true, createdAt: true, finishedAt: true },
+        })
+      : [];
+
   const alerts: WatchdogAlertResult[] = [];
   for (const row of accountingRows as AccountingWatchRow[]) {
-    const alert = await evaluateAccountingConnection(row, now, graceMinutes, dedupeHours);
+    const alert = await evaluateAccountingConnection(row, now, graceMinutes, dedupeHours, inFlightRuns);
     if (alert) alerts.push(alert);
   }
   for (const row of operationalRows as OperationalWatchRow[]) {

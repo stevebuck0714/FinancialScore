@@ -198,11 +198,15 @@ function latestExpectedRunAt(frequency: string, pullTime: string, now = new Date
   return expected;
 }
 
-function isConnectionDue(connection: { syncFrequency: string | null; connectionMetadata: unknown; lastSyncAt: Date | null }): boolean {
-  const expected = latestExpectedRunAt(
+function expectedRunAtForConnection(connection: { syncFrequency: string | null; connectionMetadata: unknown }): Date | null {
+  return latestExpectedRunAt(
     connection.syncFrequency || 'daily',
     readOperationalPullTime(connection.connectionMetadata)
   );
+}
+
+function isConnectionDue(connection: { syncFrequency: string | null; connectionMetadata: unknown; lastSyncAt: Date | null }): boolean {
+  const expected = expectedRunAtForConnection(connection);
   if (!expected) return false;
   if (Date.now() - expected.getTime() > DUE_LOOKBACK_HOURS * 60 * 60 * 1000) return false;
   return !connection.lastSyncAt || connection.lastSyncAt.getTime() < expected.getTime();
@@ -293,6 +297,26 @@ export async function GET(request: NextRequest) {
     const activeInforRunKeys = new Set(
       activeInforRuns.map((run) => `${run.companyId}:${run.platform || 'INFOR_M3'}`)
     );
+    // A queued Infor run is marked done before its post-processing finishes and
+    // bumps lastSyncAt, so lastSyncAt alone would re-enqueue the same scheduled load.
+    const recentInforRuns = await prisma.inforSyncRun.findMany({
+      where: {
+        status: { in: ['queued', 'running', 'done'] },
+        companyId: { in: connections.map((connection) => connection.companyId) },
+        createdAt: { gte: new Date(Date.now() - DUE_LOOKBACK_HOURS * 60 * 60 * 1000) },
+      },
+      select: { companyId: true, platform: true, createdAt: true },
+    });
+    const hasInforRunSinceExpected = (connection: (typeof connections)[number]): boolean => {
+      const expected = expectedRunAtForConnection(connection);
+      if (!expected) return false;
+      return recentInforRuns.some(
+        (run) =>
+          run.companyId === connection.companyId &&
+          (run.platform || 'INFOR_M3') === connection.platform &&
+          run.createdAt.getTime() >= expected.getTime()
+      );
+    };
     const runnableConnections = connections.filter((connection) => {
       // QuickBooks Online is manual-sync only. Never run auto_operational_sync for QBO
       // (Desktop/Enterprise use Web Connector auto-queue separately).
@@ -311,7 +335,7 @@ export async function GET(request: NextRequest) {
       }
       if (
         connection.platform === 'INFOR_M3' &&
-        activeInforRunKeys.has(`${connection.companyId}:INFOR_M3`)
+        (activeInforRunKeys.has(`${connection.companyId}:INFOR_M3`) || hasInforRunSinceExpected(connection))
       ) {
         return false;
       }
