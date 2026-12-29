@@ -214,6 +214,18 @@ export default function RealEstateConstructionTab({ selectedCompanyId, operation
     : accumulatedDepreciation(row.depreciable, date);
   const registerBasis = data.fixedAssets.reduce((total, asset) => total + assetBasis(asset), 0);
   const totalAccumulated = (date: string) => data.fixedAssets.reduce((total, asset) => total + assetAccumulated(asset, date), 0);
+  const costByClass = [...Object.keys(ASSET_CLASS_LABEL), ...data.fixedAssets.map((asset) => asset.assetClass)]
+    .filter((assetClass, index, all) => all.indexOf(assetClass) === index)
+    .map((assetClass) => {
+      const classAssets = data.fixedAssets.filter((asset) => asset.assetClass === assetClass);
+      return {
+        assetClass,
+        count: classAssets.length,
+        cost: classAssets.reduce((total, asset) => total + asset.cost, 0),
+        bookCost: classAssets.reduce((total, asset) => total + assetBasis(asset), 0),
+      };
+    })
+    .filter((row) => row.count > 0);
   const assumedCount = scheduleAssets.filter((row) => row.assumed).length;
 
   const loanSourceNames = new Set(data.fundingSources.filter((source) => !/equity/i.test(source.sourceName)).map((source) => source.sourceName));
@@ -683,6 +695,32 @@ export default function RealEstateConstructionTab({ selectedCompanyId, operation
         </table></div>
         {!editableIds.length && <div style={{ padding: 18, color: '#64748b' }}>No assets in the register.</div>}
       </div>
+
+      {costByClass.length > 0 && <div style={card}>
+        <h3 style={{ marginTop: 0 }}>Capitalized cost by class</h3>
+        <table style={{ width: '100%', borderCollapse: 'collapse', maxWidth: 1080 }}>
+          <thead><tr><th style={th}>Class</th><th style={{ ...th, textAlign: 'right' }}>Assets</th><th style={{ ...th, textAlign: 'right' }}>Register Cost</th>{usesBook && <><th style={{ ...th, textAlign: 'right' }}>Capitalized Interest and Book Adjustments</th><th style={{ ...th, textAlign: 'right' }}>Book Cost</th></>}<th style={{ ...th, textAlign: 'right' }}>Share</th></tr></thead>
+          <tbody>
+            {costByClass.map((row) => <tr key={row.assetClass}>
+              <td style={{ ...td, fontWeight: 700 }}>{ASSET_CLASS_LABEL[row.assetClass] || row.assetClass}</td>
+              <td style={num}>{row.count}</td>
+              <td style={num}>{fmt(row.cost)}</td>
+              {usesBook && <><td style={num}>{fmt(row.bookCost - row.cost)}</td><td style={num}>{fmt(row.bookCost)}</td></>}
+              <td style={num}>{(usesBook ? registerBasis : registerCost) ? `${(((usesBook ? row.bookCost : row.cost) / (usesBook ? registerBasis : registerCost)) * 100).toFixed(1)}%` : ''}</td>
+            </tr>)}
+            <tr style={totalRow}><td style={td}>Total capitalized cost</td><td style={num}>{data.fixedAssets.length}</td><td style={num}>{fmt(registerCost)}</td>{usesBook && <><td style={num}>{fmt(registerBasis - registerCost)}</td><td style={num}>{fmt(registerBasis)}</td></>}<td style={num}>100.0%</td></tr>
+          </tbody>
+        </table>
+        <p style={{ color: '#64748b', marginBottom: 0, fontSize: 13 }}>
+          {registerFromQuickBooks
+            ? 'Register cost is each QuickBooks Desktop fixed-asset account, assigned to a class by its account.'
+            : 'Register cost is the cost entered for each asset in the register.'}
+          {usesBook
+            ? ` Book cost is the combined books' property cost${bookAsOf ? ` at ${formatMonth(bookAsOf)}` : ''}, including interest capitalized during construction, allocated to each depreciable asset in proportion to its register cost. Land is carried at register cost and is not depreciated.`
+            : ' Land is not depreciated.'}
+          {' '}Loan costs and expensed lease-up and organization costs are not capitalized; see the reconciliation to project cost below.
+        </p>
+      </div>}
 
       <div style={card}>
         <h3 style={{ marginTop: 0 }}>Register reconciliation to project cost</h3>
