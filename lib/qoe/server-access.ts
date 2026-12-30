@@ -1,5 +1,6 @@
 import prisma from '@/lib/prisma';
 import { requireAuth } from '@/lib/tenant-security';
+import { BUSINESS_VALUATION_SECTION } from '@/lib/business-valuation/access';
 import { isValuationBankStatementsEnabled } from '@/lib/valuation/bank-statements';
 import { allowedQoeTabs, type QoeTabId } from './access';
 
@@ -38,14 +39,15 @@ export async function canUseValuation(companyId: string): Promise<boolean> {
 }
 
 /**
- * Bank and credit-card statement loading is reachable from the Quality of Earnings tab, or from the Valuation
- * Bank Statements tab when a Site Admin has turned it on for the company. A missing section list means full
- * access, matching how the app shows the Valuation menu.
+ * Bank and credit-card statement loading is reachable from the Quality of Earnings tab, from Business Valuation
+ * (always), or from the Valuation Bank Statements tab when a Site Admin has turned it on for the company. A
+ * missing section list means full access, matching how the app shows the Valuation menu.
  */
 export async function canLoadStatements(companyId: string, tab: 'bank-statements' | 'credit-card-review'): Promise<boolean> {
   const access = await loadCompanyUserAccess(companyId);
   if (!access.limited) return true;
   if (allowedQoeTabs(access.sidebarAccess).includes(tab)) return true;
+  if (Array.isArray(access.sidebarAccess) && access.sidebarAccess.includes(BUSINESS_VALUATION_SECTION)) return true;
   if (Array.isArray(access.sidebarAccess) && !access.sidebarAccess.includes(VALUATION_SECTION)) return false;
   const company = await prisma.company.findUnique({ where: { id: companyId }, select: { userDefinedAllocations: true } });
   return isValuationBankStatementsEnabled(company?.userDefinedAllocations);

@@ -2387,6 +2387,7 @@ function FinancialScorePage() {
     const selectedCompany = companies.find((c) => c.id === selectedCompanyId) as any;
     return isValuationBankStatementsEnabled(selectedCompany?.userDefinedAllocations);
   }, [companies, selectedCompanyId]);
+  const showValuationBankStatementsTab = isValuationBankStatementsTabEnabled || isBusinessValuationEarningsCashProof;
   const isCustomReportsEnabledByAdmin = useMemo(() => {
     if (!selectedCompanyId) return false;
     if (typeof customReportsEnabledByCompany[selectedCompanyId] === 'boolean') {
@@ -16051,7 +16052,7 @@ function FinancialScorePage() {
             {isBusinessValuationEarningsCashProof ? 'Business Overview' : 'Business Overview / Market Position'}
           </button>
           {isBusinessValuationEarningsCashProof && sdeTabButton('cash-proof', 'Cash Proof')}
-          {isValuationBankStatementsTabEnabled && sdeTabButton(VALUATION_BANK_STATEMENTS_TAB, 'Bank Statements')}
+          {(isBusinessValuationEarningsCashProof || isValuationBankStatementsTabEnabled) && sdeTabButton(VALUATION_BANK_STATEMENTS_TAB, 'Bank Statements')}
         </div>
       </div>
     );
@@ -26187,7 +26188,7 @@ function FinancialScorePage() {
                 {sdeModuleTab === 'credit-card-review' && (
                   <CreditCardReviewWorkspace key={selectedCompanyId || 'none'} companyId={selectedCompanyId || null} />
                 )}
-                {sdeModuleTab === VALUATION_BANK_STATEMENTS_TAB && (currentView === 'valuation' || isBusinessValuationEarningsCashProof) && isValuationBankStatementsTabEnabled && (
+                {sdeModuleTab === VALUATION_BANK_STATEMENTS_TAB && (isBusinessValuationEarningsCashProof || (currentView === 'valuation' && isValuationBankStatementsTabEnabled)) && (
                   <ValuationBankStatementsWorkspace key={selectedCompanyId || 'none'} companyId={selectedCompanyId || null} />
                 )}
                 {sdeModuleTab === 'market-comparison' && currentView === 'valuation' && (
