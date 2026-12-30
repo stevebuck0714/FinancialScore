@@ -13,6 +13,8 @@ import {
 } from '@/lib/performance-analytics/sector-playbooks';
 import { getFieldDisplayName } from '@/lib/constants/field-display-names';
 
+export const maxDuration = 120;
+
 type FindingType = 'trend' | 'anomaly' | 'driver' | 'focus' | 'opportunity';
 type FindingInput = {
   type: FindingType;
@@ -54,6 +56,12 @@ function escalateSeverity(current?: string): string {
 }
 
 const MS_IN_DAY = 24 * 60 * 60 * 1000;
+
+function isCronAuthorized(request: NextRequest): boolean {
+  const cronSecret = String(process.env.CRON_SECRET || '').trim();
+  const authHeader = String(request.headers.get('authorization') || '').trim();
+  return Boolean(cronSecret && authHeader === `Bearer ${cronSecret}`);
+}
 
 function getDefaultDateRange(frequency: string) {
   const endDate = new Date();
@@ -610,7 +618,8 @@ function normalizeCovenantStatus(value: string) {
 
 export async function POST(request: NextRequest) {
   try {
-    await requireAuth();
+    const authorizedByCron = isCronAuthorized(request);
+    if (!authorizedByCron) await requireAuth();
 
     const body = await request.json();
     const companyId = String(body?.companyId || '').trim();
@@ -624,7 +633,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Company ID is required' }, { status: 400 });
     }
 
-    const hasAccess = await validateCompanyAccess(companyId);
+    const hasAccess = authorizedByCron || (await validateCompanyAccess(companyId));
     if (!hasAccess) {
       await auditForbiddenAccess('PerformanceAnalyticsRun', companyId, 'WRITE');
       return NextResponse.json({ error: 'Forbidden: Access to this company denied' }, { status: 403 });

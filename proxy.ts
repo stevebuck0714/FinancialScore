@@ -194,13 +194,13 @@ export async function proxy(request: NextRequest) {
     !!cronSecret &&
     !!adminCronHeader &&
     adminCronHeader === cronSecret
-  // Post-sync Daily Alerts / Executive Briefing warmup authenticates with
-  // Bearer CRON_SECRET (see lib/pulse/exec-briefing-warmup.ts). Middleware must
+  // Post-sync Performance Analytics run and Daily Alerts / Executive Briefing
+  // warmup authenticate with Bearer CRON_SECRET (see lib/pulse/exec-briefing-warmup.ts). Middleware must
   // allow that call through so the route-level cron auth can run; otherwise
   // production returns 401 and briefing caches are never written after sync.
   const authHeader = String(request.headers.get('authorization') || '').trim()
   const isTrustedPulseCronCall =
-    pathname.startsWith('/api/pulse/') &&
+    (pathname.startsWith('/api/pulse/') || pathname === '/api/performance-analytics/run') &&
     !!cronSecret &&
     (authHeader === `Bearer ${cronSecret}` ||
       (!!adminCronHeader && adminCronHeader === cronSecret))

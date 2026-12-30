@@ -1,5 +1,8 @@
 type BriefingPeriod = 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'annual';
 
+// Callers run inside 300s cron functions that also warm four briefing periods afterward.
+const PERFORMANCE_FINDINGS_TIMEOUT_MS = 90_000;
+
 type WarmDailyExecutiveBriefingOptions = {
   companyId: string;
   baseUrl?: string | null;
@@ -7,6 +10,7 @@ type WarmDailyExecutiveBriefingOptions = {
   source?: string;
   timeoutMs?: number;
   periods?: BriefingPeriod[];
+  refreshPerformanceFindings?: boolean;
 };
 
 export type WarmDailyExecutiveBriefingResult = {
@@ -14,6 +18,7 @@ export type WarmDailyExecutiveBriefingResult = {
   skipped?: boolean;
   error?: string;
   status?: number;
+  performanceFindings?: WarmDailyExecutiveBriefingResult;
 };
 
 export function isQuickBooksOnlineAccountingSystem(value: unknown): boolean {
@@ -64,6 +69,26 @@ export async function warmDailyExecutiveBriefingCache(
   }
 
   const timeoutMs = Math.max(1000, Number(options.timeoutMs || 240000));
+  const vercelBypass = String(process.env.VERCEL_AUTOMATION_BYPASS_SECRET || '').trim();
+  const cronHeaders = {
+    authorization: `Bearer ${cronSecret}`,
+    'x-cron-secret': cronSecret,
+    ...(vercelBypass ? { 'x-vercel-protection-bypass': vercelBypass } : {}),
+  };
+
+  // Briefings read stored Performance Analytics findings, so refresh them from the new data first.
+  // A failed refresh does not block the briefing; the briefing route ignores findings older than 14 days.
+  const performanceFindings =
+    options.refreshPerformanceFindings === false
+      ? undefined
+      : await refreshPerformanceFindings({
+          companyId,
+          baseUrl,
+          headers: cronHeaders,
+          timeoutMs: Math.min(timeoutMs, PERFORMANCE_FINDINGS_TIMEOUT_MS),
+          source: options.source,
+        });
+
   const defaultPeriods: BriefingPeriod[] = ['daily', 'weekly', 'monthly', 'quarterly'];
   const periods: BriefingPeriod[] = options.periods?.length ? options.periods : defaultPeriods;
   const warmPeriod = async (period: BriefingPeriod): Promise<WarmDailyExecutiveBriefingResult> => {
@@ -75,14 +100,9 @@ export async function warmDailyExecutiveBriefingCache(
 
     const controller = new AbortController();
     const timeoutHandle = setTimeout(() => controller.abort(), timeoutMs);
-    const vercelBypass = String(process.env.VERCEL_AUTOMATION_BYPASS_SECRET || '').trim();
     try {
       const response = await fetch(url, {
-        headers: {
-          authorization: `Bearer ${cronSecret}`,
-          'x-cron-secret': cronSecret,
-          ...(vercelBypass ? { 'x-vercel-protection-bypass': vercelBypass } : {}),
-        },
+        headers: cronHeaders,
         cache: 'no-store',
         signal: controller.signal,
       });
@@ -112,12 +132,55 @@ export async function warmDailyExecutiveBriefingCache(
 
   const results = await Promise.all(periods.map((period) => warmPeriod(period)));
   const failed = results.filter((result) => !result.ok);
-  if (failed.length === 0) return { ok: true, status: 200 };
+  if (failed.length === 0) return { ok: true, status: 200, performanceFindings };
   return {
     ok: false,
     status: failed[0].status,
     error: failed.map((result) => result.error || `HTTP ${result.status || 'unknown'}`).join(' | ').slice(0, 500),
+    performanceFindings,
   };
+}
+
+async function refreshPerformanceFindings(params: {
+  companyId: string;
+  baseUrl: string;
+  headers: Record<string, string>;
+  timeoutMs: number;
+  source?: string;
+}): Promise<WarmDailyExecutiveBriefingResult> {
+  const url = new URL('/api/performance-analytics/run', params.baseUrl);
+  if (params.source) url.searchParams.set('source', params.source);
+  const controller = new AbortController();
+  const timeoutHandle = setTimeout(() => controller.abort(), params.timeoutMs);
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { ...params.headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ companyId: params.companyId, replace: true, frequency: 'daily' }),
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (response.ok) return { ok: true, status: response.status };
+
+    let details = response.statusText || `HTTP ${response.status}`;
+    try {
+      const payload = await response.json();
+      details = String(payload?.error || payload?.details || details);
+    } catch {
+      // Keep the HTTP status text when the response is not JSON.
+    }
+    console.warn('Performance Analytics refresh failed before briefing warm-up:', { companyId: params.companyId, status: response.status, details });
+    return { ok: false, status: response.status, error: `performance-analytics: ${details.slice(0, 500)}` };
+  } catch (error: any) {
+    const timedOut = error?.name === 'AbortError';
+    const message = timedOut
+      ? `performance-analytics: run timed out after ${params.timeoutMs}ms.`
+      : `performance-analytics: ${String(error?.message || error).slice(0, 500)}`;
+    console.warn('Performance Analytics refresh failed before briefing warm-up:', { companyId: params.companyId, error: message });
+    return { ok: false, error: message };
+  } finally {
+    clearTimeout(timeoutHandle);
+  }
 }
 
 export function scheduleDailyExecutiveBriefingWarmup(
