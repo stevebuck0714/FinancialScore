@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
 import prisma from '@/lib/prisma';
 import { createMonthlyRecords } from '@/lib/quickbooks-parser';
 import { CompanyLOB } from '@/lib/lob-allocator';
@@ -14,6 +14,9 @@ import { orchestrateQuickBooksOnlineOperationalSync } from '@/lib/quickbooks-onl
 import { decryptOAuthToken } from '@/lib/encryption';
 import { getValidQuickBooksToken } from '@/lib/quickbooks-online/token-manager';
 import { publishMonthsFromMonthlyFinancialDirect } from '@/lib/financial/publish-month-service';
+import { warmDailyExecutiveBriefingCache } from '@/lib/pulse/exec-briefing-warmup';
+
+export const maxDuration = 300;
 
 type FinancialImportMode = 'through' | 'only';
 
@@ -853,6 +856,22 @@ export async function POST(request: NextRequest) {
     });
 
     console.log(`Successfully synced ${recordsImported} months of financial data`);
+
+    const briefingOrigin = request.nextUrl.origin;
+    after(async () => {
+      const briefingWarmup = await warmDailyExecutiveBriefingCache({
+        companyId,
+        baseUrl: briefingOrigin,
+        source: 'qbo-sync-complete',
+        timeoutMs: 150_000,
+      });
+      if (!briefingWarmup.ok) {
+        console.warn('Daily Executive Briefing warm-up failed after QuickBooks Online sync:', {
+          companyId,
+          error: briefingWarmup.error,
+        });
+      }
+    });
 
     // Emit completion status
     emitSyncStatus(companyId, {

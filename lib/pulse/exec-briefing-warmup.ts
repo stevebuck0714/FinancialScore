@@ -21,15 +21,6 @@ export type WarmDailyExecutiveBriefingResult = {
   performanceFindings?: WarmDailyExecutiveBriefingResult;
 };
 
-export function isQuickBooksOnlineAccountingSystem(value: unknown): boolean {
-  const normalized = String(value || '').trim().toUpperCase();
-  return normalized === 'QUICKBOOKS' || normalized === 'QUICKBOOKS_ONLINE' || normalized === 'QBO';
-}
-
-export function shouldWarmDailyExecutiveBriefingForAccountingSystem(value: unknown): boolean {
-  return !isQuickBooksOnlineAccountingSystem(value);
-}
-
 function normalizeBaseUrl(value: string): string {
   const trimmed = value.trim().replace(/\/+$/, '');
   if (!trimmed) return '';
@@ -89,7 +80,7 @@ export async function warmDailyExecutiveBriefingCache(
           source: options.source,
         });
 
-  const defaultPeriods: BriefingPeriod[] = ['daily', 'weekly', 'monthly', 'quarterly'];
+  const defaultPeriods: BriefingPeriod[] = ['daily', 'weekly', 'monthly', 'quarterly', 'annual'];
   const periods: BriefingPeriod[] = options.periods?.length ? options.periods : defaultPeriods;
   const warmPeriod = async (period: BriefingPeriod): Promise<WarmDailyExecutiveBriefingResult> => {
     const url = new URL('/api/pulse/exec-briefing', baseUrl);

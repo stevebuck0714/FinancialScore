@@ -4,6 +4,7 @@ import {
   processQuickBooksOperationalBackfillStep,
   releaseQuickBooksBackfillLease,
 } from '@/lib/quickbooks-online/operational-orchestrator';
+import { warmDailyExecutiveBriefingCache } from '@/lib/pulse/exec-briefing-warmup';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -25,9 +26,11 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
+  const origin = request.nextUrl.origin;
   after(async () => {
     const startedAt = Date.now();
     let monthsProcessed = 0;
+    let completedCompanyId: string | null = null;
     const leasedConnectionId = await claimQuickBooksBackfillLease(maxDuration * 1000);
     if (!leasedConnectionId) return;
     try {
@@ -39,6 +42,10 @@ export async function GET(request: NextRequest) {
           console.error('[QBO backfill] Month failed:', { companyId: result.companyId, error: result.error });
           break;
         }
+        if (result.done && result.companyId) {
+          completedCompanyId = result.companyId;
+          break;
+        }
       }
     } catch (error) {
       console.error('[QBO backfill] Worker failed:', error);
@@ -46,6 +53,22 @@ export async function GET(request: NextRequest) {
       await releaseQuickBooksBackfillLease(leasedConnectionId).catch(() => undefined);
     }
     console.log('[QBO backfill] Worker finished', { monthsProcessed, elapsedMs: Date.now() - startedAt });
+
+    if (completedCompanyId) {
+      const remainingMs = maxDuration * 1000 - (Date.now() - startedAt) - 10_000;
+      const briefingWarmup = await warmDailyExecutiveBriefingCache({
+        companyId: completedCompanyId,
+        baseUrl: origin,
+        source: 'qbo-operational-backfill-complete',
+        timeoutMs: Math.max(30_000, remainingMs),
+      });
+      if (!briefingWarmup.ok) {
+        console.warn('[QBO backfill] Daily Executive Briefing warm-up failed:', {
+          companyId: completedCompanyId,
+          error: briefingWarmup.error,
+        });
+      }
+    }
   });
 
   return NextResponse.json({ success: true, accepted: true, timestamp: new Date().toISOString() });

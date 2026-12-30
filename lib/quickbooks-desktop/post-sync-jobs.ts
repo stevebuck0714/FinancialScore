@@ -1,6 +1,7 @@
 import prisma from '@/lib/prisma';
 import { hashCacheParts } from '@/lib/derived-api-cache';
 import { runQuickBooksDesktopPostSyncReprocess } from '@/lib/quickbooks-desktop/post-sync-reprocess';
+import { transformQuickBooksDesktopInvoiceDetail } from '@/lib/quickbooks-desktop/detail-transform';
 
 export type QuickBooksDesktopPostSyncJob = {
   id: string;
@@ -205,6 +206,38 @@ async function failQuickBooksDesktopPostSyncJob(job: QuickBooksDesktopPostSyncJo
   );
 }
 
+function monthKeysInRange(startDate: string, endDate: string): string[] {
+  const months: string[] = [];
+  const cursor = new Date(`${startDate.slice(0, 7)}-01T00:00:00.000Z`);
+  const last = endDate.slice(0, 7);
+  while (cursor.toISOString().slice(0, 7) <= last) {
+    months.push(cursor.toISOString().slice(0, 7));
+    cursor.setUTCMonth(cursor.getUTCMonth() + 1);
+  }
+  return months;
+}
+
+// A sync only writes sales rows for its end date, so every day in the range is rebuilt
+// from the stored invoices, including days the Web Connector skipped.
+async function rebuildSalesSnapshots(job: QuickBooksDesktopPostSyncJob) {
+  try {
+    const transform = await transformQuickBooksDesktopInvoiceDetail(job.companyId, {
+      months: monthKeysInRange(job.startDate, job.endDate),
+      includeNonDetailInvoicePages: true,
+      frequencies: ['daily', 'monthly'],
+    });
+    return {
+      ok: transform.success,
+      monthsProcessed: transform.monthsProcessed,
+      dailyCustomerRowsCreated: transform.dailyCustomerRowsCreated,
+      monthlyCustomerRowsCreated: transform.monthlyCustomerRowsCreated,
+      errors: transform.errors,
+    };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500) };
+  }
+}
+
 async function processJob(job: QuickBooksDesktopPostSyncJob) {
   const result = await runQuickBooksDesktopPostSyncReprocess({
     companyId: job.companyId,
@@ -219,7 +252,11 @@ async function processJob(job: QuickBooksDesktopPostSyncJob) {
   if (failures.length > 0) {
     throw new Error(failures.join('; '));
   }
-  await completeQuickBooksDesktopPostSyncJob(job, result);
+  const salesSnapshots = await rebuildSalesSnapshots(job);
+  if (!salesSnapshots.ok) {
+    console.warn('QBD post-sync sales snapshot rebuild failed:', { companyId: job.companyId, ...salesSnapshots });
+  }
+  await completeQuickBooksDesktopPostSyncJob(job, { ...result, salesSnapshots });
   return result;
 }
 
