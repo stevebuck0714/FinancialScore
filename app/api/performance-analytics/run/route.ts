@@ -474,6 +474,18 @@ function getSeriesCadence(rows: any[], fallback: string) {
   };
 }
 
+function averagePerDay(series: any[], frequency: string, field: string, lookbackDays = 90) {
+  if (!series.length) return 0;
+  const value = (r: any) => Number(r?.[field] || 0);
+  if (frequency === 'monthly') return average(series.slice(-3).map(value)) / (365 / 12);
+  if (frequency === 'weekly') return average(series.slice(-4).map(value)) / 7;
+  const dateOf = (r: any) => new Date(r.snapshotDate ?? r.monthDate).getTime();
+  const latest = dateOf(series[series.length - 1]);
+  const windowStart = Math.max(latest - (lookbackDays - 1) * MS_IN_DAY, dateOf(series[0]));
+  const total = series.filter((r) => dateOf(r) >= windowStart).reduce((sum, r) => sum + value(r), 0);
+  return total / (Math.round((latest - windowStart) / MS_IN_DAY) + 1);
+}
+
 function getLatest<T extends { snapshotDate?: Date; monthDate?: Date }>(records: T[]) {
   if (!records.length) return null;
   const sorted = [...records].sort((a, b) => {
@@ -1228,10 +1240,10 @@ export async function POST(request: NextRequest) {
       const priorTotal = average(arPrior.map((r: any) => r.totalAR || 0));
       const recentTotal = average(arRecent.map((r: any) => r.totalAR || 0));
       const priorOver60 = average(
-        arPrior.map((r: any) => (r.days31to60 || 0) + (r.days61to90 || 0) + (r.days90plus || 0))
+        arPrior.map((r: any) => (r.days61to90 || 0) + (r.days90plus || 0))
       );
       const recentOver60 = average(
-        arRecent.map((r: any) => (r.days31to60 || 0) + (r.days61to90 || 0) + (r.days90plus || 0))
+        arRecent.map((r: any) => (r.days61to90 || 0) + (r.days90plus || 0))
       );
       const priorPct = priorTotal ? priorOver60 / priorTotal : 0;
       const recentPct = recentTotal ? recentOver60 / recentTotal : 0;
@@ -1695,10 +1707,14 @@ export async function POST(request: NextRequest) {
       const growth = percentChange(average(recent.map((m: any) => m.revenue || 0)), average(prior.map((m: any) => m.revenue || 0)));
       const grossMargin = revenue ? (revenue - cogs) / revenue : 0;
       const grossMarginBenchmark = findBenchmark(benchmarks, /gross\s*margin/i);
-      // Revenue/COGS here are monthly totals; convert to "days" using ~30-day months.
-      const dso = revenue > 0 ? (ar / revenue) * 30 : null;
-      const dio = cogs > 0 ? (inventory / cogs) * 30 : null;
-      const dpo = cogs > 0 ? (ap / cogs) * 30 : null;
+      // Daily ops series only contain days with activity, so a single row is not a month of revenue.
+      const perDaySeries = monthlyFinancials.length >= 3 ? monthlyFinancials : opportunitySeries;
+      const perDayFrequency = monthlyFinancials.length >= 3 ? 'monthly' : opsSnapshotFrequency;
+      const revenuePerDay = averagePerDay(perDaySeries as any[], perDayFrequency, 'revenue');
+      const cogsPerDay = averagePerDay(perDaySeries as any[], perDayFrequency, 'cogsTotal');
+      const dso = revenuePerDay > 0 ? ar / revenuePerDay : null;
+      const dio = cogsPerDay > 0 ? inventory / cogsPerDay : null;
+      const dpo = cogsPerDay > 0 ? ap / cogsPerDay : null;
       const dsoBenchmark = findBenchmark(benchmarks, /days\s*(receivables|sales\s*outstanding|dso)/i);
       const dioBenchmark = findBenchmark(benchmarks, /days\s*inventory/i);
       const dpoBenchmark = findBenchmark(benchmarks, /days\s*payables/i);
@@ -1933,17 +1949,17 @@ export async function POST(request: NextRequest) {
         const avgTotal = (rows: any[]) => avg(rows.map((r: any) => Number(r.totalAR || 0)));
 
         const buckets = [
-          { key: 'current', label: '0-30 days' },
-          { key: 'days1to30', label: '31-60 days' },
-          { key: 'days31to60', label: '61-90 days' },
-          { key: 'days61to90', label: '91-120 days' },
-          { key: 'days90plus', label: '120+ days' },
+          { key: 'current', label: 'Current' },
+          { key: 'days1to30', label: '1-30 days past due' },
+          { key: 'days31to60', label: '31-60 days past due' },
+          { key: 'days61to90', label: '61-90 days past due' },
+          { key: 'days90plus', label: '90+ days past due' },
         ];
 
         const recentTotal = avgTotal(win.recent);
         const priorTotal = avgTotal(win.prior);
-        const recentOver60 = avg(win.recent.map((r: any) => Number((r.days31to60 || 0) + (r.days61to90 || 0) + (r.days90plus || 0))));
-        const priorOver60 = avg(win.prior.map((r: any) => Number((r.days31to60 || 0) + (r.days61to90 || 0) + (r.days90plus || 0))));
+        const recentOver60 = avg(win.recent.map((r: any) => Number((r.days61to90 || 0) + (r.days90plus || 0))));
+        const priorOver60 = avg(win.prior.map((r: any) => Number((r.days61to90 || 0) + (r.days90plus || 0))));
         const over60RecentPct = recentTotal ? recentOver60 / recentTotal : 0;
         const over60PriorPct = priorTotal ? priorOver60 / priorTotal : 0;
 
@@ -2198,9 +2214,9 @@ export async function POST(request: NextRequest) {
       // Working capital (DSO)
       const defaultDsoTarget = playbook.sector === 'PROFESSIONAL_SERVICES' ? 45 : 55;
       const dsoTarget = dsoBenchmark ?? defaultDsoTarget;
-      if (dso != null && dsoTarget != null && dso > dsoTarget + 5 && revenue > 0) {
+      if (dso != null && dsoTarget != null && dso > dsoTarget + 5 && revenuePerDay > 0) {
         const dsoGap = dso - dsoTarget;
-        const cashImpact = (dsoGap / 30) * revenue;
+        const cashImpact = dsoGap * revenuePerDay;
         const arEvidence = buildArAgingEvidence();
         makeOpportunity({
           title: 'Tighten terms and collections to reduce DSO',
@@ -2381,8 +2397,8 @@ export async function POST(request: NextRequest) {
       // Inventory drag (if available)
       const defaultDioTarget = 60;
       const dioTarget = dioBenchmark ?? defaultDioTarget;
-      if (dio != null && dioTarget != null && dio > dioTarget + 5 && cogs > 0 && inventory > 0) {
-        const cashImpact = ((dio - dioTarget) / 30) * cogs;
+      if (dio != null && dioTarget != null && dio > dioTarget + 5 && cogsPerDay > 0 && inventory > 0) {
+        const cashImpact = (dio - dioTarget) * cogsPerDay;
         const invEvidence = buildInventoryEvidence();
         const topBuildItems = (invEvidence?.topItems || []).slice(0, 5).map((x) => x.itemName);
         makeOpportunity({
@@ -2558,14 +2574,16 @@ export async function POST(request: NextRequest) {
         const prior = arSeries.slice(-(arCadence.windowSize * 2), -arCadence.windowSize);
         const recentTotal = average(recent.map((r: any) => Number(r.totalAR || 0)));
         const priorTotal = average(prior.map((r: any) => Number(r.totalAR || 0)));
-        const recentOver60 = average(recent.map((r: any) => Number((r.days31to60 || 0) + (r.days61to90 || 0) + (r.days90plus || 0))));
-        const priorOver60 = average(prior.map((r: any) => Number((r.days31to60 || 0) + (r.days61to90 || 0) + (r.days90plus || 0))));
+        const recentOver60 = average(recent.map((r: any) => Number((r.days61to90 || 0) + (r.days90plus || 0))));
+        const priorOver60 = average(prior.map((r: any) => Number((r.days61to90 || 0) + (r.days90plus || 0))));
         const recentPct = recentTotal ? recentOver60 / recentTotal : 0;
         const priorPct = priorTotal ? priorOver60 / priorTotal : 0;
         const pctDelta = recentPct - priorPct;
 
-        const revRecent = average(opsSeries.slice(-arCadence.windowSize).map((m: any) => Number(m.revenue || 0)));
-        const dsoRecent = revRecent > 0 ? (recentTotal / revRecent) * 30 : null;
+        const revPerDay = monthlyFinancials.length >= 3
+          ? averagePerDay(monthlyFinancials as any[], 'monthly', 'revenue')
+          : averagePerDay(opsSeries, opsSnapshotFrequency, 'revenue');
+        const dsoRecent = revPerDay > 0 ? recentTotal / revPerDay : null;
 
         if (pctDelta >= 0.03 || (dsoRecent != null && dsoRecent >= 60) || recentPct >= 0.22) {
           const cashImpact = Math.max(0, recentOver60 * 0.25); // conservative: assume 25% collectible improvement in 60–120 days
@@ -2580,11 +2598,11 @@ export async function POST(request: NextRequest) {
               { key: 'delta', label: 'Δ $', align: 'right', format: 'money' },
             ],
             rows: [
-              { bucket: '0-30 days', recent: average(recent.map((r: any) => Number(r.current || 0))), prior: average(prior.map((r: any) => Number(r.current || 0))), delta: average(recent.map((r: any) => Number(r.current || 0))) - average(prior.map((r: any) => Number(r.current || 0))) },
-              { bucket: '31-60 days', recent: average(recent.map((r: any) => Number(r.days1to30 || 0))), prior: average(prior.map((r: any) => Number(r.days1to30 || 0))), delta: average(recent.map((r: any) => Number(r.days1to30 || 0))) - average(prior.map((r: any) => Number(r.days1to30 || 0))) },
-              { bucket: '61-90 days', recent: average(recent.map((r: any) => Number(r.days31to60 || 0))), prior: average(prior.map((r: any) => Number(r.days31to60 || 0))), delta: average(recent.map((r: any) => Number(r.days31to60 || 0))) - average(prior.map((r: any) => Number(r.days31to60 || 0))) },
-              { bucket: '91-120 days', recent: average(recent.map((r: any) => Number(r.days61to90 || 0))), prior: average(prior.map((r: any) => Number(r.days61to90 || 0))), delta: average(recent.map((r: any) => Number(r.days61to90 || 0))) - average(prior.map((r: any) => Number(r.days61to90 || 0))) },
-              { bucket: '120+ days', recent: average(recent.map((r: any) => Number(r.days90plus || 0))), prior: average(prior.map((r: any) => Number(r.days90plus || 0))), delta: average(recent.map((r: any) => Number(r.days90plus || 0))) - average(prior.map((r: any) => Number(r.days90plus || 0))) },
+              { bucket: 'Current', recent: average(recent.map((r: any) => Number(r.current || 0))), prior: average(prior.map((r: any) => Number(r.current || 0))), delta: average(recent.map((r: any) => Number(r.current || 0))) - average(prior.map((r: any) => Number(r.current || 0))) },
+              { bucket: '1-30 days past due', recent: average(recent.map((r: any) => Number(r.days1to30 || 0))), prior: average(prior.map((r: any) => Number(r.days1to30 || 0))), delta: average(recent.map((r: any) => Number(r.days1to30 || 0))) - average(prior.map((r: any) => Number(r.days1to30 || 0))) },
+              { bucket: '31-60 days past due', recent: average(recent.map((r: any) => Number(r.days31to60 || 0))), prior: average(prior.map((r: any) => Number(r.days31to60 || 0))), delta: average(recent.map((r: any) => Number(r.days31to60 || 0))) - average(prior.map((r: any) => Number(r.days31to60 || 0))) },
+              { bucket: '61-90 days past due', recent: average(recent.map((r: any) => Number(r.days61to90 || 0))), prior: average(prior.map((r: any) => Number(r.days61to90 || 0))), delta: average(recent.map((r: any) => Number(r.days61to90 || 0))) - average(prior.map((r: any) => Number(r.days61to90 || 0))) },
+              { bucket: '90+ days past due', recent: average(recent.map((r: any) => Number(r.days90plus || 0))), prior: average(prior.map((r: any) => Number(r.days90plus || 0))), delta: average(recent.map((r: any) => Number(r.days90plus || 0))) - average(prior.map((r: any) => Number(r.days90plus || 0))) },
             ],
           };
           findings.push({
@@ -2633,11 +2651,28 @@ export async function POST(request: NextRequest) {
       const custSeries = customerSnapshots || [];
       const custCadence = getSeriesCadence(custSeries, opsSnapshotFrequency);
       if (custSeries.length >= Math.max(custCadence.windowSize * 2, 6)) {
-        const latestDate = new Date(custSeries[custSeries.length - 1].snapshotDate).toISOString().slice(0, 10);
-        const latestRows = custSeries.filter((r: any) => new Date(r.snapshotDate).toISOString().slice(0, 10) === latestDate);
-        const totalRev = latestRows.reduce((sum: number, r: any) => sum + Number(r.revenue || 0), 0);
-        if (totalRev > 0) {
-          const ranked = [...latestRows].sort((a: any, b: any) => Number(b.revenue || 0) - Number(a.revenue || 0));
+        // A single snapshot day can hold one invoice; concentration needs a multi-period window.
+        const dateKeyOf = (r: any) => new Date(r.snapshotDate).toISOString().slice(0, 10);
+        const snapshotDates = Array.from(new Set(custSeries.map(dateKeyOf))).sort();
+        const latestTime = new Date(snapshotDates[snapshotDates.length - 1]).getTime();
+        const windowDates = new Set(
+          custCadence.frequency === 'daily'
+            ? snapshotDates.filter((d) => new Date(d).getTime() > latestTime - 30 * MS_IN_DAY)
+            : snapshotDates.slice(custCadence.frequency === 'weekly' ? -4 : -3)
+        );
+        const windowLabel =
+          custCadence.frequency === 'daily' ? 'last 30 days' : custCadence.frequency === 'weekly' ? 'last 4 weeks' : 'last 3 months';
+        const revenueByCustomer = new Map<string, number>();
+        for (const r of custSeries) {
+          if (!windowDates.has(dateKeyOf(r))) continue;
+          const name = String(r.customerName || 'Customer');
+          revenueByCustomer.set(name, (revenueByCustomer.get(name) || 0) + Number(r.revenue || 0));
+        }
+        const totalRev = Array.from(revenueByCustomer.values()).reduce((sum, value) => sum + value, 0);
+        if (totalRev > 0 && revenueByCustomer.size >= 4) {
+          const ranked = Array.from(revenueByCustomer, ([customerName, revenue]) => ({ customerName, revenue })).sort(
+            (a, b) => b.revenue - a.revenue
+          );
           const top = ranked.slice(0, 3);
           const topRev = top.reduce((sum: number, r: any) => sum + Number(r.revenue || 0), 0);
           const topShare = topRev / totalRev;
@@ -2646,7 +2681,7 @@ export async function POST(request: NextRequest) {
             const names = top.map((r: any) => String(r.customerName || 'Customer')).slice(0, 3);
             const evidence = {
               kind: 'revenue',
-              title: `Top customers (latest ${opsSnapshotFrequency})`,
+              title: `Top customers (${windowLabel})`,
               methodology: 'Revenue concentration on a small set of customers increases volatility and reduces pricing power.',
               columns: [
                 { key: 'name', label: 'Customer', align: 'left', format: 'text' },
@@ -2668,7 +2703,7 @@ export async function POST(request: NextRequest) {
                 title: 'Reduce customer concentration risk and smooth revenue',
                 type: 'Sales efficiency & pipeline',
                 objective: 'Risk',
-                summary: `Top customers represent ${Math.round(topShare * 100)}% of recent ${opsSnapshotFrequency} revenue (${names.join(', ')}).`,
+                summary: `Top 3 customers represent ${Math.round(topShare * 100)}% of customer revenue over the ${windowLabel} (${names.join(', ')}).`,
                 evidence,
                 why: [
                   `Top 1 customer share: ${Math.round(top1Share * 100)}%.`,

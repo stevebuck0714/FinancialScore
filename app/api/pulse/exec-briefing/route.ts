@@ -63,12 +63,15 @@ const MONTHLY_FINANCIAL_ROW_CAP = 60;
 const DAILY_FINANCIAL_ROW_CAP = 100;
 const CORE_SNAPSHOT_ROW_CAP = 150;
 const DETAIL_SNAPSHOT_ROW_CAP = 300;
+// Findings only refresh on a manual Performance Analytics run; older ones describe data the briefing no longer reflects.
+const PERFORMANCE_FINDING_MAX_AGE_DAYS = 14;
+const MIN_CUSTOMER_SALES_COVERAGE = 0.8;
 const PRIVATE_DAILY_CACHE_HEADERS = {
   'Cache-Control': 'private, max-age=300, stale-while-revalidate=1800',
 };
 // Bump when briefing interpretation changes without an underlying data change.
 // It invalidates persisted same-day briefings built under prior logic.
-const EXEC_BRIEFING_LOGIC_VERSION = 'business-day-financial-comparisons-v1';
+const EXEC_BRIEFING_LOGIC_VERSION = 'period-end-balances-fresh-findings-v2';
 const GENE_SOLUTIONS_COMPANY_ID = 'cmrc86g8l0001qhbkgcq6wrf9';
 
 let pulseCacheTablesPromise: Promise<void> | null = null;
@@ -1711,7 +1714,7 @@ export async function GET(request: NextRequest) {
       loans,
       expenseGoals,
       operationalGoals,
-      findings,
+      recentFindings,
       pulseAlerts,
     ] = await Promise.all([
       dfsMonthly ? Promise.resolve([]) : prisma.monthlyFinancial.findMany({ where: monthlyWhere, orderBy: { monthDate: 'asc' }, take: MONTHLY_FINANCIAL_ROW_CAP }),
@@ -1752,13 +1755,19 @@ export async function GET(request: NextRequest) {
           `SELECT "type", "metric", "severity", "confidence", "payload", "updatedAt"
            FROM "PerformanceFinding"
            WHERE "companyId" = $1
+             AND "updatedAt" >= CURRENT_TIMESTAMP - ($2::int * INTERVAL '1 day')
            ORDER BY "updatedAt" DESC
            LIMIT 50`,
-          companyId
+          companyId,
+          PERFORMANCE_FINDING_MAX_AGE_DAYS
         )
         .catch(() => []),
       Promise.resolve([]),
     ]);
+    // Concentration findings describe a multi-day customer window, which the Daily and Weekly tabs must not use.
+    const findings = (recentFindings || []).filter(
+      (finding: any) => !(period === 'daily' || period === 'weekly') || String(finding?.metric || '') !== 'Customer Concentration'
+    );
     const constructionOperations = moduleProfile.hasConstructionNativeModules
       ? buildConstructionBriefingFacts(companyId)
       : null;
@@ -1809,9 +1818,23 @@ export async function GET(request: NextRequest) {
             return Boolean(snapshot && !Number.isNaN(snapshot.getTime()) && snapshot <= completedDailySnapshotDate);
           })
         : rows;
-    const latestCashSnapshot = last(sortByDate(snapshotsThroughCompletedDailyFinancial(cashSnapshots)));
-    const latestArSnapshot = last(sortByDate(snapshotsThroughCompletedDailyFinancial(arSnapshots)));
-    const latestApSnapshot = last(sortByDate(snapshotsThroughCompletedDailyFinancial(apSnapshots)));
+    const lastCompleteMonthDates = monthDatesFromRows(completeMonthlyFinancials);
+    const lastCompleteMonthEndKey = lastCompleteMonthDates.length
+      ? utcMonthEnd(lastCompleteMonthDates[lastCompleteMonthDates.length - 1]).toISOString().slice(0, 10)
+      : '';
+    const balanceAsOfKey =
+      period === 'monthly' || period === 'quarterly' || period === 'annual' ? lastCompleteMonthEndKey : '';
+    const throughBalanceDate = (rows: any[]) =>
+      balanceAsOfKey
+        ? rows.filter((row) => {
+            const snapshot = row?.snapshotDate ? new Date(row.snapshotDate) : null;
+            return Boolean(snapshot && !Number.isNaN(snapshot.getTime()) && snapshot.toISOString().slice(0, 10) <= balanceAsOfKey);
+          })
+        : rows;
+    const balanceDailyFinancial = last(throughBalanceDate(sortedDailyFinancials));
+    const latestCashSnapshot = last(throughBalanceDate(sortByDate(snapshotsThroughCompletedDailyFinancial(cashSnapshots))));
+    const latestArSnapshot = last(throughBalanceDate(sortByDate(snapshotsThroughCompletedDailyFinancial(arSnapshots))));
+    const latestApSnapshot = last(throughBalanceDate(sortByDate(snapshotsThroughCompletedDailyFinancial(apSnapshots))));
     const opsAsOfDate =
       period === 'daily'
         ? latestSnapshotDateKey([
@@ -1823,10 +1846,6 @@ export async function GET(request: NextRequest) {
           ]) || dailyCapability.latestDailyOpsDate || ''
         : '';
     const weeklyAsOfDate = weeklyPair ? weeklyPair.current.end.toISOString().slice(0, 10) : '';
-    const lastCompleteMonthDates = monthDatesFromRows(completeMonthlyFinancials);
-    const lastCompleteMonthEndKey = lastCompleteMonthDates.length
-      ? utcMonthEnd(lastCompleteMonthDates[lastCompleteMonthDates.length - 1]).toISOString().slice(0, 10)
-      : '';
     const asOfDate =
       (period === 'weekly'
         ? weeklyAsOfDate || lastCompleteMonthEndKey || cacheDate
@@ -1844,10 +1863,10 @@ export async function GET(request: NextRequest) {
     const priorEbitda = asNumber(primaryFinancialComparison?.prior?.ebitda);
     const latestRevenue = asNumber(latestFinancial?.revenue);
     const latestEbitdaMargin = pct(ebitda(latestFinancial), latestRevenue);
-    const latestCash = asNumber(latestDailyFinancial?.cash || latestFinancial?.cash || latestCashSnapshot?.cashBalance);
-    const latestLoc = asNumber(latestDailyFinancial?.loc || latestFinancial?.loc);
-    const latestBalanceSheetAR = asNullableNumber(latestDailyFinancial?.ar ?? latestFinancial?.ar);
-    const latestBalanceSheetAP = asNullableNumber(latestDailyFinancial?.ap ?? latestFinancial?.ap);
+    const latestCash = asNumber(balanceDailyFinancial?.cash || latestFinancial?.cash || latestCashSnapshot?.cashBalance);
+    const latestLoc = asNumber(balanceDailyFinancial?.loc || latestFinancial?.loc);
+    const latestBalanceSheetAR = asNullableNumber(balanceDailyFinancial?.ar ?? latestFinancial?.ar);
+    const latestBalanceSheetAP = asNullableNumber(balanceDailyFinancial?.ap ?? latestFinancial?.ap);
     const latestARAgingRaw = agingSummary(latestArSnapshot, 'totalAR');
     const latestAPAgingRaw = agingSummary(latestApSnapshot, 'totalAP');
     const latestARAging = isQuickBooksCompany && !agingTotalReconcilesToBalanceSheet(latestARAgingRaw, latestBalanceSheetAR)
@@ -1908,6 +1927,10 @@ export async function GET(request: NextRequest) {
     const top3Revenue = topCustomers.slice(0, 3).reduce((sum, row) => sum + row.recentRevenue, 0);
     const top3Share = pct(top3Revenue, totalRecentCustomerRevenue);
     const top3ShareOfBooks = pct(top3Revenue, recentRevenue);
+    // Customer shares are only meaningful when synced customer sales cover most of book revenue.
+    const customerSalesCoverage = recentRevenue > MATERIAL_AMOUNT ? totalRecentCustomerRevenue / recentRevenue : null;
+    const customerSalesReliable =
+      recentRevenue <= 0 || (customerSalesCoverage != null && customerSalesCoverage >= MIN_CUSTOMER_SALES_COVERAGE);
     const topMarginWatch = productAgg
       .filter((row) => row.recentRevenue > MATERIAL_AMOUNT)
       .slice(0, 15)
@@ -1999,7 +2022,7 @@ export async function GET(request: NextRequest) {
             productRows: productSnapshotsForPeriod,
             customerRows: customerSnapshotsForPeriod,
             includeProducts: moduleProfile.genericSnapshots.products,
-            includeCustomers: moduleProfile.genericSnapshots.customers,
+            includeCustomers: moduleProfile.genericSnapshots.customers && customerSalesReliable,
           })
         : null;
 
@@ -2031,6 +2054,8 @@ export async function GET(request: NextRequest) {
         promptRules: moduleProfile.promptRules,
       },
       financials: {
+        ratioUnits:
+          'Every margin, Pct, share, and mix value outside benchmarks is a fraction (0.25 = 25%). Multiply by 100 before writing it as a percent, and use the same convention for current and prior values. Benchmark PCT values are already percents.',
         monthsLoaded: monthlyFinancials.length,
         completeMonthsLoaded: completeMonthlyFinancials.length,
         comparisons: financialComparisons,
@@ -2079,7 +2104,7 @@ export async function GET(request: NextRequest) {
         inventoryDataAvailable: moduleProfile.genericSnapshots.inventory && inventorySnapshots.length > 0,
       },
       covenants: { activeLoans: (loans as any[]).length, watchlist: covenantWatchlist },
-      customers: includeOperatingDetailInBriefing && moduleProfile.genericSnapshots.customers
+      customers: includeOperatingDetailInBriefing && moduleProfile.genericSnapshots.customers && customerSalesReliable
         ? {
             currentPeriod: primaryFinancialComparison?.currentPeriod || null,
             priorPeriod: primaryFinancialComparison?.priorPeriod || null,
@@ -2124,7 +2149,8 @@ export async function GET(request: NextRequest) {
         cashDataAvailable: cashSnapshots.length > 0,
         arAgingAvailable: arSnapshots.length > 0,
         apAgingAvailable: apSnapshots.length > 0,
-        customerSalesAvailable: includeOperatingDetailInBriefing && moduleProfile.genericSnapshots.customers && customerAgg.length > 0,
+        customerSalesAvailable: includeOperatingDetailInBriefing && moduleProfile.genericSnapshots.customers && customerAgg.length > 0 && customerSalesReliable,
+        customerSalesCoverageOfBooks: customerSalesCoverage,
         productServiceSalesAvailable: includeOperatingDetailInBriefing && moduleProfile.genericSnapshots.products && productAgg.length > 0,
         dailyOperationsAvailable: Boolean(dailyOperations),
         dailyOperationsNotableCount: dailyOperations?.notableExceptions?.length || 0,
