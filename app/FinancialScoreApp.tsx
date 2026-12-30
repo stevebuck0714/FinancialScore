@@ -11,6 +11,7 @@ import ValuationMarketComparison from './components/valuation/ValuationMarketCom
 import type { SbaNarrative, SbaSection } from '@/lib/qoe/sba-report';
 import { BUSINESS_VALUATION_SECTION } from '@/lib/business-valuation/access';
 import { isBusinessValuationEnabled } from '@/lib/business-valuation/engagement';
+import BusinessValuationLandingNav, { type BusinessValuationLandingTab } from './components/business-valuation/BusinessValuationLandingNav';
 import { useSectionTracking } from '@/lib/traffic/useSectionTracking';
 import {
   elementToWordSection,
@@ -74,8 +75,6 @@ const PERFORMANCE_ANALYSIS_TABS = [
 const VALUATION_TABS = [
   { id: 'sde', label: 'SDE ANALYSIS' },
   { id: 'valuation-reports', label: 'SDE REPORTS' },
-  { id: 'ebitda', label: 'EBITDA VALUATION' },
-  { id: 'dcf', label: 'DCF VALUATION' },
 ] as const;
 /** SDE Analysis pages grouped under the Financial Quality Analysis menu tab. */
 const VALUATION_FINANCIAL_QUALITY_TABS = [
@@ -1740,6 +1739,11 @@ function FinancialScorePage() {
   const [isFreshUpload, setIsFreshUpload] = useState<boolean>(false);
   const [loadedMonthlyData, setLoadedMonthlyData] = useState<MonthlyDataRow[]>([]);
   const [currentView, setCurrentView] = useState<'login' | 'admin' | 'consultant-dashboard' | 'siteadmin' | 'upload' | 'results' | 'kpis' | 'mda' | 'ai-analysis' | 'daily-alerts' | 'financial-forecast' | 'projections' | 'working-capital' | 'valuation-reports' | 'qoe-report' | 'sba-qoe-report' | 'quality-of-earnings' | 'business-valuation' | 'valuation' | 'cash-flow' | 'financial-statements' | 'trend-analysis' | 'profile' | 'goals' | 'fs-intro' | 'fs-score' | 'fs-insights' | 'ma-welcome' | 'ma-questionnaire' | 'ma-your-results' | 'ma-scores-summary' | 'ma-scoring-guide' | 'ma-charts' | 'custom-print' | 'dashboard' | 'covenants' | 'operations' | 'pa-overview' | 'pa-critical-issues' | 'pa-trend-explorer' | 'pa-anomaly-inbox' | 'pa-opportunity-workspace' | 'dataroom' | 'custom-reports' | 'my-accounts'>('login');
+  const [businessValuationLandingTab, setBusinessValuationLandingTab] = useState<BusinessValuationLandingTab>('earnings-cash-proof');
+  const isBusinessValuationEarningsCashProof =
+    currentView === 'business-valuation' && businessValuationLandingTab === 'earnings-cash-proof';
+  const isBusinessValuationEarningsCashProofReports =
+    currentView === 'business-valuation' && businessValuationLandingTab === 'earnings-cash-proof-reports';
   const [valuationBuilderSelections, setValuationBuilderSelections] = useState<Record<string, boolean>>({
     es_enterpriseValueRange: true,
     es_primaryValuationMethod: true,
@@ -13803,7 +13807,7 @@ function FinancialScorePage() {
         </div>
       `);
     }
-    const isSdeReport = currentView === 'valuation-reports';
+    const isSdeReport = currentView === 'valuation-reports' || isBusinessValuationEarningsCashProofReports;
     const mdaPending = isSdeReport && valuationMda?.companyId !== selectedCompanyId;
     const mdaNarrative = isSdeReport && !mdaPending ? valuationMda?.narrative ?? null : null;
     if (valuationBuilderSelections.hfs_mda && mdaNarrative) {
@@ -16038,13 +16042,15 @@ function FinancialScorePage() {
       <div style={{ background: 'white', borderRadius: '10px', padding: '12px', marginBottom: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)' }}>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', borderBottom: '2px solid #e2e8f0' }}>
           {sdeTabButton('recommendations', 'Executive Summary')}
+          {isBusinessValuationEarningsCashProof && sdeTabButton('engagement-tracker', 'Engagement Tracker')}
           {sdeTabButton('ebitda-adjustments', 'Recasted EBITDA')}
           {sdeTabButton('income-statement', 'Income Statement')}
-          {sdeTabButton('market-comparison', 'Market Comparison')}
+          {!isBusinessValuationEarningsCashProof && sdeTabButton('market-comparison', 'Market Comparison')}
           <ValuationTabMenu label="Financial Quality Analysis" items={VALUATION_FINANCIAL_QUALITY_TABS} activeId={activeQualityTab} onSelect={openSdeTab} />
           <button type="button" onClick={() => setValuationMethodTab('business-overview')} style={tabStyle(valuationMethodTab === 'business-overview')}>
-            Business Overview / Market Position
+            {isBusinessValuationEarningsCashProof ? 'Business Overview' : 'Business Overview / Market Position'}
           </button>
+          {isBusinessValuationEarningsCashProof && sdeTabButton('cash-proof', 'Cash Proof')}
           {isValuationBankStatementsTabEnabled && sdeTabButton(VALUATION_BANK_STATEMENTS_TAB, 'Bank Statements')}
         </div>
       </div>
@@ -16478,7 +16484,12 @@ function FinancialScorePage() {
               )}
               {hasCompanySectionAccess(BUSINESS_VALUATION_SECTION) && isBusinessValuationEnabledByAdmin && (
                 <h3
-                  onClick={() => handleNavigation('business-valuation')}
+                  onClick={() => {
+                    setBusinessValuationLandingTab('earnings-cash-proof');
+                    setValuationMethodTab('sde');
+                    setSdeModuleTab('recommendations');
+                    handleNavigation('business-valuation');
+                  }}
                   style={{
                     fontSize: '14px',
                     fontWeight: '700',
@@ -23257,8 +23268,25 @@ function FinancialScorePage() {
       )}
 
       {currentView === 'business-valuation' && selectedCompanyId && hasCompanySectionAccess(BUSINESS_VALUATION_SECTION) && isBusinessValuationEnabledByAdmin && (
-        <div style={{ maxWidth: '1600px', margin: '0 auto', padding: '16px 24px 24px' }}>
-          <BusinessValuationWorkspace key={selectedCompanyId} companyId={selectedCompanyId} />
+        <div style={{ maxWidth: '1600px', margin: '0 auto', padding: isBusinessValuationEarningsCashProof || isBusinessValuationEarningsCashProofReports ? '16px 24px 0' : '16px 24px 24px' }}>
+          <BusinessValuationLandingNav
+            activeTab={businessValuationLandingTab}
+            compact={isBusinessValuationEarningsCashProof || isBusinessValuationEarningsCashProofReports}
+            onSelect={(tab) => {
+              setBusinessValuationLandingTab(tab);
+              if (tab === 'earnings-cash-proof') {
+                setValuationMethodTab('sde');
+                setSdeModuleTab('recommendations');
+              }
+            }}
+          />
+          {(businessValuationLandingTab === 'valuation' || businessValuationLandingTab === 'valuation-reports') && (
+            <BusinessValuationWorkspace
+              key={`${selectedCompanyId}:${businessValuationLandingTab}`}
+              companyId={selectedCompanyId}
+              initialTab={businessValuationLandingTab === 'valuation-reports' ? 'report' : 'engagement'}
+            />
+          )}
         </div>
       )}
 
@@ -23331,7 +23359,7 @@ function FinancialScorePage() {
         <OpportunityWorkspace companyId={selectedCompanyId} />
       )}
 
-      {currentView === 'valuation-reports' && selectedCompanyId && (
+      {(currentView === 'valuation-reports' || isBusinessValuationEarningsCashProofReports) && selectedCompanyId && (
         <div style={{ maxWidth: '1600px', margin: '0 auto', padding: '24px 20px 36px 20px' }}>
           <div style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: '14px', overflow: 'hidden' }}>
             <div style={{ padding: '26px 28px', background: 'linear-gradient(135deg, #0f4c81 0%, #1f70c1 55%, #63a8e8 100%)' }}>
@@ -24161,10 +24189,10 @@ function FinancialScorePage() {
       )}
 
       {/* Valuation View - No Data Available */}
-      {currentView === 'valuation' && selectedCompanyId && monthly.length === 0 && valuationMethodTab === 'sde' && (
+      {(currentView === 'valuation' || isBusinessValuationEarningsCashProof) && selectedCompanyId && monthly.length === 0 && valuationMethodTab === 'sde' && (
         <div style={{ ...VALUATION_PAGE_CONTAINER_STYLE.wide, paddingBottom: 0 }}>{renderValuationSdeTabRow()}</div>
       )}
-      {(currentView === 'valuation' || currentView === 'quality-of-earnings') && selectedCompanyId && monthly.length === 0 && valuationMethodTab !== 'business-overview' && (
+      {(currentView === 'valuation' || currentView === 'quality-of-earnings' || isBusinessValuationEarningsCashProof) && selectedCompanyId && monthly.length === 0 && valuationMethodTab !== 'business-overview' && (
         <div style={{ maxWidth: '900px', margin: '0 auto', padding: '24px 20px' }}>
           <div style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '24px', color: '#334155', textAlign: 'center' }}>
             <div style={{ fontSize: '18px', fontWeight: 600, color: '#1e293b', marginBottom: '8px' }}>
@@ -24184,15 +24212,15 @@ function FinancialScorePage() {
       )}
 
       {/* Valuation View */}
-      {(currentView === 'valuation' || currentView === 'quality-of-earnings') && selectedCompanyId && (monthly.length > 0 || valuationMethodTab === 'business-overview') && (
+      {(currentView === 'valuation' || currentView === 'quality-of-earnings' || isBusinessValuationEarningsCashProof) && selectedCompanyId && (monthly.length > 0 || valuationMethodTab === 'business-overview') && (
         <div
           style={
-            valuationMethodTab === 'sde' || (currentView === 'valuation' && valuationMethodTab === 'business-overview')
+            valuationMethodTab === 'sde' || ((currentView === 'valuation' || isBusinessValuationEarningsCashProof) && valuationMethodTab === 'business-overview')
               ? VALUATION_PAGE_CONTAINER_STYLE.wide
               : VALUATION_PAGE_CONTAINER_STYLE.standard
           }
         >
-          {currentView === 'valuation' && (valuationMethodTab === 'sde' || valuationMethodTab === 'business-overview') ? (
+          {(currentView === 'valuation' || isBusinessValuationEarningsCashProof) && (valuationMethodTab === 'sde' || valuationMethodTab === 'business-overview') ? (
             renderValuationSdeTabRow()
           ) : !(currentView === 'quality-of-earnings' && valuationMethodTab === 'sde') && (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
@@ -26159,7 +26187,7 @@ function FinancialScorePage() {
                 {sdeModuleTab === 'credit-card-review' && (
                   <CreditCardReviewWorkspace key={selectedCompanyId || 'none'} companyId={selectedCompanyId || null} />
                 )}
-                {sdeModuleTab === VALUATION_BANK_STATEMENTS_TAB && currentView === 'valuation' && isValuationBankStatementsTabEnabled && (
+                {sdeModuleTab === VALUATION_BANK_STATEMENTS_TAB && (currentView === 'valuation' || isBusinessValuationEarningsCashProof) && isValuationBankStatementsTabEnabled && (
                   <ValuationBankStatementsWorkspace key={selectedCompanyId || 'none'} companyId={selectedCompanyId || null} />
                 )}
                 {sdeModuleTab === 'market-comparison' && currentView === 'valuation' && (

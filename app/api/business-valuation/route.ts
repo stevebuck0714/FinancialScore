@@ -314,7 +314,6 @@ export async function POST(request: NextRequest) {
       ]);
     } else if (action === 'create-snapshot') {
       if (!engagement.valuationDate) return NextResponse.json({ error: 'Set the valuation date before freezing data' }, { status: 400 });
-      if (!engagement.independenceConfirmedAt) return NextResponse.json({ error: 'Confirm independence before freezing data' }, { status: 400 });
       const valuationDate = engagement.valuationDate.toISOString().slice(0, 10);
       const result = await buildValuationSnapshot({ companyId, valuationDate, request });
       if ('error' in result) return NextResponse.json({ error: result.error }, { status: 400 });

@@ -74,7 +74,6 @@ export function certificationStatements(input: { siteVisitDate: string | null; r
 
 export function reportReadiness(input: {
   hasSnapshot: boolean;
-  independenceConfirmed: boolean;
   appraiserName: string | null;
   reviewerName: string | null;
   lenderName: string | null;
@@ -85,7 +84,6 @@ export function reportReadiness(input: {
   diligence: Diligence;
 }) {
   const items: string[] = [];
-  if (!input.independenceConfirmed) items.push('Independence is not confirmed on the Engagement tab.');
   if (!input.hasSnapshot) items.push('No data is frozen on the Data Snapshot tab.');
   if (!input.appraiserName) items.push('No appraiser is assigned, so the report has no signer.');
   if (!input.reviewerName) items.push('No reviewer is assigned.');

@@ -1,13 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { formatEstDateLabel, formatEstDateTime } from '@/lib/time/eastern';
 import { formatMonthKey } from '@/lib/business-valuation/fiscal-years';
-import {
-  ENGAGEMENT_STATUS_LABELS,
-  INDEPENDENCE_FIELDS,
-  INDEPENDENCE_STATEMENTS,
-} from '@/lib/business-valuation/engagement';
+import ValuationTabMenu from '@/app/components/valuation/ValuationTabMenu';
+import { ENGAGEMENT_STATUS_LABELS } from '@/lib/business-valuation/engagement';
 import { FISCAL_YEAR_END_MONTHS } from '@/lib/company/fiscal-year-end';
 import { CARD, button, cardSubtitle, cardTitle, fieldLabel, formColumns, formRow, formRowLabel, groupTitle, input, money, td, th } from './styles';
 import TabActions, { TabActionsSlot } from './TabActions';
@@ -23,7 +20,7 @@ import DebtServiceTab from './DebtServiceTab';
 import ReconciliationTab from './ReconciliationTab';
 import ReportTab from './ReportTab';
 
-type Props = { companyId: string };
+type Props = { companyId: string; initialTab?: 'engagement' | 'report' };
 type Tab =
   | 'engagement'
   | 'snapshot'
@@ -196,8 +193,11 @@ const dateOnly = (value: string | null | undefined) => (value ? value.slice(0, 1
 const optionLabel = (options: Array<{ value: string; label: string }> | undefined, value: string | null) =>
   options?.find((option) => option.value === value)?.label || value || '—';
 
-export default function BusinessValuationWorkspace({ companyId }: Props) {
-  const [tab, setTab] = useState<Tab>('engagement');
+export default function BusinessValuationWorkspace({
+  companyId,
+  initialTab = 'engagement',
+}: Props) {
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
@@ -310,42 +310,27 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
   };
 
   const snapshot = data?.latestSnapshot?.data || null;
-  const confirmBlocker = !engagement || locked || engagement.independenceConfirmedAt
-    ? null
-    : !INDEPENDENCE_FIELDS.every((field) => Boolean(value(field)))
-      ? 'Check all four statements.'
-      : !String(value('priorServicesNote') || '').trim()
-        ? 'Describe prior Corelytics services, or enter "None".'
-        : null;
-  const confirmIndependence = async () => {
-    if (hasPending) {
-      if (!(await run('independence', { action: 'update-engagement', ...pending }))) return;
-      setPending({});
-    }
-    await run('independence', { action: 'confirm-independence' });
-  };
   const snapshotBlocker = !engagement
     ? 'Create an engagement first.'
     : !engagement.valuationDate
       ? 'Enter the Valuation date at the top of Scope of the engagement on the Engagement tab, then select Save.'
-      : !engagement.independenceConfirmedAt
-        ? 'Confirm independence on the Engagement tab.'
-        : null;
+      : null;
 
   const tabs: Array<{ id: Tab; label: string }> = [
-    { id: 'engagement', label: 'ENGAGEMENT' },
-    { id: 'snapshot', label: 'DATA SNAPSHOT' },
-    { id: 'earnings-base', label: 'EARNINGS BASE' },
-    { id: 'market-approach', label: 'MARKET APPROACH' },
-    { id: 'income-approach', label: 'INCOME APPROACH' },
-    { id: 'asset-approach', label: 'ASSET APPROACH' },
-    { id: 'deal-terms', label: 'DEAL TERMS' },
-    { id: 'diligence', label: 'DILIGENCE' },
-    { id: 'outlook', label: 'OUTLOOK' },
-    { id: 'benchmarking', label: 'BENCHMARKING' },
-    { id: 'debt-service', label: 'DEBT SERVICE' },
-    { id: 'reconciliation', label: 'RECONCILIATION' },
-    { id: 'report', label: 'REPORT' },
+    { id: 'engagement', label: 'Engagement' },
+    { id: 'snapshot', label: 'Data Snapshot' },
+    { id: 'earnings-base', label: 'Earnings Base' },
+    { id: 'deal-terms', label: 'Deal Terms' },
+    { id: 'diligence', label: 'Diligence' },
+    { id: 'outlook', label: 'Outlook' },
+    { id: 'benchmarking', label: 'Benchmarking' },
+    { id: 'debt-service', label: 'Debt Service' },
+    { id: 'reconciliation', label: 'Reconciliation' },
+  ];
+  const valuationMethodTabs: Array<{ id: Tab; label: string }> = [
+    { id: 'market-approach', label: 'Market Approach' },
+    { id: 'income-approach', label: 'Income Approach' },
+    { id: 'asset-approach', label: 'Asset Approach' },
   ];
 
   const row = (label: string, control: ReactNode) => (
@@ -393,29 +378,40 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
 
   const nav = (
     <nav aria-label="Business Valuation" style={{ borderBottom: '1px solid #cbd5e1', marginBottom: '10px' }}>
-      <div style={{ display: 'flex', alignItems: 'flex-end', gap: '4px', overflowX: 'auto', whiteSpace: 'nowrap' }}>
+      <div style={{ display: 'flex', alignItems: 'flex-end', gap: '4px', overflow: 'visible', flexWrap: 'wrap' }}>
         {tabs.map((item) => {
           const active = tab === item.id;
           return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id)}
-              style={{
-                padding: '7px 12px',
-                border: 0,
-                borderBottom: active ? '3px solid #1F70C1' : '3px solid transparent',
-                marginBottom: '-1px',
-                background: active ? '#eff6ff' : 'transparent',
-                color: active ? '#1F70C1' : '#475569',
-                fontSize: '15px',
-                textTransform: 'uppercase',
-                fontWeight: '700',
-                cursor: 'pointer',
-              }}
-            >
-              {item.label}
-            </button>
+            <Fragment key={item.id}>
+              {item.id === 'deal-terms' && (
+                <ValuationTabMenu
+                  label="Valuation Methods"
+                  items={valuationMethodTabs}
+                  activeId={valuationMethodTabs.some((method) => method.id === tab) ? tab : null}
+                  onSelect={setTab}
+                  buttonStyle={{ padding: '7px 12px', marginBottom: '-1px', fontSize: '12px', textTransform: 'none' }}
+                />
+              )}
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                style={{
+                  padding: '7px 12px',
+                  border: 0,
+                  borderBottom: active ? '3px solid #1F70C1' : '3px solid transparent',
+                  marginBottom: '-1px',
+                  background: active ? '#eff6ff' : 'transparent',
+                  color: active ? '#1F70C1' : '#475569',
+                  fontSize: '12px',
+                  textTransform: 'none',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                }}
+              >
+                {item.label}
+              </button>
+            </Fragment>
           );
         })}
       </div>
@@ -583,53 +579,6 @@ export default function BusinessValuationWorkspace({ companyId }: Props) {
             </div>
             <div style={{ fontSize: '12px', color: '#64748b', marginTop: '6px' }}>
               Lenders are managed in the QoE Engagement Tracker. The reviewer must be a different person from the appraiser.
-            </div>
-          </div>
-
-          <div style={CARD}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px' }}>
-              <div>
-                <div style={cardTitle}>Independence</div>
-                <div style={cardSubtitle}>Required before data can be frozen. Changing any statement clears the confirmation.</div>
-              </div>
-              <div style={{ marginLeft: 'auto', fontSize: '14px', color: engagement.independenceConfirmedAt ? '#166534' : '#b45309', fontWeight: 600 }}>
-                {engagement.independenceConfirmedAt ? `Confirmed ${formatEstDateTime(engagement.independenceConfirmedAt)}` : 'Not confirmed'}
-              </div>
-            </div>
-            <div style={{ display: 'grid', gap: '4px' }}>
-              {INDEPENDENCE_FIELDS.map((field) => (
-                <label key={field} style={{ display: 'flex', gap: '8px', alignItems: 'flex-start', fontSize: '14px', color: '#1e293b', cursor: locked ? 'not-allowed' : 'pointer' }}>
-                  <input type="checkbox" disabled={locked} checked={Boolean(value(field))} onChange={(event) => edit(field, event.target.checked)} />
-                  {INDEPENDENCE_STATEMENTS[field]}
-                </label>
-              ))}
-              <label style={fieldLabel}>
-                Prior or current Corelytics services for this company (for example, Quality of Earnings report, Nov 2026)
-                <textarea
-                  rows={2}
-                  disabled={locked}
-                  placeholder="Required. Type the services, or None."
-                  value={String(value('priorServicesNote') ?? '')}
-                  onChange={(event) => edit('priorServicesNote', event.target.value)}
-                  style={{ ...input, height: 'auto', marginTop: '3px', resize: 'vertical' }}
-                />
-              </label>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '10px', marginTop: '10px' }}>
-              {confirmBlocker && <span style={{ fontSize: '12px', fontWeight: 600, color: '#b45309' }}>{confirmBlocker}</span>}
-              <button
-                type="button"
-                disabled={locked || Boolean(confirmBlocker) || Boolean(saving) || Boolean(engagement.independenceConfirmedAt)}
-                onClick={() => void confirmIndependence()}
-                style={{
-                  ...button,
-                  background: engagement.independenceConfirmedAt ? '#16a34a' : button.background,
-                  opacity: locked || confirmBlocker ? 0.55 : 1,
-                  cursor: locked || confirmBlocker || engagement.independenceConfirmedAt ? 'default' : 'pointer',
-                }}
-              >
-                {saving === 'independence' ? 'Confirming…' : engagement.independenceConfirmedAt ? 'Independence confirmed' : 'Confirm independence'}
-              </button>
             </div>
           </div>
 

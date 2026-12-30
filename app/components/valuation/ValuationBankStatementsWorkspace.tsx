@@ -1,10 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { formatEstDateTime } from '@/lib/time/eastern';
 import { BANK_STATEMENT_SOURCE_LABELS } from '@/lib/bank-statements/providers';
 import type { BankStatementsState } from '@/lib/bank-statements/service';
-import BankConnectCard from '../bank-statements/BankConnectCard';
 import BankStatementUploader from '../bank-statements/BankStatementUploader';
 import { useBankConnect } from '../bank-statements/useBankConnect';
 import { useCreditCardImport } from '../bank-statements/useCreditCardImport';
@@ -46,7 +45,68 @@ async function getJson<T extends { error?: string }>(url: string, fallback: stri
 
 const sectionTitle = { fontSize: '16px', fontWeight: 600, color: '#1e293b', margin: '4px 0 8px' } as const;
 const cardTitle = { fontSize: '14px', fontWeight: 600, color: '#1e293b' } as const;
-const cardNote = { fontSize: '11px', color: '#64748b', marginTop: '2px', marginBottom: '10px' } as const;
+
+type SourceStatus = { tone: 'info' | 'success' | 'error'; message: string } | null;
+
+const STATUS_COLORS = { info: '#475569', success: '#047857', error: '#b91c1c' } as const;
+
+function StatementSourceCard({
+  title,
+  folderName,
+  plaidAvailable,
+  dataRoomReady,
+  canUpload,
+  busy,
+  status,
+  onConnect,
+  uploader,
+}: {
+  title: string;
+  folderName: string;
+  plaidAvailable: boolean;
+  dataRoomReady: boolean;
+  canUpload: boolean;
+  busy: boolean;
+  status: SourceStatus;
+  onConnect: () => void;
+  uploader: ReactNode;
+}) {
+  const [showUpload, setShowUpload] = useState(false);
+  const canAct = dataRoomReady && canUpload;
+  const blocker = !dataRoomReady
+    ? 'Enable the Data Room for this company first.'
+    : !canUpload
+      ? `You do not have upload access to the ${folderName} folder.`
+      : !plaidAvailable
+        ? 'Plaid is not set up in this environment. Upload statements instead.'
+        : null;
+  return (
+    <div style={cardStyle}>
+      <div style={cardTitle}>{title}</div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '10px' }}>
+        <button
+          type="button"
+          style={{ ...buttonStyle('primary', !canAct || !plaidAvailable || busy), whiteSpace: 'nowrap' }}
+          disabled={!canAct || !plaidAvailable || busy}
+          onClick={onConnect}
+        >
+          {busy ? 'Connecting…' : 'Connect with Plaid'}
+        </button>
+        <button
+          type="button"
+          style={{ ...buttonStyle('secondary', !canAct), whiteSpace: 'nowrap' }}
+          disabled={!canAct}
+          onClick={() => setShowUpload((visible) => !visible)}
+        >
+          {showUpload ? 'Close Upload' : 'Upload Additional Statements'}
+        </button>
+      </div>
+      {status && <div style={{ marginTop: '10px', fontSize: '12px', color: STATUS_COLORS[status.tone] }}>{status.message}</div>}
+      {blocker && <div style={{ marginTop: '10px', fontSize: '12px', color: '#b45309' }}>{blocker}</div>}
+      {showUpload && canAct && <div style={{ marginTop: '10px' }}>{uploader}</div>}
+    </div>
+  );
+}
 
 /**
  * Valuation Bank Statements tab: loads bank and company credit-card statements into the Data Room.
@@ -114,28 +174,74 @@ export default function ValuationBankStatementsWorkspace({ companyId }: { compan
   if (loading) return <div style={cardStyle}>Loading statements…</div>;
 
   const privateStorage = Boolean(bankData?.privateStorage);
+  const plaidAvailable = Boolean(bankData?.providers.some((p) => p.id === 'plaid' && p.available));
+  const cardStatus: SourceStatus = card.error
+    ? { tone: 'error', message: card.error }
+    : card.message
+      ? { tone: card.busy ? 'info' : 'success', message: card.message }
+      : null;
 
   return (
     <div>
       <div style={cardStyle}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
-          <div>
-            <h2 style={{ fontSize: '20px', fontWeight: 600, color: '#1e293b', margin: 0 }}>Bank Statements</h2>
-            <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px', maxWidth: 760 }}>
-              Load the company&apos;s bank statements and company credit card statements. Bank statements are saved to the Data Room Bank
-              Statements folder and credit card statements to the Credit Card Statements folder.
-            </div>
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+            <h2 style={{ fontSize: '20px', fontWeight: 600, color: '#1e293b', margin: 0 }}>Import Statements</h2>
+            <button
+              style={buttonStyle()}
+              onClick={() => {
+                void loadBank();
+                void loadCards();
+              }}
+            >
+              Refresh
+            </button>
           </div>
-          <button
-            style={buttonStyle()}
-            onClick={() => {
-              void loadBank();
-              void loadCards();
-            }}
-          >
-            Refresh
-          </button>
+          <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px', whiteSpace: 'nowrap' }}>
+            Connect through Plaid to retrieve available statement history, or upload additional files for months Plaid does not cover.
+            We do not see or store bank credentials. Files are saved to the matching Data Room statements folder.
+          </div>
         </div>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '12px', marginBottom: '12px' }}>
+        {!bankData ? (
+          <div style={{ ...cardStyle, color: '#b91c1c' }}>{bankError || 'Bank statements are unavailable.'}</div>
+        ) : (
+          <StatementSourceCard
+            title="Bank Statements"
+            folderName="Bank Statements"
+            plaidAvailable={plaidAvailable}
+            dataRoomReady={bankData.dataRoomReady}
+            canUpload={bankData.canUpload}
+            busy={Boolean(bank.busyProvider)}
+            status={bank.status}
+            onConnect={() => void bank.connect('plaid')}
+            uploader={<BankStatementUploader companyId={companyId} privateStorage={privateStorage} onUploaded={() => void loadBank()} />}
+          />
+        )}
+        {!cardData ? (
+          <div style={{ ...cardStyle, color: '#b91c1c' }}>{cardError || 'Credit card statements are unavailable.'}</div>
+        ) : (
+          <StatementSourceCard
+            title="Credit Card Statements"
+            folderName="Credit Card Statements"
+            plaidAvailable={plaidAvailable}
+            dataRoomReady={cardData.dataRoomReady}
+            canUpload={cardData.canImport}
+            busy={card.busy}
+            status={cardStatus}
+            onConnect={() => void card.connect()}
+            uploader={
+              <BankStatementUploader
+                companyId={companyId}
+                privateStorage={privateStorage}
+                folder="credit-card"
+                onUploaded={() => void loadCards()}
+              />
+            }
+          />
+        )}
       </div>
 
       <div style={sectionTitle}>Bank Statements</div>
@@ -144,24 +250,6 @@ export default function ValuationBankStatementsWorkspace({ companyId }: { compan
       ) : (
         <>
           {bankError && <div style={{ ...cardStyle, color: '#b91c1c' }}>{bankError}</div>}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '12px' }}>
-            <BankConnectCard providers={bankData.providers} dataRoomReady={bankData.dataRoomReady} canUpload={bankData.canUpload} bank={bank} />
-            <div style={cardStyle}>
-              <div style={cardTitle}>Upload Statements</div>
-              <div style={cardNote}>
-                For older months and banks the connectors do not reach. Upload statement PDFs, or the bank&apos;s CSV / Excel transaction
-                export when PDFs are not available.
-              </div>
-              {!bankData.dataRoomReady ? (
-                <div style={{ fontSize: '12px', color: '#b45309' }}>Enable the Data Room for this company before uploading statements.</div>
-              ) : !bankData.canUpload ? (
-                <div style={{ fontSize: '12px', color: '#64748b' }}>You do not have upload access to the Bank Statements folder.</div>
-              ) : (
-                <BankStatementUploader companyId={companyId} privateStorage={privateStorage} onUploaded={() => void loadBank()} />
-              )}
-            </div>
-          </div>
-
           <div style={cardStyle}>
             <div style={cardTitle}>Statements</div>
             <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
@@ -218,41 +306,6 @@ export default function ValuationBankStatementsWorkspace({ companyId }: { compan
       ) : (
         <>
           {cardError && <div style={{ ...cardStyle, color: '#b91c1c' }}>{cardError}</div>}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '12px' }}>
-            <div style={cardStyle}>
-              <div style={cardTitle}>Import Company Credit Cards</div>
-              <div style={cardNote}>
-                Pull up to 24 months of posted company-card activity once through Plaid. Ask the client to select business credit cards
-                only. The transaction file is saved to the Credit Card Statements folder and the Plaid connection is removed.
-              </div>
-              <button
-                style={buttonStyle('primary', !cardData.dataRoomReady || !cardData.canImport || card.busy)}
-                disabled={!cardData.dataRoomReady || !cardData.canImport || card.busy}
-                onClick={() => void card.connect()}
-              >
-                {card.busy ? 'Importing…' : 'Import with Plaid'}
-              </button>
-              {card.message && <div style={{ color: '#047857', marginTop: 10, fontSize: 12 }}>{card.message}</div>}
-              {card.error && <div style={{ color: '#b91c1c', marginTop: 10, fontSize: 12 }}>{card.error}</div>}
-              {!cardData.dataRoomReady ? (
-                <div style={{ color: '#b45309', marginTop: 8, fontSize: 12 }}>Enable the Data Room before importing card activity.</div>
-              ) : !cardData.canImport ? (
-                <div style={{ color: '#b45309', marginTop: 8, fontSize: 12 }}>You do not have upload access to the Credit Card Statements folder.</div>
-              ) : null}
-            </div>
-            <div style={cardStyle}>
-              <div style={cardTitle}>Upload Statements</div>
-              <div style={cardNote}>Upload original card statement PDFs from the card issuer.</div>
-              {!cardData.dataRoomReady ? (
-                <div style={{ fontSize: '12px', color: '#b45309' }}>Enable the Data Room for this company before uploading statements.</div>
-              ) : !cardData.canImport ? (
-                <div style={{ fontSize: '12px', color: '#64748b' }}>You do not have upload access to the Credit Card Statements folder.</div>
-              ) : (
-                <BankStatementUploader companyId={companyId} privateStorage={privateStorage} folder="credit-card" onUploaded={() => void loadCards()} />
-              )}
-            </div>
-          </div>
-
           <div style={cardStyle}>
             <div style={cardTitle}>Statements</div>
             <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>

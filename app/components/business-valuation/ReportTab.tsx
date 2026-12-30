@@ -19,7 +19,6 @@ import { completeFiscalYears, EARNINGS_SOURCES, normalizeEarningsBase } from '@/
 import { QOE_BUCKETS, normalizeIncomeApproach } from '@/lib/business-valuation/income-approach';
 import { normalizeAssetApproach } from '@/lib/business-valuation/asset-approach';
 import { adjustedPrice, comparableMultiple, normalizeMarketApproach } from '@/lib/business-valuation/market-approach';
-import { INDEPENDENCE_FIELDS, INDEPENDENCE_STATEMENTS } from '@/lib/business-valuation/engagement';
 import { formatMonthKey } from '@/lib/business-valuation/fiscal-years';
 import {
   ASSUMPTIONS_AND_LIMITING_CONDITIONS,
@@ -151,7 +150,6 @@ export default function ReportTab({ engagement, snapshot, companyName, companyPr
   const benchmarks = computeBenchmarks(snapshot, benchmarkContext?.industryTable || null);
   const readiness = reportReadiness({
     hasSnapshot: Boolean(snapshot),
-    independenceConfirmed: Boolean(engagement.independenceConfirmedAt),
     appraiserName: engagement.appraiserName,
     reviewerName: engagement.reviewerName,
     lenderName: engagement.lenderName,
@@ -352,9 +350,6 @@ export default function ReportTab({ engagement, snapshot, companyName, companyPr
             {diligence.siteVisitDate ? ` visited the business on ${longDate(diligence.siteVisitDate)},` : ''} reviewed economic and industry conditions, compared the Company
             with industry benchmarks, and tested whether the earnings support debt service on the purchase.
           </P>
-          <H2>Independence</H2>
-          {INDEPENDENCE_FIELDS.filter((field) => engagement[field]).map((field) => <P key={field}>• {INDEPENDENCE_STATEMENTS[field]}</P>)}
-          <P>Prior or current {REPORT_FIRM} services for this company: {engagement.priorServicesNote || 'None'}.</P>
           <H2>Definitions</H2>
           {DEFINITIONS.filter((item) => !item.when || item.when(engagement)).map((item) => (
             <P key={item.term}><strong>{item.term}.</strong> {item.definition}</P>

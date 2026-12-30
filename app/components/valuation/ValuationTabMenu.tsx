@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 
 type MenuItem<T extends string> = { id: T; label: string };
 
@@ -10,11 +10,13 @@ export default function ValuationTabMenu<T extends string>({
   items,
   activeId,
   onSelect,
+  buttonStyle,
 }: {
   label: string;
   items: ReadonlyArray<MenuItem<T>>;
   activeId: T | null;
   onSelect: (id: T) => void;
+  buttonStyle?: CSSProperties;
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -52,6 +54,7 @@ export default function ValuationTabMenu<T extends string>({
           cursor: 'pointer',
           background: 'none',
           color: activeItem ? '#2751d0' : '#64748b',
+          ...buttonStyle,
         }}
       >
         {activeItem ? `${label}: ${activeItem.label}` : label} ▾
