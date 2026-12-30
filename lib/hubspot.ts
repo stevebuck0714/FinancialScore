@@ -1,6 +1,10 @@
 export const HUBSPOT_SOURCE_CODE = 'HUBSPOT_STANDARD';
 export const HUBSPOT_API_BASE_URL = 'https://api.hubapi.com';
 
+const HUBSPOT_REQUEST_INTERVAL_MS = 250;
+const HUBSPOT_MAX_RATE_LIMIT_RETRIES = 4;
+let hubSpotRequestQueue: Promise<void> = Promise.resolve();
+
 type HubSpotPage<T> = {
   results?: T[];
   paging?: { next?: { after?: string } };
@@ -26,6 +30,47 @@ export function assertHubSpotToken(token: string | null | undefined): asserts to
   }
 }
 
+function sleep(ms: number) {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms));
+}
+
+function rateLimitDelayMs(response: Response, retryAttempt: number): number {
+  const retryAfter = Number(response.headers.get('retry-after'));
+  if (Number.isFinite(retryAfter) && retryAfter > 0) return Math.ceil(retryAfter * 1_000);
+
+  const intervalMs = Number(response.headers.get('x-hubspot-ratelimit-interval-milliseconds'));
+  if (Number.isFinite(intervalMs) && intervalMs > 0) return intervalMs;
+
+  return Math.min(8_000, 1_000 * (2 ** retryAttempt));
+}
+
+async function fetchHubSpot(url: URL, init: RequestInit): Promise<Response> {
+  for (let attempt = 0; attempt <= HUBSPOT_MAX_RATE_LIMIT_RETRIES; attempt += 1) {
+    let releaseQueue: () => void = () => {};
+    const previousRequest = hubSpotRequestQueue;
+    hubSpotRequestQueue = new Promise<void>((resolve) => {
+      releaseQueue = resolve;
+    });
+    await previousRequest;
+
+    try {
+      const response = await fetch(url, init);
+      if (response.status !== 429 || attempt === HUBSPOT_MAX_RATE_LIMIT_RETRIES) return response;
+
+      // Consume the rejected response before retrying so its connection can be reused.
+      await response.arrayBuffer();
+      await sleep(rateLimitDelayMs(response, attempt));
+    } finally {
+      // Spread requests across every HubSpot call in this server process, including
+      // the four object streams started at the beginning of a full CRM sync.
+      await sleep(HUBSPOT_REQUEST_INTERVAL_MS);
+      releaseQueue();
+    }
+  }
+
+  throw new Error('HubSpot API rate-limit retry loop ended unexpectedly.');
+}
+
 export async function fetchHubSpotPage<T>(
   token: string,
   path: string,
@@ -39,7 +84,7 @@ export async function fetchHubSpotPage<T>(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20_000);
   try {
-    const response = await fetch(url, {
+    const response = await fetchHubSpot(url, {
       headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
       signal: controller.signal,
       cache: 'no-store',
@@ -95,7 +140,7 @@ export async function searchHubSpotObjectsInRange<T>(
     const timeout = setTimeout(() => controller.abort(), 20_000);
     let payload: HubSpotPage<T>;
     try {
-      const response = await fetch(new URL(`/crm/v3/objects/${objectType}/search`, HUBSPOT_API_BASE_URL), {
+      const response = await fetchHubSpot(new URL(`/crm/v3/objects/${objectType}/search`, HUBSPOT_API_BASE_URL), {
         method: 'POST',
         headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({

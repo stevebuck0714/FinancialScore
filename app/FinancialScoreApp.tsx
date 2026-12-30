@@ -3927,7 +3927,9 @@ function FinancialScorePage() {
   };
 
   // State - Valuation
+  const [sdeLowMultiplier, setSdeLowMultiplier] = useState(1.5);
   const [sdeMultiplier, setSdeMultiplier] = useState(2.5);
+  const [sdeHighMultiplier, setSdeHighMultiplier] = useState(4.0);
   const [ebitdaMultiplier, setEbitdaMultiplier] = useState(5.0);
   const [dcfDiscountRate, setDcfDiscountRate] = useState(10.0);
   const [dcfTerminalGrowth, setDcfTerminalGrowth] = useState(2.0);
@@ -5330,7 +5332,9 @@ function FinancialScorePage() {
         .then(res => res.json())
         .then(data => {
           console.log('?? Valuation settings loaded:', data);
+          setSdeLowMultiplier(data.sdeLowMultiplier || 1.5);
           setSdeMultiplier(data.sdeMultiplier || 2.5);
+          setSdeHighMultiplier(data.sdeHighMultiplier || 4.0);
           setEbitdaMultiplier(data.ebitdaMultiplier || 5.0);
           setDcfDiscountRate(data.dcfDiscountRate || 10.0);
           setDcfTerminalGrowth(data.dcfTerminalGrowth || 2.0);
@@ -5348,7 +5352,9 @@ function FinancialScorePage() {
         .catch(err => {
           console.error('? Error loading valuation settings:', err);
           // Keep defaults on error
+          setSdeLowMultiplier(1.5);
           setSdeMultiplier(2.5);
+          setSdeHighMultiplier(4.0);
           setEbitdaMultiplier(5.0);
           setDcfDiscountRate(10.0);
           setDcfTerminalGrowth(2.0);
@@ -12523,8 +12529,9 @@ function FinancialScorePage() {
       lines.push('SDE Method:');
       lines.push('- Uses Seller Discretionary Earnings to value owner-operated cash-flow potential.');
       lines.push(`- Adjusted EBITDA (SDE): ${money(valuationExecutiveOverview.ttmSde)}`);
-      lines.push(`- SDE Multiple: ${Number(sdeMultiplier).toFixed(1)}x`);
-      lines.push(`- Estimated Business Value: ${money(valuationExecutiveOverview.sdeEstimatedValue)}`);
+      lines.push(`- Low valuation: ${money(valuationExecutiveOverview.ttmSde * sdeLowMultiplier)} at ${Number(sdeLowMultiplier).toFixed(1)}x SDE.`);
+      lines.push(`- Desired price: ${money(valuationExecutiveOverview.sdeEstimatedValue)} at ${Number(sdeMultiplier).toFixed(1)}x SDE.`);
+      lines.push(`- High valuation: ${money(valuationExecutiveOverview.ttmSde * sdeHighMultiplier)} at ${Number(sdeHighMultiplier).toFixed(1)}x SDE.`);
       lines.push('');
     }
     if (valuationBuilderSelections.es_keyValueDrivers) {
@@ -12545,7 +12552,9 @@ function FinancialScorePage() {
     indexToLetterLabel,
     valuationReportSectionDisplayTitle,
     valuationExecutiveOverview,
+    sdeLowMultiplier,
     sdeMultiplier,
+    sdeHighMultiplier,
     ebitdaMultiplier,
     growth_24mo,
     businessOverviewCustomerConcentration,
@@ -12584,13 +12593,15 @@ function FinancialScorePage() {
       buildSdeValuationPreviewModel({
         monthly: monthly as MonthlyDataRow[],
         sdeManualInputs,
+        sdeLowMultiplier,
         sdeMultiplier,
+        sdeHighMultiplier,
         industrySectorCategory,
         companyIndustrySectorCategory: effectiveCompanySectorCategory,
         customerQualityRecords,
         assignedLineItemTotals: savedEbitdaLineItemTotals,
       }),
-    [monthly, sdeManualInputs, sdeMultiplier, industrySectorCategory, effectiveCompanySectorCategory, customerQualityRecords, savedEbitdaLineItemTotals],
+    [monthly, sdeManualInputs, sdeLowMultiplier, sdeMultiplier, sdeHighMultiplier, industrySectorCategory, effectiveCompanySectorCategory, customerQualityRecords, savedEbitdaLineItemTotals],
   );
   const sdeReportAdjustmentSummary = useMemo(
     () =>
@@ -15926,7 +15937,9 @@ function FinancialScorePage() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               companyId: selectedCompanyId,
+              sdeLowMultiplier,
               sdeMultiplier,
+              sdeHighMultiplier,
               ebitdaMultiplier,
               dcfDiscountRate,
               dcfTerminalGrowth,
@@ -15999,8 +16012,8 @@ function FinancialScorePage() {
     </button>
   );
 
-  /** Second Valuation row (under SDE Analysis), with Save Changes at the right end. */
-  const renderValuationSdeTabRow = (showSave: boolean) => {
+  /** Second Valuation row (under SDE Analysis). */
+  const renderValuationSdeTabRow = () => {
     const tabStyle = (active: boolean): React.CSSProperties => ({
       padding: '8px 12px',
       border: 'none',
@@ -16033,15 +16046,7 @@ function FinancialScorePage() {
             Business Overview / Market Position
           </button>
           {isValuationBankStatementsTabEnabled && sdeTabButton(VALUATION_BANK_STATEMENTS_TAB, 'Bank Statements')}
-          {showSave && valuationMethodTab === 'sde' && (
-            <div style={{ marginLeft: 'auto', paddingBottom: '6px' }}>{renderValuationSaveButton()}</div>
-          )}
         </div>
-        {valuationMethodTab === 'sde' && sdeModuleTab !== 'balance-sheet-quality' && sdeModuleTab !== VALUATION_BANK_STATEMENTS_TAB && sdeModuleTab !== 'market-comparison' && (
-          <div style={{ fontSize: '12px', color: '#64748b', marginTop: '10px' }}>
-            Data source: Company financial data ({latestFinancialSource || 'connected source'}) | Scoring mode: Financial-data baseline
-          </div>
-        )}
       </div>
     );
   };
@@ -24157,7 +24162,7 @@ function FinancialScorePage() {
 
       {/* Valuation View - No Data Available */}
       {currentView === 'valuation' && selectedCompanyId && monthly.length === 0 && valuationMethodTab === 'sde' && (
-        <div style={{ ...VALUATION_PAGE_CONTAINER_STYLE.wide, paddingBottom: 0 }}>{renderValuationSdeTabRow(false)}</div>
+        <div style={{ ...VALUATION_PAGE_CONTAINER_STYLE.wide, paddingBottom: 0 }}>{renderValuationSdeTabRow()}</div>
       )}
       {(currentView === 'valuation' || currentView === 'quality-of-earnings') && selectedCompanyId && monthly.length === 0 && valuationMethodTab !== 'business-overview' && (
         <div style={{ maxWidth: '900px', margin: '0 auto', padding: '24px 20px' }}>
@@ -24188,7 +24193,7 @@ function FinancialScorePage() {
           }
         >
           {currentView === 'valuation' && (valuationMethodTab === 'sde' || valuationMethodTab === 'business-overview') ? (
-            renderValuationSdeTabRow(true)
+            renderValuationSdeTabRow()
           ) : !(currentView === 'quality-of-earnings' && valuationMethodTab === 'sde') && (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
               <h1 style={{ fontSize: '32px', fontWeight: '700', color: '#1F70C1', margin: 0 }}>
@@ -24683,7 +24688,9 @@ function FinancialScorePage() {
             const qoeTotalAdjustments = qoeOwnerSalaryAdjustment + qoePersonalAutoLease + qoeOneTimeExpenses + qoeOneTimeRevenue;
             const qualityOfEarnings = ttmEbitdaAnalysis + qoeTotalAdjustments;
             const ttmSDE = qualityOfEarnings;
+            const sdeLowValuation = ttmSDE * sdeLowMultiplier;
             const sdeValuation = ttmSDE * sdeMultiplier;
+            const sdeHighValuation = ttmSDE * sdeHighMultiplier;
 
             const getYearFromMonthValue = (monthValue: unknown): number | null => {
               if (monthValue instanceof Date && !isNaN(monthValue.getTime())) {
@@ -27888,15 +27895,15 @@ function FinancialScorePage() {
                 )}
                 {sdeModuleTab === 'recommendations' && (
                 <div style={{ background: 'white', borderRadius: '10px', padding: '16px', marginBottom: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)' }}>
-                  <h2 style={{ fontSize: '20px', fontWeight: '600', color: '#1e293b', marginTop: 0, marginBottom: '10px' }}>SDE Module: Executive Summary</h2>
-                  <p style={{ fontSize: '14px', color: '#475569', lineHeight: 1.6, marginBottom: '12px' }}>
-                    Recommendations are designed to improve deal readiness by converting quality-of-earnings risks into prioritized actions tied to EBITDA quality, cash conversion, and valuation resilience.
-                  </p>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
+                    <h2 style={{ fontSize: '20px', fontWeight: '600', color: '#1e293b', margin: 0 }}>SDE Module: Executive Summary</h2>
+                    {renderValuationSaveButton()}
+                  </div>
                   <div style={{ background: '#f8fafc', borderRadius: '8px', padding: '12px', border: '1px solid #e2e8f0', marginBottom: '12px' }}>
                     <div style={{ fontSize: '14px', fontWeight: '600', color: '#1e293b', marginBottom: '8px' }}>
                       Seller's Discretionary Earnings (SDE) Method
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px', marginBottom: '12px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px', marginBottom: '12px' }}>
                       <div style={{ background: '#f0fdf4', borderRadius: '8px', padding: '12px' }}>
                         <div style={{ marginBottom: '8px' }}>
                           <div style={{ fontSize: '14px', color: '#64748b', marginBottom: '4px' }}>Trailing 12 Months SDE</div>
@@ -27904,45 +27911,64 @@ function FinancialScorePage() {
                         </div>
                       </div>
                       <div style={{ background: '#ffffff', borderRadius: '8px', padding: '12px', border: '1px solid #e2e8f0' }}>
-                        <div style={{ fontSize: '14px', fontWeight: '600', color: '#1e293b', marginBottom: '4px' }}>
-                          Estimated Business Value (SDE)
+                        <div style={{ fontSize: '14px', fontWeight: '600', color: '#1e293b', marginBottom: '4px' }}>Low Valuation</div>
+                        <div style={{ fontSize: '28px', fontWeight: '700', color: '#10b981' }}>
+                          {formatDollar(sdeLowValuation)}
                         </div>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '8px', fontSize: '12px', fontWeight: '600', color: '#64748b' }}>
+                          Multiple
+                          <input
+                            type="number"
+                            min="0.1"
+                            max={sdeMultiplier}
+                            step="0.1"
+                            value={sdeLowMultiplier}
+                            onChange={(e) => setSdeLowMultiplier(Math.min(Number(e.target.value), sdeMultiplier))}
+                            style={{ width: '64px', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '5px', color: '#1e293b' }}
+                          />
+                          x
+                        </label>
+                      </div>
+                      <div style={{ background: '#ecfdf5', borderRadius: '8px', padding: '12px', border: '1px solid #86efac' }}>
+                        <div style={{ fontSize: '14px', fontWeight: '800', color: '#14532d', marginBottom: '4px' }}>Desired Price</div>
                         <div style={{ fontSize: '28px', fontWeight: '700', color: '#10b981' }}>
                           {formatDollar(sdeValuation)}
                         </div>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '8px', fontSize: '12px', fontWeight: '700', color: '#166534' }}>
+                          Multiple
+                          <input
+                            type="number"
+                            min={sdeLowMultiplier}
+                            max={sdeHighMultiplier}
+                            step="0.1"
+                            value={sdeMultiplier}
+                            onChange={(e) => setSdeMultiplier(Math.max(sdeLowMultiplier, Math.min(Number(e.target.value), sdeHighMultiplier)))}
+                            style={{ width: '64px', padding: '4px 6px', border: '1px solid #86efac', borderRadius: '5px', color: '#14532d', background: '#fff' }}
+                          />
+                          x
+                        </label>
                       </div>
-                      <div style={{ background: '#ecfdf5', borderRadius: '8px', padding: '12px', border: '1px solid #86efac' }}>
-                        <div style={{ fontSize: '18px', fontWeight: '800', color: '#14532d', marginBottom: '6px' }}>Executive Value Snapshot</div>
-                        <div style={{ fontSize: '14px', color: '#14532d', lineHeight: 1.4 }}>
-                          {(() => {
-                            const topValueOpportunity = (Math.max(0, qoeTotalAdjustments) + sdeRecommendationsApi
-                              .filter((rec) => rec.module === 'Revenue Quality')
-                              .reduce((sum, rec) => sum + rec.impactRange.high, 0)) * sdeMultiplier;
-                            const topTotalPotentialValue = sdeValuation + topValueOpportunity;
-                            return (
-                              <>
-                                <div>Adjusted value: {formatDollar(sdeValuation)}</div>
-                                <div>Estimated improvement opportunity: {formatDollar(topValueOpportunity)}</div>
-                                <div>Total potential value: {formatDollar(topTotalPotentialValue)}</div>
-                              </>
-                            );
-                          })()}
+                      <div style={{ background: '#ffffff', borderRadius: '8px', padding: '12px', border: '1px solid #e2e8f0' }}>
+                        <div style={{ fontSize: '14px', fontWeight: '600', color: '#1e293b', marginBottom: '4px' }}>High Valuation</div>
+                        <div style={{ fontSize: '28px', fontWeight: '700', color: '#10b981' }}>
+                          {formatDollar(sdeHighValuation)}
                         </div>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '8px', fontSize: '12px', fontWeight: '600', color: '#64748b' }}>
+                          Multiple
+                          <input
+                            type="number"
+                            min={sdeMultiplier}
+                            max="10"
+                            step="0.1"
+                            value={sdeHighMultiplier}
+                            onChange={(e) => setSdeHighMultiplier(Math.max(Number(e.target.value), sdeMultiplier))}
+                            style={{ width: '64px', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '5px', color: '#1e293b' }}
+                          />
+                          x
+                        </label>
                       </div>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                      <label style={{ fontSize: '13px', fontWeight: '600', color: '#475569', whiteSpace: 'nowrap' }}>
-                        SDE Multiple: {sdeMultiplier.toFixed(1)}x
-                      </label>
-                      <input
-                        type="range"
-                        min="1"
-                        max="5"
-                        step="0.1"
-                        value={sdeMultiplier}
-                        onChange={(e) => setSdeMultiplier(parseFloat(e.target.value))}
-                        style={{ width: '300px', maxWidth: 'calc(45vw / var(--app-scale, 1))' }}
-                      />
                       <span style={{ fontSize: '12px', color: '#64748b', whiteSpace: 'nowrap' }}>Typical Range: 1.5x - 4.0x</span>
                       <span style={{ fontSize: '12px', color: '#64748b', whiteSpace: 'nowrap' }}>Industry Average: 2.5x</span>
                     </div>

@@ -23,8 +23,12 @@ export type SdeValuationPreviewModel = {
   qoeTotalAdjustments: number;
   qualityOfEarnings: number;
   ttmSDE: number;
+  sdeLowValuation: number;
   sdeValuation: number;
+  sdeHighValuation: number;
+  sdeLowMultiplier: number;
   sdeMultiplier: number;
+  sdeHighMultiplier: number;
   ownerCompRows: { label: string; value: number }[];
   personalRows: { label: string; value: number }[];
   nonRecurringRows: { label: string; value: number }[];
@@ -61,14 +65,16 @@ function getYearFromMonthValue(monthValue: unknown): number | null {
 export function buildSdeValuationPreviewModel(params: {
   monthly: MonthlyDataRow[];
   sdeManualInputs: Record<string, number | undefined>;
+  sdeLowMultiplier: number;
   sdeMultiplier: number;
+  sdeHighMultiplier: number;
   industrySectorCategory: string | null | undefined;
   companyIndustrySectorCategory: string | null | undefined;
   customerQualityRecords: any[];
   /** Saved account assignments per (bucket, line item), as shown on the Quality of Earnings page. */
   assignedLineItemTotals?: Partial<Record<string, Record<string, number>>>;
 }): SdeValuationPreviewModel | null {
-  const { monthly, sdeManualInputs, sdeMultiplier, customerQualityRecords } = params;
+  const { monthly, sdeManualInputs, sdeLowMultiplier, sdeMultiplier, sdeHighMultiplier, customerQualityRecords } = params;
   const assigned = (bucket: string, lineItem: string): number =>
     Number(params.assignedLineItemTotals?.[bucket]?.[lineItem]) || 0;
   if (!Array.isArray(monthly) || monthly.length === 0) return null;
@@ -193,7 +199,9 @@ export function buildSdeValuationPreviewModel(params: {
   const qoeTotalAdjustments = qoeOwnerSalaryAdjustment + qoePersonalAutoLease + qoeOneTimeExpenses + qoeOneTimeRevenue;
   const qualityOfEarnings = ttmEbitdaAnalysis + qoeTotalAdjustments;
   const ttmSDE = qualityOfEarnings;
+  const sdeLowValuation = ttmSDE * sdeLowMultiplier;
   const sdeValuation = ttmSDE * sdeMultiplier;
+  const sdeHighValuation = ttmSDE * sdeHighMultiplier;
 
   const ownerCompRows = [
     { label: 'Owner salary', value: effectiveOwnerSalaryAdj },
@@ -328,8 +336,12 @@ export function buildSdeValuationPreviewModel(params: {
     qoeTotalAdjustments,
     qualityOfEarnings,
     ttmSDE,
+    sdeLowValuation,
     sdeValuation,
+    sdeHighValuation,
+    sdeLowMultiplier,
     sdeMultiplier,
+    sdeHighMultiplier,
     ownerCompRows,
     personalRows,
     nonRecurringRows,

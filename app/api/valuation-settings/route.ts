@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 
 const DEFAULT_SETTINGS = {
+  sdeLowMultiplier: 1.5,
   sdeMultiplier: 2.5,
+  sdeHighMultiplier: 4.0,
   ebitdaMultiplier: 5.0,
   dcfDiscountRate: 10.0,
   dcfTerminalGrowth: 2.0,
@@ -16,7 +18,9 @@ async function ensureValuationSettingsTable() {
       CREATE TABLE IF NOT EXISTS "ValuationSettings" (
         "id" TEXT NOT NULL PRIMARY KEY,
         "companyId" TEXT NOT NULL,
+        "sdeLowMultiplier" DOUBLE PRECISION NOT NULL DEFAULT 1.5,
         "sdeMultiplier" DOUBLE PRECISION NOT NULL DEFAULT 2.5,
+        "sdeHighMultiplier" DOUBLE PRECISION NOT NULL DEFAULT 4.0,
         "ebitdaMultiplier" DOUBLE PRECISION NOT NULL DEFAULT 5.0,
         "dcfDiscountRate" DOUBLE PRECISION NOT NULL DEFAULT 10.0,
         "dcfTerminalGrowth" DOUBLE PRECISION NOT NULL DEFAULT 2.0,
@@ -32,6 +36,14 @@ async function ensureValuationSettingsTable() {
     `);
     await prisma.$executeRawUnsafe(`
       CREATE INDEX IF NOT EXISTS "ValuationSettings_companyId_idx" ON "ValuationSettings"("companyId")
+    `);
+    await prisma.$executeRawUnsafe(`
+      ALTER TABLE "ValuationSettings"
+      ADD COLUMN IF NOT EXISTS "sdeLowMultiplier" DOUBLE PRECISION NOT NULL DEFAULT 1.5
+    `);
+    await prisma.$executeRawUnsafe(`
+      ALTER TABLE "ValuationSettings"
+      ADD COLUMN IF NOT EXISTS "sdeHighMultiplier" DOUBLE PRECISION NOT NULL DEFAULT 4.0
     `);
   } catch (tableError: any) {
     if (!tableError.message?.includes('already exists') && !tableError.message?.includes('duplicate')) {
@@ -53,7 +65,9 @@ export async function GET(request: NextRequest) {
 
     const result = await prisma.$queryRaw<
       Array<{
+        sdeLowMultiplier: number;
         sdeMultiplier: number;
+        sdeHighMultiplier: number;
         ebitdaMultiplier: number;
         dcfDiscountRate: number;
         dcfTerminalGrowth: number;
@@ -62,7 +76,9 @@ export async function GET(request: NextRequest) {
       }>
     >`
       SELECT
+        "sdeLowMultiplier",
         "sdeMultiplier",
+        "sdeHighMultiplier",
         "ebitdaMultiplier",
         "dcfDiscountRate",
         "dcfTerminalGrowth",
@@ -79,7 +95,9 @@ export async function GET(request: NextRequest) {
 
     const settings = result[0];
     return NextResponse.json({
+      sdeLowMultiplier: Number(settings.sdeLowMultiplier ?? DEFAULT_SETTINGS.sdeLowMultiplier),
       sdeMultiplier: Number(settings.sdeMultiplier ?? DEFAULT_SETTINGS.sdeMultiplier),
+      sdeHighMultiplier: Number(settings.sdeHighMultiplier ?? DEFAULT_SETTINGS.sdeHighMultiplier),
       ebitdaMultiplier: Number(settings.ebitdaMultiplier ?? DEFAULT_SETTINGS.ebitdaMultiplier),
       dcfDiscountRate: Number(settings.dcfDiscountRate ?? DEFAULT_SETTINGS.dcfDiscountRate),
       dcfTerminalGrowth: Number(settings.dcfTerminalGrowth ?? DEFAULT_SETTINGS.dcfTerminalGrowth),
@@ -100,7 +118,9 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const {
       companyId,
+      sdeLowMultiplier,
       sdeMultiplier,
+      sdeHighMultiplier,
       ebitdaMultiplier,
       dcfDiscountRate,
       dcfTerminalGrowth,
@@ -114,12 +134,23 @@ export async function POST(request: NextRequest) {
 
     // Validate the values
     if (
+      typeof sdeLowMultiplier !== 'number' ||
       typeof sdeMultiplier !== 'number' ||
+      typeof sdeHighMultiplier !== 'number' ||
       typeof ebitdaMultiplier !== 'number' ||
       typeof dcfDiscountRate !== 'number' ||
       typeof dcfTerminalGrowth !== 'number'
     ) {
       return NextResponse.json({ error: 'Invalid parameter values' }, { status: 400 });
+    }
+    if (
+      sdeLowMultiplier <= 0 ||
+      sdeMultiplier <= 0 ||
+      sdeHighMultiplier <= 0 ||
+      sdeLowMultiplier > sdeMultiplier ||
+      sdeMultiplier > sdeHighMultiplier
+    ) {
+      return NextResponse.json({ error: 'SDE multiples must be positive and ordered low, desired, high' }, { status: 400 });
     }
 
     if (
@@ -143,15 +174,19 @@ export async function POST(request: NextRequest) {
     if (existing.length > 0) {
       await prisma.$executeRawUnsafe(
         `UPDATE "ValuationSettings"
-         SET "sdeMultiplier" = $1,
-             "ebitdaMultiplier" = $2,
-             "dcfDiscountRate" = $3,
-             "dcfTerminalGrowth" = $4,
-             "sdeManualInputs" = $5::jsonb,
-             "sdeAnalysisTotals" = $6::jsonb,
-             "updatedAt" = $7::timestamp
-         WHERE "companyId" = $8`,
+         SET "sdeLowMultiplier" = $1,
+             "sdeMultiplier" = $2,
+             "sdeHighMultiplier" = $3,
+             "ebitdaMultiplier" = $4,
+             "dcfDiscountRate" = $5,
+             "dcfTerminalGrowth" = $6,
+             "sdeManualInputs" = $7::jsonb,
+             "sdeAnalysisTotals" = $8::jsonb,
+             "updatedAt" = $9::timestamp
+         WHERE "companyId" = $10`,
+        sdeLowMultiplier,
         sdeMultiplier,
+        sdeHighMultiplier,
         ebitdaMultiplier,
         dcfDiscountRate,
         dcfTerminalGrowth,
@@ -164,12 +199,14 @@ export async function POST(request: NextRequest) {
       const id = `vs_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
       await prisma.$executeRawUnsafe(
         `INSERT INTO "ValuationSettings" (
-          id, "companyId", "sdeMultiplier", "ebitdaMultiplier", "dcfDiscountRate", "dcfTerminalGrowth", "sdeManualInputs", "sdeAnalysisTotals", "createdAt", "updatedAt"
+          id, "companyId", "sdeLowMultiplier", "sdeMultiplier", "sdeHighMultiplier", "ebitdaMultiplier", "dcfDiscountRate", "dcfTerminalGrowth", "sdeManualInputs", "sdeAnalysisTotals", "createdAt", "updatedAt"
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::timestamp, $10::timestamp)`,
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11::timestamp, $12::timestamp)`,
         id,
         companyId,
+        sdeLowMultiplier,
         sdeMultiplier,
+        sdeHighMultiplier,
         ebitdaMultiplier,
         dcfDiscountRate,
         dcfTerminalGrowth,
@@ -185,7 +222,9 @@ export async function POST(request: NextRequest) {
       message: 'Valuation settings saved successfully',
       settings: {
         companyId,
+        sdeLowMultiplier,
         sdeMultiplier,
+        sdeHighMultiplier,
         ebitdaMultiplier,
         dcfDiscountRate,
         dcfTerminalGrowth,

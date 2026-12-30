@@ -661,7 +661,7 @@ export default function ValuationSdeSection5Preview(props: Props) {
             <ExecutiveSummary hideTitle>
               {isQoe
                 ? qoeExecutiveSummary
-                : `Trailing 12-month SDE is ${fmt(model.ttmSDE)} and the indicated business value is ${fmt(model.sdeValuation)} at a ${model.sdeMultiplier.toFixed(1)}x SDE multiple. The multiple applies to each dollar of normalized SDE and is ${sectorMultiplePosition} the ${model.sdeSectorBenchmarks.sectorLabel} sector range of ${sectorMultipleRange.low.toFixed(1)}x–${sectorMultipleRange.high.toFixed(1)}x.`}
+                : `Trailing 12-month SDE is ${fmt(model.ttmSDE)}. The valuation range is ${fmt(model.sdeLowValuation)} at ${model.sdeLowMultiplier.toFixed(1)}x to ${fmt(model.sdeHighValuation)} at ${model.sdeHighMultiplier.toFixed(1)}x, with a desired price of ${fmt(model.sdeValuation)} at a ${model.sdeMultiplier.toFixed(1)}x SDE multiple. The desired-price multiple is ${sectorMultiplePosition} the ${model.sdeSectorBenchmarks.sectorLabel} sector range of ${sectorMultipleRange.low.toFixed(1)}x–${sectorMultipleRange.high.toFixed(1)}x.`}
             </ExecutiveSummary>
             <div style={{ background: '#f8fafc', borderRadius: '8px', padding: '12px', border: '1px solid #e2e8f0' }}>
               <div style={{ fontSize: '14px', fontWeight: 600, color: '#1e293b', marginBottom: '10px' }}>
@@ -688,18 +688,25 @@ export default function ValuationSdeSection5Preview(props: Props) {
                   </div>
                 </div>
               ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px', marginBottom: '12px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px', marginBottom: '12px' }}>
                 <div style={{ background: '#f0fdf4', borderRadius: '8px', padding: '12px' }}>
                   <div style={{ fontSize: '14px', color: '#64748b', marginBottom: '4px' }}>Trailing 12 Months SDE</div>
                   <div style={{ fontSize: '24px', fontWeight: 700, color: '#10b981' }}>${Math.round(model.ttmSDE).toLocaleString()}</div>
                 </div>
                 <div style={{ background: '#ffffff', borderRadius: '8px', padding: '12px', border: '1px solid #e2e8f0' }}>
-                  <div style={{ fontSize: '14px', fontWeight: 600, color: '#1e293b', marginBottom: '4px' }}>Estimated Business Value</div>
-                  <div style={{ fontSize: '24px', fontWeight: 700, color: '#10b981' }}>${Math.round(model.sdeValuation).toLocaleString()}</div>
+                  <div style={{ fontSize: '14px', fontWeight: 600, color: '#1e293b', marginBottom: '4px' }}>Low Valuation</div>
+                  <div style={{ fontSize: '24px', fontWeight: 700, color: '#10b981' }}>{fmt(model.sdeLowValuation)}</div>
+                  <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px' }}>{model.sdeLowMultiplier.toFixed(1)}x SDE</div>
                 </div>
                 <div style={{ background: '#ecfdf5', borderRadius: '8px', padding: '12px', border: '1px solid #86efac' }}>
-                  <div style={{ fontSize: '13px', fontWeight: 700, color: '#14532d' }}>SDE multiple</div>
-                  <div style={{ fontSize: '22px', fontWeight: 800, color: '#14532d' }}>{model.sdeMultiplier.toFixed(1)}x</div>
+                  <div style={{ fontSize: '14px', fontWeight: 800, color: '#14532d', marginBottom: '4px' }}>Desired Price</div>
+                  <div style={{ fontSize: '24px', fontWeight: 800, color: '#14532d' }}>{fmt(model.sdeValuation)}</div>
+                  <div style={{ fontSize: '12px', color: '#166534', marginTop: '4px' }}>{model.sdeMultiplier.toFixed(1)}x SDE</div>
+                </div>
+                <div style={{ background: '#ffffff', borderRadius: '8px', padding: '12px', border: '1px solid #e2e8f0' }}>
+                  <div style={{ fontSize: '14px', fontWeight: 600, color: '#1e293b', marginBottom: '4px' }}>High Valuation</div>
+                  <div style={{ fontSize: '24px', fontWeight: 700, color: '#10b981' }}>{fmt(model.sdeHighValuation)}</div>
+                  <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px' }}>{model.sdeHighMultiplier.toFixed(1)}x SDE</div>
                 </div>
               </div>
               )}
