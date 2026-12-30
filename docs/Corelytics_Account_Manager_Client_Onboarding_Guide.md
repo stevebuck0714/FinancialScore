@@ -87,7 +87,7 @@ Use the client’s legal entity and finance contacts to verify these entries. Th
 
 ### 3.2 Company Disclosures
 
-In the **Company Disclosures** section of Profile, review every item with the client. Select **NONE** or **YES** for each disclosure. When the answer is **YES**, enter a concise explanation that identifies the relevant dates, parties, and supporting document location.
+In the **Company Disclosures** column of **Company Background**, review every item with the client. Select **NONE** or **YES** for each disclosure. When the answer is **YES**, enter a concise explanation that identifies the relevant dates, parties, and supporting document location.
 
 Review:
 
@@ -105,9 +105,9 @@ Review:
 
 Upload supporting documents to the appropriate DataRoom folder when they are available.
 
-### 3.3 Company Context
+### 3.3 Company Background
 
-Open **Company Context** and enter the information used to tailor company and industry research. Work with the client to complete:
+Open **Company Background** and enter the information used to tailor company and industry research. Work with the client to complete:
 
 - Product / Capability Focus.
 - Brands / Product Lines.
@@ -116,7 +116,7 @@ Open **Company Context** and enter the information used to tailor company and in
 - Known Local Developments.
 - Known Opportunity Themes.
 
-Use clear, client-specific descriptions rather than generic industry terms. Save the Company Context when complete.
+Use clear, client-specific descriptions rather than generic industry terms. Save the Company Background when complete.
 
 ### 3.4 Manage Users
 
@@ -204,7 +204,7 @@ Use the **Completion acknowledgment** column for every item. Select **Complete**
 | Operational-system intake is complete; each source is marked connect now, defer, or out of scope. | Complete / Still Open | |
 | Profile is complete and saved with the client. | Complete / Still Open | |
 | Company Disclosures are reviewed and saved; supporting documents are requested where needed. | Complete / Still Open | |
-| Company Context is complete and saved. | Complete / Still Open | |
+| Company Background is complete and saved. | Complete / Still Open | |
 | Manage Users is complete; users have the appropriate role/access and no QoE access. | Complete / Still Open | |
 | Accounting connection or trial-balance import is complete and validated. | Complete / Still Open | |
 | Account Mapping, Data Review, and Process & Save Monthly Data are complete. | Complete / Still Open | |

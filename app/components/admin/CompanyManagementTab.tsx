@@ -157,7 +157,7 @@ export default function CompanyManagementTab(props: CompanyManagementTabProps) {
             transition: 'all 0.2s'
           }}
         >
-          Company Context
+          Company Background
         </button>
         <button
           onClick={() => props.setCompanyManagementSubTab('payments')}
@@ -245,13 +245,13 @@ export default function CompanyManagementTab(props: CompanyManagementTabProps) {
         </div>
       )}
 
-      {/* Company Context Sub-tab */}
+      {/* Company Background Sub-tab */}
       {props.companyManagementSubTab === 'company-context' && (
         <div id="company-context-wrapper">
           {!props.selectedCompanyId ? (
             <div className="no-print" style={{ background: '#f8fafc', borderRadius: '8px', padding: '48px 24px', textAlign: 'center', border: '2px dashed #cbd5e1' }}>
               <div style={{ fontSize: '18px', fontWeight: '600', color: '#64748b', marginBottom: '12px' }}>No Company Selected</div>
-              <p style={{ fontSize: '14px', color: '#94a3b8' }}>Please select a company from the sidebar to edit company context.</p>
+              <p style={{ fontSize: '14px', color: '#94a3b8' }}>Please select a company from the sidebar to edit company background.</p>
             </div>
           ) : (
             <ProfileTab

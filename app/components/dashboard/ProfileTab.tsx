@@ -377,6 +377,10 @@ export default function ProfileTab({
             display: block !important;
           }
           
+          #profile-page-layout {
+            display: block !important;
+          }
+
           .profile-grid > div {
             page-break-inside: avoid;
             margin-bottom: 20px !important;
@@ -390,14 +394,15 @@ export default function ProfileTab({
       
 
       <div
+        id="profile-page-layout"
         style={{
-          display: section === 'profile' ? 'grid' : 'block',
-          gridTemplateColumns: section === 'profile' ? 'minmax(0, 0.8fr) minmax(0, 1.2fr)' : undefined,
-          gap: section === 'profile' ? '24px' : undefined,
+          display: 'grid',
+          gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+          gap: '24px',
         }}
       >
       {section === 'profile' && (
-      <div className="profile-grid" style={{ display: 'block', marginBottom: '12px' }}>
+      <div className="profile-grid" style={{ display: 'contents' }}>
         
         {/* Container 1: Company Profile */}
         <div id="first-profile-section" className="page-break" style={{ background: 'white', borderRadius: '12px', padding: '4px 32px 32px 32px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)' }}>
@@ -512,44 +517,6 @@ export default function ProfileTab({
               </select>
             </div>
             <div>
-              <span style={{ fontWeight: '600' }}>Fiscal Year End:</span>
-            </div>
-            <div>
-              <select
-                value={companyFiscalYearEndMonth}
-                onChange={(e) => setCompanyFiscalYearEndMonth(e.target.value)}
-                style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', background: 'white', cursor: 'pointer' }}
-              >
-                <option value="">Not set (December)</option>
-                {FISCAL_YEAR_END_MONTHS.map((label, index) => (
-                  <option key={label} value={String(index + 1)}>{label}</option>
-                ))}
-              </select>
-            </div>
-            <CompanyCurrencySettings
-              company={company}
-              selectedCompanyId={selectedCompanyId}
-              onCompanyUpdated={onCompanyUpdated}
-              variant="profile"
-              standaloneSave={false}
-              value={currencyDraft}
-              onChange={setCurrencyDraft}
-            />
-            <div>
-              <span style={{ fontWeight: '600' }}>Company Size:</span>
-            </div>
-            <div>
-              <select
-                value={companySize}
-                onChange={(e) => setCompanySize(e.target.value)}
-                style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', background: 'white', cursor: 'pointer' }}
-              >
-                {COMPANY_SIZES.map(size => (
-                  <option key={size.value} value={size.value}>{size.label}</option>
-                ))}
-              </select>
-            </div>
-            <div>
               <span style={{ fontWeight: '600' }}>Industry Sector: <span style={{ color: '#ef4444' }}>*</span></span>
             </div>
             <div>
@@ -587,6 +554,37 @@ export default function ProfileTab({
             </div>
           </div>
         </div>
+        </div>
+
+        {/* Container 2: Company Structure */}
+        <div style={{ background: 'white', borderRadius: '12px', padding: '4px 32px 32px 32px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', borderBottom: '2px solid #e2e8f0', paddingBottom: '12px' }}>
+            <h2 style={{ fontSize: '24px', fontWeight: '600', color: '#1e293b', margin: 0 }}>Company Structure</h2>
+            <button
+              className="no-print"
+              onClick={handleSaveProfile}
+              disabled={isLoading}
+              style={{ padding: '8px 16px', background: isLoading ? '#94a3b8' : '#10b981', color: 'white', border: 'none', borderRadius: '6px', fontSize: '13px', fontWeight: '700', cursor: isLoading ? 'not-allowed' : 'pointer', boxShadow: '0 2px 4px rgba(16, 185, 129, 0.25)', whiteSpace: 'nowrap', opacity: isLoading ? 0.8 : 1 }}
+            >
+              {isLoading ? 'Saving...' : 'Save'}
+            </button>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr', gap: '10px 8px', alignItems: 'center', fontSize: '13px', color: '#64748b', marginBottom: '24px' }}>
+            <div><span style={{ fontWeight: '600' }}>Fiscal Year End:</span></div>
+            <div>
+              <select value={companyFiscalYearEndMonth} onChange={(e) => setCompanyFiscalYearEndMonth(e.target.value)} style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', background: 'white', cursor: 'pointer' }}>
+                <option value="">Not set (December)</option>
+                {FISCAL_YEAR_END_MONTHS.map((label, index) => <option key={label} value={String(index + 1)}>{label}</option>)}
+              </select>
+            </div>
+            <CompanyCurrencySettings company={company} selectedCompanyId={selectedCompanyId} onCompanyUpdated={onCompanyUpdated} variant="profile" standaloneSave={false} value={currencyDraft} onChange={setCurrencyDraft} />
+            <div><span style={{ fontWeight: '600' }}>Company Size:</span></div>
+            <div>
+              <select value={companySize} onChange={(e) => setCompanySize(e.target.value)} style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', background: 'white', cursor: 'pointer' }}>
+                {COMPANY_SIZES.map(size => <option key={size.value} value={size.value}>{size.label}</option>)}
+              </select>
+            </div>
+          </div>
 
         {/* Business Details Fields */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginBottom: '24px' }}>
@@ -830,17 +828,14 @@ export default function ProfileTab({
       </div>
       )}
 
-        {/* Company Context tab */}
+        {/* Company Background tab */}
         {section === 'company-context' && (
-        <div className="no-print" style={{ background: 'white', borderRadius: '12px', padding: '4px 32px 32px 32px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)' }}>
+        <div style={{ background: 'white', borderRadius: '12px', padding: '4px 32px 32px 32px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', borderBottom: '2px solid #e2e8f0', paddingBottom: '12px' }}>
             <div>
               <h2 style={{ fontSize: '24px', fontWeight: '600', color: '#1e293b', margin: 0 }}>
-                Industry Brief Company Context
+                Company Background
               </h2>
-              <div style={{ fontSize: '13px', color: '#64748b', marginTop: '6px', lineHeight: 1.45 }}>
-                Internal implementation inputs used to tailor Industry Brief research to this company&apos;s products, channels, competitors, and opportunity themes.
-              </div>
             </div>
             <button
               className="no-print"
@@ -862,6 +857,9 @@ export default function ProfileTab({
             >
               {isLoading ? 'Saving...' : 'Save'}
             </button>
+          </div>
+          <div style={{ margin: '-8px 0 18px 0', padding: '10px 12px', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '8px', color: '#1e40af', fontSize: '13px', lineHeight: 1.5 }}>
+            Internal implementation inputs used to tailor Industry Brief research to this company&apos;s products, channels, competitors, and opportunity themes.
           </div>
 
           <div style={{ display: 'grid', gap: '14px' }}>
@@ -930,7 +928,7 @@ export default function ProfileTab({
         )}
 
         {/* Company Disclosures */}
-        {section === 'profile' && (
+        {section === 'company-context' && (
         <div style={{ background: 'white', borderRadius: '12px', padding: '4px 32px 32px 32px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', borderBottom: '2px solid #e2e8f0', paddingBottom: '12px' }}>
             <h2 style={{ fontSize: '24px', fontWeight: '600', color: '#1e293b', margin: 0 }}>
