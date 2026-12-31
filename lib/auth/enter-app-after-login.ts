@@ -1,5 +1,14 @@
 import { clearBrowserCompanyData, markAccountManagerLanding } from './company-switch';
 
+/** Last user activity in any tab. The session cookie is shared, so idleness must be too. */
+export const SHARED_ACTIVITY_KEY = 'fs_lastActivityAt';
+
+/** Signing in counts as activity, so an idle timer still running in another tab cannot sign the new session out. */
+export function recordSignInActivity() {
+  if (typeof window === 'undefined') return;
+  localStorage.setItem(SHARED_ACTIVITY_KEY, String(Date.now()));
+}
+
 export function normalizeSessionUser(user: any) {
   return {
     ...user,
@@ -22,6 +31,7 @@ export function persistLoggedInUser(user: any) {
     clearBrowserCompanyData();
   }
   markAccountManagerLanding(normalizedUser);
+  recordSignInActivity();
   localStorage.setItem('fs_currentUser', JSON.stringify(normalizedUser));
   sessionStorage.setItem(
     'pendingLogin',

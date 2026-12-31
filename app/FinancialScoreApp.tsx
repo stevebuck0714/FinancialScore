@@ -58,6 +58,7 @@ import { addMonthsClamped, billingIntervalMonths } from '@/lib/billing/dateMath'
 import { resolveCompanyIndustrySectorCategory } from '@/lib/industry-sector-resolver';
 import { getOverviewPrintOptions } from '@/lib/operations/overview-print-options';
 import { waitForNextAuthSession } from '@/lib/auth/wait-for-nextauth-session';
+import { recordSignInActivity, SHARED_ACTIVITY_KEY } from '@/lib/auth/enter-app-after-login';
 import { requiresInitialPasswordChange } from '@/lib/auth/initial-password';
 import { calculateEbitda } from '@/lib/financial/ebitda';
 import { buildCashFlowMetricInsights, buildCashFlowMetricSeries } from '@/lib/financial/cash-flow-metrics';
@@ -1106,8 +1107,6 @@ const getCashFlowQualityExecutiveNarrative = (params: {
  *  A separate chunk for the old import was resolving to `/_next/undefined` in dev (ChunkLoadError). */
 const INACTIVITY_LOGOUT_TIMEOUT_MS = 30 * 60 * 1000;
 const INACTIVITY_LOGOUT_THROTTLE_MS = 30 * 1000;
-/** Last user activity in any tab. The session cookie is shared, so idleness must be too. */
-const SHARED_ACTIVITY_KEY = 'fs_lastActivityAt';
 /** Set when any tab signs out, so other tabs leave the app instead of calling APIs with no session. */
 const LOGGED_OUT_AT_KEY = 'fs_loggedOutAt';
 
@@ -7597,6 +7596,7 @@ function FinancialScorePage() {
     
     try {
       // First, create NextAuth session for API authentication
+      recordSignInActivity();
       let signInResult: any = null;
       try {
         signInResult = await nextAuthSignIn('credentials', {
@@ -8052,6 +8052,7 @@ function FinancialScorePage() {
       });
       
       // Create NextAuth session after registration
+      recordSignInActivity();
       const signInResult = await nextAuthSignIn('credentials', {
         email: loginEmail,
         password: loginPassword,

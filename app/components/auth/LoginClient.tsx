@@ -9,7 +9,7 @@ import MFAVerificationModal from '@/app/components/auth/MFAVerificationModal';
 import InitialPasswordChangeModal from '@/app/components/auth/InitialPasswordChangeModal';
 import { requiresInitialPasswordChange } from '@/lib/auth/initial-password';
 import { authApi, ApiError } from '@/lib/api-client';
-import { enterAppAfterLogin, persistLoggedInUser } from '@/lib/auth/enter-app-after-login';
+import { enterAppAfterLogin, persistLoggedInUser, recordSignInActivity } from '@/lib/auth/enter-app-after-login';
 import { waitForNextAuthSession } from '@/lib/auth/wait-for-nextauth-session';
 
 function LoginClientInner() {
@@ -73,6 +73,7 @@ function LoginClientInner() {
     }
 
     try {
+      recordSignInActivity();
       let signInResult: any = null;
       try {
         signInResult = await nextAuthSignIn('credentials', {
@@ -193,6 +194,7 @@ function LoginClientInner() {
         companyWebsite: loginCompanyWebsite || undefined,
       });
 
+      recordSignInActivity();
       const signInResult = await nextAuthSignIn('credentials', {
         email: loginEmail,
         password: loginPassword,
