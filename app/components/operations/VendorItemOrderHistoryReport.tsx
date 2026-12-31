@@ -12,7 +12,8 @@ type ItemSortKey = 'itemSku' | 'orderCount' | 'totalQty' | 'latestOrderDate';
 const headerStyle: CSSProperties = { padding: '9px 10px', background: '#f8fafc', color: '#475569', textAlign: 'left', fontSize: 11, textTransform: 'uppercase' };
 type Payload = { hasData: boolean; syncedAt?: string; vendors: Array<{ vendorId: string; vendorName: string; orderCount: number }>; selectedVendorId: string; items: Item[] };
 
-export default function VendorItemOrderHistoryReport({ companyId, currency, locale, canReorder, isSaving, onMove, panelStyle }: {
+export default function VendorItemOrderHistoryReport({ reportKey, itemLabel, companyId, currency, locale, canReorder, isSaving, onMove, panelStyle }: {
+  reportKey: string; itemLabel: string;
   companyId: string; currency: string; locale: string; canReorder: boolean; isSaving: boolean;
   onMove: (sourceReportKey: string, targetReportKey: string) => void; panelStyle?: CSSProperties;
 }) {
@@ -63,7 +64,7 @@ export default function VendorItemOrderHistoryReport({ companyId, currency, loca
   const vendorIdSuggestions = labeledSuggestionsFor(
     (payload?.vendors || []).map((vendor) => ({ value: vendor.vendorId, label: vendor.vendorName }))
   );
-  const aprSuggestions = labeledSuggestionsFor(
+  const itemSuggestions = labeledSuggestionsFor(
     (payload?.items || []).map((item) => ({ value: item.itemSku, label: item.description }))
   );
   const handleVendorIdSearchChange = (nextVendorId: string) => {
@@ -115,7 +116,7 @@ export default function VendorItemOrderHistoryReport({ companyId, currency, loca
     );
   };
   return (
-    <OperationalReportPanel reportKey="vendorsItemOrderHistory" canReorder={canReorder} isSaving={isSaving} onMove={onMove} style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: 12, padding: 24, ...panelStyle }}>
+    <OperationalReportPanel reportKey={reportKey} canReorder={canReorder} isSaving={isSaving} onMove={onMove} style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: 12, padding: 24, ...panelStyle }}>
       <div style={{ marginBottom: 16 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 5 }}>
           <h2 style={{ margin: 0, color: '#1e293b', fontSize: 24 }}>Order History</h2>
@@ -175,13 +176,13 @@ export default function VendorItemOrderHistoryReport({ companyId, currency, loca
           </select>
         </label>
         <label style={{ display: 'block', fontSize: 12, color: '#334155', fontWeight: 700 }}>
-          APR P/N
+          {itemLabel}
           <SuggestInput
             value={itemSearch}
             disabled={!hasData}
-            suggestions={aprSuggestions}
+            suggestions={itemSuggestions}
             onChange={setItemSearch}
-            placeholder="Search APR P/N"
+            placeholder={`Search ${itemLabel}`}
             style={inputStyle}
           />
         </label>
@@ -217,7 +218,7 @@ export default function VendorItemOrderHistoryReport({ companyId, currency, loca
                     ? 'Select a vendor to view order history.'
                   : payload.items.length === 0
                     ? 'No PO line items were matched to this vendor.'
-                    : 'No items match the APR P/N or dates.'}
+                    : `No items match the ${itemLabel} or dates.`}
           </div>
         )}
       </div>

@@ -412,7 +412,7 @@ export function getOperationalHubTabCategoryOptions(
 }
 
 export function isOperationalHubTabDefaultEnabled(sectionKey: string, company: any): boolean {
-  if (isReportDefaultOff(sectionKey)) return false;
+  if (isReportDefaultOff(sectionKey, company?.industrySectorCategory)) return false;
   return isTabDefaultEnabledForCompany(sectionKey, company?.id);
 }
 

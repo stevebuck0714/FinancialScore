@@ -290,7 +290,7 @@ type WipLineItemSortKey =
   | 'contractValue'
   | 'invoicedValue';
 type ProductReportView = 'productMarginAnalysis' | 'wholesaleRawData' | 'sgpPriceChanges' | 'vendorPricing' | 'revenueForecast' | 'forecastRollup' | 'monthlyRevenue' | 'revenueRollup' | 'goalUpdate' | 'performance' | 'reports' | 'ytdGap' | 'retailForecast' | 'merchandiseProfitability';
-type VendorReportView = 'vendorPricing' | 'vendorPricingSheet' | 'monthlyForecast' | 'forecastRollup' | 'dutiesTariffs' | 'sgpFreight';
+type VendorReportView = 'orderHistory' | 'vendorPricing' | 'vendorPricingSheet' | 'monthlyForecast' | 'forecastRollup' | 'dutiesTariffs' | 'sgpFreight';
 type WholesaleProductsReportMode = 'margin' | 'raw' | 'vendor';
 type WholesaleRawCustomerOption = {
   key: string;
@@ -1211,8 +1211,8 @@ export default function OperationsTab({
   const [productForecastCustomerFocus, setProductForecastCustomerFocus] = useState<
     { customerId: string; customerName: string; itemId?: string; customerPartNumber?: string; requestId: number } | null
   >(null);
-  const [vendorReportView, setVendorReportView] = useState<VendorReportView>('vendorPricing');
-  const [manufacturingVendorReportKey, setManufacturingVendorReportKey] = useState('vendorsItemOrderHistory');
+  const [vendorReportView, setVendorReportView] = useState<VendorReportView>('orderHistory');
+  const [manufacturingVendorReportKey, setManufacturingVendorReportKey] = useState('vendorsOrderHistory');
   const [productMarginCustomerFilter, setProductMarginCustomerFilter] = useState('');
   const [productMarginCustomerGroupFilter, setProductMarginCustomerGroupFilter] = useState('');
   const [productMarginCustomerIdSearch, setProductMarginCustomerIdSearch] = useState('');
@@ -1667,7 +1667,7 @@ export default function OperationsTab({
     }
     const parentKey = WHOLESALE_SPLIT_SECTION_PARENT_KEYS[sectionKey];
     const value = operationalHubSections[sectionKey] ?? (parentKey ? operationalHubSections[parentKey] : undefined);
-    return value === undefined ? !isReportDefaultOff(sectionKey) : value !== false;
+    return value === undefined ? !isReportDefaultOff(sectionKey, industrySectorCategory) : value !== false;
   };
   const toggleWipCustomerExpanded = (key: string) => {
     setExpandedWipCustomers((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -14527,6 +14527,7 @@ export default function OperationsTab({
         getActiveReportOrder('vendors')
       );
       const customVendorReports = [
+        { key: 'vendorsItemOrderHistory', view: 'orderHistory' as VendorReportView, label: 'Order History', enabled: isWholesaleProductSector && isSectionEnabled('vendorsItemOrderHistory') },
         { key: 'productsVendorPricing', view: 'vendorPricing' as VendorReportView, label: 'Vendor Contracts', enabled: isWholesaleProductSector && isVendorPricingEnabled },
         { key: 'vendorsVendorPricing', view: 'vendorPricingSheet' as VendorReportView, label: 'Vendor Pricing', enabled: isWholesaleProductSector && isVendorPricingSheetEnabled },
         { key: 'vendorsDutiesTariffs', view: 'dutiesTariffs' as VendorReportView, label: 'Duties & Tariffs', enabled: isWholesaleProductSector && isDutiesTariffsEnabled },
@@ -14597,9 +14598,11 @@ export default function OperationsTab({
             )}
           </div>
           {activeStandardReport ? (
-            activeStandardReport.key === 'vendorsItemOrderHistory' ? (
+            activeStandardReport.key === 'vendorsOrderHistory' ? (
               <VendorItemOrderHistoryReport
                 key={`${selectedCompanyId}-${activeStandardReport.key}`}
+                reportKey={activeStandardReport.key}
+                itemLabel="Item"
                 companyId={selectedCompanyId}
                 currency={moneyCurrency}
                 locale={moneyLocale}
@@ -14639,6 +14642,21 @@ export default function OperationsTab({
                 moveStandardReport(sourceReportKey, targetReportKey, 'vendors')
               }
               panelStyle={getReportPanelStyle(activeStandardReport.key, {}, 'vendors')}
+            />
+          ) : activeCustomReport?.view === 'orderHistory' ? (
+            <VendorItemOrderHistoryReport
+              key={`${selectedCompanyId}-vendorsItemOrderHistory`}
+              reportKey="vendorsItemOrderHistory"
+              itemLabel="APR P/N"
+              companyId={selectedCompanyId}
+              currency={moneyCurrency}
+              locale={moneyLocale}
+              canReorder={canManageReportLayout}
+              isSaving={savingReportLayout}
+              onMove={(sourceReportKey, targetReportKey) =>
+                moveStandardReport(sourceReportKey, targetReportKey, 'vendors')
+              }
+              panelStyle={getReportPanelStyle('vendorsItemOrderHistory', {}, 'vendors')}
             />
           ) : activeCustomReport?.view === 'dutiesTariffs' ? (
             <>

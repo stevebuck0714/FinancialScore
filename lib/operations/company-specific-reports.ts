@@ -297,6 +297,13 @@ export const COMPANY_REPORT_CATALOG: CompanyReportTemplate[] = [
     sectorCategories: ['42'],
   },
   {
+    key: 'vendorsItemOrderHistory',
+    label: 'Order History',
+    tabKey: 'vendors',
+    group: 'Vendors',
+    sectorCategories: ['42'],
+  },
+  {
     key: 'productsVendorPricing',
     label: 'Vendor Contracts',
     tabKey: 'vendors',
@@ -579,6 +586,7 @@ const ATLANTIC_ONLY_GROUP_REPORT_KEYS = new Set([
 ]);
 
 const ATLANTIC_ONLY_VENDOR_REPORT_KEYS = new Set([
+  'vendorsItemOrderHistory',
   'productsVendorPricing',
   'vendorsVendorPricing',
   'vendorsMonthlyForecast',

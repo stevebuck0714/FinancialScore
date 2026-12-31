@@ -115,9 +115,13 @@ export function isReportExcludedForSector(reportKey: string, sectorCategory?: st
 
 // Standard reports that stay off until a company switches them on in Site Admin.
 const DEFAULT_OFF_REPORT_KEYS = new Set(['vendorsConcentrationChart']);
+const DEFAULT_OFF_REPORT_KEYS_BY_SECTOR: Record<string, Set<string>> = {
+  '42': new Set(['vendorsOrderHistory']),
+};
 
-export function isReportDefaultOff(reportKey: string): boolean {
-  return DEFAULT_OFF_REPORT_KEYS.has(reportKey);
+export function isReportDefaultOff(reportKey: string, sectorCategory?: string | null): boolean {
+  if (DEFAULT_OFF_REPORT_KEYS.has(reportKey)) return true;
+  return Boolean(DEFAULT_OFF_REPORT_KEYS_BY_SECTOR[String(sectorCategory || '').trim()]?.has(reportKey));
 }
 
 export const RETAIL_ONLY_PRODUCT_REPORT_KEYS = new Set([
@@ -181,7 +185,7 @@ const SECTOR_23_REPORTS_BY_MODULE: Record<string, OperationalHubReportDefinition
 };
 
 const STANDARD_VENDOR_REPORTS: OperationalHubReportDefinition[] = [
-  { key: 'vendorsItemOrderHistory', label: 'Order History', group: 'Vendors' },
+  { key: 'vendorsOrderHistory', label: 'Order History', group: 'Vendors' },
   { key: 'vendorsCatalogPurchaseHistory', label: 'Vendor catalog & purchase history', group: 'Vendors' },
   { key: 'vendorsItemVolumePricing6mo', label: '6-month item volume and pricing', group: 'Vendors' },
   { key: 'vendorsPaymentHistoryByMonth', label: 'Payment history by month', group: 'Vendors' },
