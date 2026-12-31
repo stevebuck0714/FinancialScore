@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { getCatalog, HUBSPOT_DATASET_IDS } from './index';
+import { isDemoBackedDataset, loadDemoModeSector } from './demo-mode';
 
 function quoteIdentifier(name: string): Prisma.Sql {
   return Prisma.raw(`"${name.replace(/"/g, '""')}"`);
@@ -39,13 +40,17 @@ export async function loadAvailableDatasetIds(companyId: string): Promise<Set<st
   ]);
   const sources = new Set(rows.map((row) => row.source));
   const availableHubSpot = new Set(hubSpotDatasets.map((dataset) => `hubspot_${dataset.datasetKey.split('.')[1]}`));
-  const operationalDatasets = await prisma.operationalDataset.findMany({
-    where: { companyId, rowCount: { gt: 0 } },
-    select: { datasetKey: true },
-  });
+  const [operationalDatasets, demoSector] = await Promise.all([
+    prisma.operationalDataset.findMany({
+      where: { companyId, rowCount: { gt: 0 } },
+      select: { datasetKey: true },
+    }),
+    loadDemoModeSector(companyId),
+  ]);
 
   return new Set(catalog
     .filter((dataset) => {
+      if (demoSector !== null && isDemoBackedDataset(dataset)) return true;
       if (dataset.kind === 'financial') return sources.has('financial');
       if (hubSpotIds.has(dataset.id)) return availableHubSpot.has(dataset.id);
       if (dataset.kind === 'table') return Boolean(dataset.table && sources.has(dataset.table));

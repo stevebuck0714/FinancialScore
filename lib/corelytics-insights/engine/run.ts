@@ -1067,7 +1067,7 @@ async function dispatch(spec: VisualizationSpec, dataset: CatalogDataset, compan
   if (dataset.id === VENDOR_PURCHASE_COSTS_DATASET_ID) return runVendorPurchaseCostsSpec(spec as AggregateSpec, dataset, companyId);
   if (dataset.id in HUBSPOT_DATASET_KEYS) return runHubSpotSpec(spec as AggregateSpec, dataset, companyId);
   if (usesLegacyBambooHr(dataset)) return runLegacyBambooHrSpec(spec as DetailSpec, dataset, companyId);
-  if (usesLegacyProductDimension(spec, dataset)) return runLegacyProductSpec(spec as AggregateSpec, dataset, companyId);
+  if (!dataset.demoRows && usesLegacyProductDimension(spec, dataset)) return runLegacyProductSpec(spec as AggregateSpec, dataset, companyId);
   return runTableSpec(spec, dataset, companyId);
 }
 

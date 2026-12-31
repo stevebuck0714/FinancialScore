@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { getCatalogField, type CatalogAggregation, type CatalogDataset, type CatalogField } from '../catalog';
 import type { AggregateSpec, DetailSpec, SpecFilter } from '../spec/schema';
+import { buildMockSnapshotTableRows } from '@/lib/operations/sector-mock-data';
 import type { DateWindow } from './dates';
 
 export const DIMENSION_DEFAULT_LIMIT = 10;
@@ -51,6 +52,32 @@ function requireTable(dataset: CatalogDataset): string {
     throw new SpecCompileError(`${dataset.id} is not a SQL table dataset`);
   }
   return dataset.table;
+}
+
+const DEMO_COLUMN_TYPES: Record<CatalogField['type'], string> = {
+  text: 'text',
+  date: 'timestamp',
+  number: 'double precision',
+  currency: 'double precision',
+  percent: 'double precision',
+};
+
+/** The dataset's table, or in Force Demo Mode the mock rows standing in for it under the same name. */
+function tableSql(dataset: CatalogDataset, companyId: string): Prisma.Sql {
+  const table = requireTable(dataset);
+  if (!dataset.demoRows) return quoteIdentifier(table);
+  const rows = buildMockSnapshotTableRows(table, {
+    companyId,
+    sectorCategory: dataset.demoRows.sectorCategory,
+    endDate: new Date(`${dataset.demoRows.asOf}T12:00:00.000Z`),
+  });
+  const columns = dataset.fields
+    .filter((field) => !field.sqlExpression && !field.resolver)
+    .map((field) => Prisma.sql`${quoteIdentifier(field.key)} ${Prisma.raw(DEMO_COLUMN_TYPES[field.type])}`);
+  return Prisma.sql`(
+    SELECT * FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb)
+      AS "demo_rows"("companyId" text, ${Prisma.join(columns, ', ')})
+  ) AS ${quoteIdentifier(table)}`;
 }
 
 function aggregateSql(aggregation: CatalogAggregation, field: CatalogField): Prisma.Sql {
@@ -158,7 +185,7 @@ function querySource(
   timeGrain: string | null,
   aggregate: boolean
 ): QuerySource {
-  const table = quoteIdentifier(requireTable(dataset));
+  const table = tableSql(dataset, context.companyId);
   const snapshot = dataset.snapshot;
   if (!snapshot) return { from: table, where: [] };
   const snapshotColumn = fieldSql(requireField(dataset, snapshot.field));
@@ -302,7 +329,7 @@ export function compileAggregateQuery(spec: AggregateSpec, dataset: CatalogDatas
 
 export function compileDetailQuery(spec: DetailSpec, dataset: CatalogDataset, context: CompileContext): Prisma.Sql {
   const source = dataset.snapshot?.latest === 'per_period'
-    ? { from: quoteIdentifier(requireTable(dataset)), where: [] }
+    ? { from: tableSql(dataset, context.companyId), where: [] }
     : querySource(dataset, spec.filters, context, null, false);
   const columns = spec.columns.map((key) => requireField(dataset, key));
   const sort = spec.sort.length > 0 ? spec.sort : dataset.defaults.sort;
@@ -325,7 +352,7 @@ export function frequencyProbeQuery(dataset: CatalogDataset, companyId: string):
   const column = fieldSql(requireField(dataset, dataset.frequencyField));
   return Prisma.sql`
     SELECT ${column}::text AS "frequency"
-    FROM ${quoteIdentifier(dataset.table)}
+    FROM ${tableSql(dataset, companyId)}
     WHERE "companyId" = ${companyId}
       AND ${column} IS NOT NULL
     GROUP BY 1
@@ -340,7 +367,7 @@ export function frequencyProbeQuery(dataset: CatalogDataset, companyId: string):
 }
 
 export function maxDateQuery(dataset: CatalogDataset, dateField: CatalogField, companyId: string, frequency: string | null): Prisma.Sql {
-  const table = requireTable(dataset);
+  const table = tableSql(dataset, companyId);
   const frequencyClause = frequency && dataset.frequencyField
     ? Prisma.sql`AND ${fieldSql(requireField(dataset, dataset.frequencyField))} = ${frequency}`
     : Prisma.empty;
@@ -349,7 +376,7 @@ export function maxDateQuery(dataset: CatalogDataset, dateField: CatalogField, c
     : Prisma.empty;
   return Prisma.sql`
     SELECT MAX(${fieldSql(dateField)}) AS "maxDate"
-    FROM ${quoteIdentifier(table)}
+    FROM ${table}
     WHERE "companyId" = ${companyId}
       ${scopeClause}
       ${frequencyClause}

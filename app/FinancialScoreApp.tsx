@@ -86,6 +86,11 @@ const VALUATION_FINANCIAL_QUALITY_TABS = [
   { id: 'balance-sheet-quality', label: 'Balance Sheet Quality' },
 ] as const;
 const VALUATION_REPORT_VIEWS = ['valuation-reports'] as const;
+/** Financial sources SDE accepts; the demo sources are the seeded demo company financials. */
+const SDE_APPROVED_FINANCIAL_SOURCES = [
+  'quickbooks', 'quickbooks_desktop', 'xero', 'sage', 'sage_intacct', 'infor', 'infor_m3', 'dynamics', 'dynamics365', 'csv_trial_balance',
+  'precision_tools_demo', 'filtech_demo',
+];
 const isValuationReportView = (view: string) => (VALUATION_REPORT_VIEWS as readonly string[]).includes(view);
 /** Standalone SDE Reports pages that render one SDE Valuation category on its own. */
 const VALUATION_QUALITY_REPORTS = [
@@ -5461,8 +5466,7 @@ function FinancialScorePage() {
     const sourceLabel = String(latestFinancialSource || '').toLowerCase();
     const hasCompanyFinancialData = Array.isArray(loadedMonthlyData) && loadedMonthlyData.length > 0;
     const isMockSource = sourceLabel.includes('mock');
-    const approvedSources = ['quickbooks', 'quickbooks_desktop', 'xero', 'sage', 'sage_intacct', 'infor', 'infor_m3', 'dynamics', 'dynamics365', 'csv_trial_balance'];
-    const isApprovedSource = approvedSources.some((source) => sourceLabel.includes(source));
+    const isApprovedSource = SDE_APPROVED_FINANCIAL_SOURCES.some((source) => sourceLabel.includes(source));
     const companySubscriptionStatus = String(selectedCompany?.subscriptionStatus || '').toLowerCase();
     const companyAffiliateCode = String(selectedCompany?.affiliateCode || '').trim().toUpperCase();
     const isDemoCompanyContext =
@@ -25256,8 +25260,7 @@ function FinancialScorePage() {
             const sdeSourceLabel = String(latestFinancialSource || '').toLowerCase();
             const sdeHasCompanyFinancialData = Array.isArray(loadedMonthlyData) && loadedMonthlyData.length > 0;
             const sdeIsMockSource = sdeSourceLabel.includes('mock');
-            const sdeApprovedSources = ['quickbooks', 'quickbooks_desktop', 'xero', 'sage', 'sage_intacct', 'infor', 'infor_m3', 'dynamics', 'dynamics365', 'csv_trial_balance'];
-            const sdeIsApprovedSource = sdeApprovedSources.some((source) => sdeSourceLabel.includes(source));
+            const sdeIsApprovedSource = SDE_APPROVED_FINANCIAL_SOURCES.some((source) => sdeSourceLabel.includes(source));
             const sdeCompanySubscriptionStatus = String(company?.subscriptionStatus || '').toLowerCase();
             const sdeCompanyAffiliateCode = String(company?.affiliateCode || '').trim().toUpperCase();
             const sdeIsDemoContext =

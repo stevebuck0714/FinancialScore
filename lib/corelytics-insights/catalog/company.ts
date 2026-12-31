@@ -1,5 +1,6 @@
 import prisma from '@/lib/prisma';
 import { getCatalog } from './index';
+import { loadDemoModeSector, withDemoRows } from './demo-mode';
 import type { CatalogDataset, CatalogField, CatalogFieldType } from './types';
 
 const SAFE_FIELD = /^[A-Za-z][A-Za-z0-9_]{0,62}$/;
@@ -90,12 +91,16 @@ export function operationalDatasetToCatalog(row: {
 
 /** Returns the static governed catalog plus live company-scoped operational datasets. */
 export async function loadCompanyCatalog(companyId: string): Promise<CatalogDataset[]> {
-  const dynamic = await prisma.operationalDataset.findMany({
-    where: { companyId, rowCount: { gt: 0 } },
-    select: { id: true, datasetKey: true, label: true, description: true, grain: true, schema: true },
-    orderBy: { datasetKey: 'asc' },
-  });
-  return [...getCatalog(), ...dynamic.map(operationalDatasetToCatalog).filter((dataset): dataset is CatalogDataset => Boolean(dataset))];
+  const [dynamic, demoSector] = await Promise.all([
+    prisma.operationalDataset.findMany({
+      where: { companyId, rowCount: { gt: 0 } },
+      select: { id: true, datasetKey: true, label: true, description: true, grain: true, schema: true },
+      orderBy: { datasetKey: 'asc' },
+    }),
+    loadDemoModeSector(companyId),
+  ]);
+  const catalog = [...getCatalog(), ...dynamic.map(operationalDatasetToCatalog).filter((dataset): dataset is CatalogDataset => Boolean(dataset))];
+  return demoSector === null ? catalog : catalog.map((dataset) => withDemoRows(dataset, demoSector));
 }
 
 export async function loadCompanyCatalogDataset(companyId: string, datasetId: string): Promise<CatalogDataset | undefined> {

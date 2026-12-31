@@ -20,6 +20,7 @@ function iso(value: unknown): string | null {
 }
 
 async function datasetDataAsOf(dataset: CatalogDataset, companyId: string): Promise<string | null> {
+  if (dataset.demoRows) return iso(`${dataset.demoRows.asOf}T12:00:00.000Z`);
   if (dataset.freshness.kind === 'table_created_at') {
     const rows = await prisma.$queryRaw<Array<{ latest: Date | null }>>(Prisma.sql`
       SELECT MAX("createdAt") AS "latest"

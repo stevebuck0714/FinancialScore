@@ -1691,6 +1691,23 @@ export function getSectorArApFallbacks(sectorCategory?: string | null) {
   };
 }
 
+/** Monthly customer sales behind the Customer Sales History table: the 36 months ending at `endDate`. */
+function buildCompanyCustomerHistoricalRecords(endDate: Date, customers: string[], profile: SectorProfile) {
+  const historicalDates = listMonthlyDatesAscending(
+    new Date(Date.UTC(endDate.getUTCFullYear() - 3, 0, 1)),
+    endDate,
+    36,
+  );
+  return historicalDates.flatMap((date, i) =>
+    customers.map((name, idx) => ({
+      snapshotDate: date.toISOString(),
+      customerName: name,
+      revenue: metric(7800 + idx * 925, i + idx + 1, profile.scale),
+      invoiceCount: Math.max(1, Math.round(metric(5 + (idx % 4), i + 1, 1))),
+    })),
+  );
+}
+
 function buildCustomersResponse(req: MockRequest, profile: SectorProfile) {
   const companyProductProfile = resolveCompanyProductServiceProfile(req.companyId, req.sectorCategory);
   if (companyProductProfile) {
@@ -1728,19 +1745,7 @@ function buildCustomersResponse(req: MockRequest, profile: SectorProfile) {
         invoiceCount: Math.max(1, Math.round(metric(5 + (idx % 4), i + 1, 1))),
       })),
     );
-    const historicalDates = listMonthlyDatesAscending(
-      new Date(Date.UTC(req.endDate.getUTCFullYear() - 3, 0, 1)),
-      req.endDate,
-      36,
-    );
-    const historicalRecords = historicalDates.flatMap((date, i) =>
-      customers.map((name, idx) => ({
-        snapshotDate: date.toISOString(),
-        customerName: name,
-        revenue: metric(7800 + idx * 925, i + idx + 1, profile.scale),
-        invoiceCount: Math.max(1, Math.round(metric(5 + (idx % 4), i + 1, 1))),
-      })),
-    );
+    const historicalRecords = buildCompanyCustomerHistoricalRecords(req.endDate, customers, profile);
     const totals = customers.map((name) => {
       const rows = limited.filter((row) => row.customerName === name);
       return {
@@ -2323,6 +2328,60 @@ export function buildOperationalMockResponse(req: MockRequest) {
   if (req.type === 'inventory') return withCompanyReportingProfile(req, buildInventoryResponse(req, profile));
   if (req.type === 'ap') return withCompanyReportingProfile(req, buildApBalanceResponse(req, profile));
   return withCompanyReportingProfile(req, buildCashResponse(req, profile));
+}
+
+/** Snapshot tables that Force Demo Mode fills with this sector mock data. */
+export const MOCK_SNAPSHOT_TABLES = new Set([
+  'CustomerSalesSnapshot',
+  'ProductSalesSnapshot',
+  'InventorySnapshot',
+  'CashSnapshot',
+  'ARAgingSnapshot',
+  'APAgingSnapshot',
+]);
+
+/**
+ * The mock rows the operational pages show, shaped like the snapshot table they
+ * stand in for, so table queries read demo companies the same as real ones.
+ */
+export function buildMockSnapshotTableRows(
+  table: string,
+  args: { companyId: string; sectorCategory?: string | null; endDate: Date },
+): Array<Record<string, unknown>> {
+  if (!MOCK_SNAPSHOT_TABLES.has(table)) return [];
+  const profile = SECTOR_PROFILES[normalizeSectorCategory(args.sectorCategory)] || SECTOR_PROFILES['01'];
+  const req = (type: DataType): MockRequest => ({
+    type,
+    companyId: args.companyId,
+    sectorCategory: args.sectorCategory,
+    frequency: 'monthly',
+    startDate: new Date(Date.UTC(args.endDate.getUTCFullYear() - 3, 0, 1)),
+    endDate: args.endDate,
+    limit: 5000,
+  });
+  const companyProductProfile = resolveCompanyProductServiceProfile(args.companyId, args.sectorCategory);
+  const rows: Array<Record<string, any>> =
+    table === 'CustomerSalesSnapshot'
+      ? companyProductProfile
+        ? buildCompanyCustomerHistoricalRecords(args.endDate, uniqueCompanyCustomerGroups(companyProductProfile), profile)
+        : buildCustomersResponse(req('customers'), profile).records
+      : table === 'ProductSalesSnapshot'
+        ? buildProductResponse(req('products'), profile).records
+        : table === 'InventorySnapshot'
+          ? buildInventoryResponse(req('inventory'), profile).records
+          : table === 'CashSnapshot'
+            ? buildCashResponse(req('cash'), profile).records
+            : table === 'ARAgingSnapshot'
+              ? buildArResponse(req('ar-aging'), profile).records
+              : buildApResponse(req('ap-aging'), profile).records;
+  return rows.map((row) => ({
+    ...row,
+    companyId: args.companyId,
+    frequency: 'monthly',
+    ...(table === 'CustomerSalesSnapshot' && row.avgInvoiceSize === undefined
+      ? { avgInvoiceSize: row.invoiceCount ? row.revenue / row.invoiceCount : null }
+      : {}),
+  }));
 }
 
 export function buildOperationalMockSummaryCounts(sectorCategory?: string | null, companyId?: string | null) {

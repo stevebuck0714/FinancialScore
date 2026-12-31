@@ -90,4 +90,6 @@ export type CatalogDataset = {
   /** Offered to the AI planner. Unlisted datasets still run for saved reports. */
   listed: boolean;
   freshness: CatalogFreshness;
+  /** Force Demo Mode: queries read the sector mock rows (as of this EST date) in place of `table`. */
+  demoRows?: { sectorCategory: string; asOf: string };
 };
