@@ -101,7 +101,7 @@ export function buildFiltechNormalizedProductRows(params: {
 
     for (const [customerIndex, [customerId, customerName, customerGroup]] of FILTECH_PROFILE.customers.entries()) {
       for (const [productIndex, product] of FILTECH_PROFILE.products.entries()) {
-        const revenue = numeric(dailyRevenue * product.mix * (DEMO_CUSTOMER_MIX[customerIndex] || 0.25) / 0.25);
+        const revenue = numeric(dailyRevenue * product.mix * (DEMO_CUSTOMER_MIX[customerIndex] || 0.25));
         const quantitySold = numeric(revenue / product.price);
         const unitCost = numeric(product.price * product.cogsPct);
         const cogs = numeric(quantitySold * unitCost);

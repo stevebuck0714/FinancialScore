@@ -143,6 +143,11 @@ function monthKey(date: Date) {
   return dateKey(date).slice(0, 7);
 }
 
+/** Product and vendor report lines hold one year each, keyed by month number ("1"–"12"). */
+function reportMonthKey(date: Date) {
+  return String(date.getUTCMonth() + 1);
+}
+
 function monthsInRange(start: Date, end: Date) {
   const months: Date[] = [];
   for (let date = utcDate(start.getUTCFullYear(), start.getUTCMonth()); date <= end; date = utcDate(date.getUTCFullYear(), date.getUTCMonth() + 1)) {
@@ -278,17 +283,17 @@ async function seedProductAndVendorReports(profile: ManufacturingDemoProfile, co
 
     for (const [customerIndex, [customerId, customerName, customerGroup]] of profile.customers.entries()) {
       for (const [productIndex, product] of profile.products.entries()) {
-        const mix = product.mix * (DEMO_CUSTOMER_MIX[customerIndex] || 0.2) / 0.25;
+        const mix = product.mix * (DEMO_CUSTOMER_MIX[customerIndex] || 0.2);
         const actualRevenue: Record<string, number> = {};
         const actualQty: Record<string, number> = {};
         const forecastQty: Record<string, number> = {};
         for (const day of yearlyDays) {
-          const key = monthKey(day.date);
+          const key = reportMonthKey(day.date);
           actualRevenue[key] = numeric((actualRevenue[key] || 0) + day.revenue * mix);
         }
         for (const month of monthsInRange(utcDate(year, 0), utcDate(year, 11, 31))) {
-          const key = monthKey(month);
-          const revenue = actualRevenue[key] || (monthlyRevenue.get(key) || 0) * mix;
+          const key = reportMonthKey(month);
+          const revenue = actualRevenue[key] || (monthlyRevenue.get(monthKey(month)) || 0) * mix;
           actualQty[key] = Math.round(revenue / product.price);
           forecastQty[key] = Math.round(actualQty[key] * (1.04 + productIndex * 0.01));
         }
