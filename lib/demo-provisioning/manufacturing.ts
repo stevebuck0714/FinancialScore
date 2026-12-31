@@ -1,4 +1,5 @@
 import prisma from '@/lib/prisma';
+import { publishMonthFromDailySnapshots } from '@/lib/financial/publish-month-service';
 import { ensureProductRevenueTables, normalizeRevenueLineInput, upsertRevenueLines, upsertRevenuePrices } from '@/lib/operations/product-revenue-actual-db';
 import { ensureProductRevenueForecastTables, normalizeForecastLineInput, upsertForecastLines } from '@/lib/operations/product-revenue-forecast-db';
 import {
@@ -318,6 +319,16 @@ export async function provisionManufacturingDemoData(
     });
   }, { timeout: 120_000 });
 
+  // Financial Reporting only shows published months; the current month stays open.
+  const closedMonths = [...new Set(snapshots.map((row) => monthKey(row.snapshotDate)))].filter((key) => key < monthKey(new Date()));
+  const publishedMonths = new Set<string>();
+  for (const month of closedMonths) {
+    if (publishedMonths.has(month)) continue;
+    const result = await publishMonthFromDailySnapshots({ companyId, month, force: true, actingUserId: owner.id });
+    if (!result.success) throw new Error(`Publishing ${month} failed: ${result.error || 'unknown error'}`);
+    for (const published of result.publishedMonths) publishedMonths.add(published);
+  }
+
   await seedProductAndVendorReports(profile, companyId, days, end);
   await prisma.derivedApiCache.deleteMany({ where: { namespace: 'product-revenue-report', cacheKey: { contains: companyId } } });
 
@@ -332,6 +343,7 @@ export async function provisionManufacturingDemoData(
     months,
     dailyFinancialSnapshots: snapshots.length,
     monthlyFinancials: new Set(snapshots.map((row) => monthKey(row.snapshotDate))).size,
+    publishedMonths: publishedMonths.size,
     trailingAnnualRevenue: trailingRevenue,
     productYears: [...new Set(days.map((day) => day.date.getUTCFullYear()))],
   };
