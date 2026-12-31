@@ -20,6 +20,23 @@ const PRECISION_TOOLS_PROFILE: ManufacturingDemoProfile = {
   ],
   teams: ['Distribution', 'Retail'],
   csrs: ['Dana Whitfield', 'Marcus Ortega'],
+  variation: {
+    revenueSwing: 0.08,
+    cogsPctSwing: 0.025,
+    expenseSwing: 0.18,
+    dailySwing: 0.06,
+    events: [
+      // Lost a distributor order and absorbed a steel price increase.
+      { monthsAgo: 1, revenue: 0.74, cogsPctDelta: 0.05, expense: { otherExpense: 1.3 } },
+      { monthsAgo: 2, revenue: 1.05 },
+      // Trade show season.
+      { monthsAgo: 3, expense: { marketing: 2.6 } },
+      { monthsAgo: 4, expense: { professionalFees: 2.2, payroll: 1.12 } },
+      { monthsAgo: 7, revenue: 0.86, cogsPctDelta: 0.03 },
+      { monthsAgo: 10, revenue: 1.14 },
+      { monthsAgo: 14, expense: { infrastructure: 1.9 } },
+    ],
+  },
 };
 
 export async function provisionPrecisionToolsDemoData(params: { companyId?: string; asOf?: Date; months?: number } = {}) {

@@ -4011,7 +4011,7 @@ function FinancialScorePage() {
   }, [currentView, valuationMethodTab, sdeModuleTab, allowedQoeTabIds, firstQoeTab]);
   useEffect(() => {
     if (currentView !== 'valuation') return;
-    const valuationTabs: string[] = ['recommendations', 'ebitda-adjustments', 'income-statement', 'market-comparison', 'revenue-quality', 'customer-quality', 'working-capital', 'cash-flow-quality', 'balance-sheet-quality'];
+    const valuationTabs: string[] = ['recommendations', 'ebitda-adjustments', 'income-statement', 'revenue-quality', 'customer-quality', 'working-capital', 'cash-flow-quality', 'balance-sheet-quality'];
     if (isValuationBankStatementsTabEnabled) valuationTabs.push(VALUATION_BANK_STATEMENTS_TAB);
     if (!valuationTabs.includes(sdeModuleTab)) setSdeModuleTab('recommendations');
   }, [currentView, sdeModuleTab, isValuationBankStatementsTabEnabled]);
@@ -16047,7 +16047,6 @@ function FinancialScorePage() {
           {isBusinessValuationEarningsCashProof && sdeTabButton('engagement-tracker', 'Engagement Tracker')}
           {sdeTabButton('ebitda-adjustments', 'Recasted EBITDA')}
           {sdeTabButton('income-statement', 'Income Statement')}
-          {!isBusinessValuationEarningsCashProof && sdeTabButton('market-comparison', 'Market Comparison')}
           <ValuationTabMenu label="Financial Quality Analysis" items={VALUATION_FINANCIAL_QUALITY_TABS} activeId={activeQualityTab} onSelect={openSdeTab} />
           <button type="button" onClick={() => setValuationMethodTab('business-overview')} style={tabStyle(valuationMethodTab === 'business-overview')}>
             {isBusinessValuationEarningsCashProof ? 'Business Overview' : 'Business Overview / Market Position'}

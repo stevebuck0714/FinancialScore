@@ -36,6 +36,43 @@ export type ManufacturingDemoProfile = {
   customers: readonly DemoCustomer[];
   teams: readonly [string, string];
   csrs: readonly [string, string];
+  /** Without it every month has the same margins, so Pulse alerts and goal checks never trip. */
+  variation?: DemoVariation;
+};
+
+const EXPENSE_LINES = ['payroll', 'rent', 'marketing', 'professionalFees', 'insurance', 'infrastructure', 'otherExpense'] as const;
+type ExpenseLine = (typeof EXPENSE_LINES)[number];
+const EXPENSE_SHARES: Record<ExpenseLine, number> = {
+  payroll: 0.34,
+  rent: 0.14,
+  marketing: 0.12,
+  professionalFees: 0.08,
+  insurance: 0.05,
+  infrastructure: 0.09,
+  otherExpense: 0.18,
+};
+
+export type DemoVariationEvent = {
+  /** 1 is the last completed month before the as-of date. */
+  monthsAgo: number;
+  /** Replaces the random monthly revenue factor. */
+  revenue?: number;
+  /** Added to the COGS share of revenue, e.g. 0.05 is five points. */
+  cogsPctDelta?: number;
+  /** Multiplies individual expense lines for the month. */
+  expense?: Partial<Record<ExpenseLine, number>>;
+};
+
+export type DemoVariation = {
+  /** Random monthly revenue factor range, e.g. 0.08 is ±8%. */
+  revenueSwing: number;
+  /** Random monthly COGS share range, e.g. 0.025 is ±2.5 points. */
+  cogsPctSwing: number;
+  /** Random monthly range for each expense line, e.g. 0.18 is ±18%. */
+  expenseSwing: number;
+  /** Random daily revenue range, e.g. 0.06 is ±6%. */
+  dailySwing: number;
+  events: readonly DemoVariationEvent[];
 };
 
 const BASELINE_ANNUAL_REVENUE = 20_400_000;
@@ -46,11 +83,48 @@ type Day = {
   revenue: number;
   cogsTotal: number;
   expense: number;
+  expenseLines: Record<ExpenseLine, number>;
   cash: number;
   ar: number;
   inventory: number;
   ap: number;
 };
+
+/** Deterministic 0..1 value per key, so re-provisioning produces the same demo numbers. */
+function seededUnit(key: string) {
+  let hash = 2166136261;
+  for (let index = 0; index < key.length; index += 1) {
+    hash ^= key.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  hash = Math.imul(hash ^ (hash >>> 15), 2246822507);
+  hash = Math.imul(hash ^ (hash >>> 13), 3266489909);
+  return ((hash ^ (hash >>> 16)) >>> 0) / 4294967296;
+}
+
+function seededSwing(key: string, swing: number) {
+  return (seededUnit(key) * 2 - 1) * swing;
+}
+
+type MonthFactors = { revenue: number; cogsPctDelta: number; expense: Record<ExpenseLine, number> };
+
+function monthFactors(profile: ManufacturingDemoProfile, date: Date, asOf: Date): MonthFactors {
+  const variation = profile.variation;
+  const expense = Object.fromEntries(EXPENSE_LINES.map((line) => [line, 1])) as Record<ExpenseLine, number>;
+  if (!variation) return { revenue: 1, cogsPctDelta: 0, expense };
+
+  const key = `${profile.source}:${monthKey(date)}`;
+  const monthsAgo = (asOf.getUTCFullYear() - date.getUTCFullYear()) * 12 + asOf.getUTCMonth() - date.getUTCMonth();
+  const event = variation.events.find((candidate) => candidate.monthsAgo === monthsAgo);
+  for (const line of EXPENSE_LINES) {
+    expense[line] = (1 + seededSwing(`${key}:${line}`, variation.expenseSwing)) * (event?.expense?.[line] ?? 1);
+  }
+  return {
+    revenue: event?.revenue ?? 1 + seededSwing(`${key}:revenue`, variation.revenueSwing),
+    cogsPctDelta: seededSwing(`${key}:cogs`, variation.cogsPctSwing) + (event?.cogsPctDelta ?? 0),
+    expense,
+  };
+}
 
 export function utcDate(year: number, month: number, day = 1) {
   return new Date(Date.UTC(year, month, day));
@@ -99,14 +173,30 @@ function buildDays(profile: ManufacturingDemoProfile, asOf: Date, months: number
     const seasonality = 1 + Math.sin((date.getUTCMonth() / 12) * Math.PI * 2) * 0.09;
     const trend = 0.93 + (index / Math.max(1, workdays.length - 1)) * 0.14;
     const weekday = [0, 0.94, 1.01, 1.04, 1.02, 0.99, 0][date.getUTCDay()];
-    const revenue = numeric(baseRevenue * seasonality * trend * weekday);
-    const cogsTotal = numeric(revenue * 0.455);
-    const expense = numeric(revenue * 0.295);
+    const plannedRevenue = numeric(baseRevenue * seasonality * trend * weekday);
+    const factors = monthFactors(profile, date, asOf);
+    const dayFactor = profile.variation ? 1 + seededSwing(`${profile.source}:${dateKey(date)}`, profile.variation.dailySwing) : 1;
+    const revenue = profile.variation ? numeric(plannedRevenue * factors.revenue * dayFactor) : plannedRevenue;
+    const cogsTotal = numeric(revenue * (0.455 + factors.cogsPctDelta));
+    // Operating costs follow the plan, not the month's actual sales, so a weak month squeezes margin.
+    const plannedExpense = numeric(plannedRevenue * 0.295);
+    const expenseLines = {} as Record<ExpenseLine, number>;
+    for (const line of EXPENSE_LINES) {
+      expenseLines[line] = numeric(plannedExpense * EXPENSE_SHARES[line] * factors.expense[line]);
+    }
+    if (!profile.variation) {
+      expenseLines.otherExpense = numeric(
+        plannedExpense - EXPENSE_LINES.filter((line) => line !== 'otherExpense').reduce((sum, line) => sum + expenseLines[line], 0),
+      );
+    }
+    const expense = profile.variation
+      ? numeric(EXPENSE_LINES.reduce((sum, line) => sum + expenseLines[line], 0))
+      : plannedExpense;
     const cash = numeric((1_450_000 + index * 1_250 + Math.sin(index / 13) * 95_000) * scale);
     const ar = numeric(revenue * (0.92 + (index % 5) * 0.03));
     const inventory = numeric(revenue * 1.62);
     const ap = numeric(cogsTotal * 0.84);
-    days.push({ date, revenue, cogsTotal, expense, cash, ar, inventory, ap });
+    days.push({ date, revenue, cogsTotal, expense, expenseLines, cash, ar, inventory, ap });
   });
   return days;
 }
@@ -117,13 +207,7 @@ function daySnapshot(profile: ManufacturingDemoProfile, day: Day) {
   const cogsMaterials = numeric(day.cogsTotal * 0.53);
   const cogsContractors = numeric(day.cogsTotal * 0.12);
   const cogsOther = numeric(day.cogsTotal - cogsPayroll - cogsMaterials - cogsContractors);
-  const payroll = numeric(day.expense * 0.34);
-  const rent = numeric(day.expense * 0.14);
-  const marketing = numeric(day.expense * 0.12);
-  const professionalFees = numeric(day.expense * 0.08);
-  const insurance = numeric(day.expense * 0.05);
-  const infrastructure = numeric(day.expense * 0.09);
-  const otherExpense = numeric(day.expense - payroll - rent - marketing - professionalFees - insurance - infrastructure);
+  const { payroll, rent, marketing, professionalFees, insurance, infrastructure, otherExpense } = day.expenseLines;
   const otherCA = numeric(280_000 * scale);
   const fixedAssets = numeric(4_850_000 * scale);
   const totalAssets = numeric(day.cash + day.ar + day.inventory + otherCA + fixedAssets);
